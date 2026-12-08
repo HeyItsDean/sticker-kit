@@ -1,0 +1,178 @@
+import { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import type { CollectionSummary, Library } from '@stickerkit/core';
+import { useObjectUrl } from '../hooks';
+import { safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
+import { Icon } from './Icon';
+import { DRAG_TYPE } from './Tile';
+
+export const ACTION_LABELS: Record<SendAction, string> = {
+  copy: 'Copy image',
+  copyFile: 'Copy file',
+  share: 'Share',
+  save: 'Save file',
+};
+
+interface Props {
+  lib: Library;
+  platform: Platform;
+  id: string;
+  collections: CollectionSummary[];
+  onSend(file: StickerFile, action: SendAction): void;
+  onDelete(): void;
+  onDragged(): void;
+  onClose(): void;
+}
+
+const kilobytes = (size: number) =>
+  size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
+
+export function Inspector({ lib, platform, id, collections, onSend, onDelete, onDragged, onClose }: Props) {
+  const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
+  const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
+  // Loaded ahead of any click, so copying and sharing happen straight away.
+  const [bytes, setBytes] = useState<{ id: string; data: Uint8Array }>();
+  useEffect(() => {
+    void lib.file(id).then((file) => file && setBytes({ id, data: file.bytes }));
+  }, [lib, id]);
+  const data = bytes?.id === id ? bytes.data : undefined;
+  const url = useObjectUrl(data, record?.mime ?? 'image/png');
+  const [tag, setTag] = useState('');
+  useEffect(() => setTag(''), [id]);
+
+  if (!record || record.deletedAt !== null) return null;
+
+  const file: StickerFile | undefined = data && {
+    name: record.name,
+    mime: record.mime,
+    animated: record.animated,
+    fileName: safeFileName(record.name, record.ext),
+    bytes: data,
+  };
+  const actions = platform.actions(record);
+  const addTag = () => {
+    if (!tag.trim()) return;
+    void lib.setTags(id, [...record.tags, ...tag.split(',')]);
+    setTag('');
+  };
+
+  return (
+    <aside className="inspector" aria-label={`Details for ${record.name}`}>
+      <button type="button" className="icon-button close" onClick={onClose} aria-label="Close details">
+        <Icon name="close" />
+      </button>
+
+      <div className="preview">
+        {url && (
+          <img
+            src={url}
+            alt={record.name}
+            draggable
+            onDragStart={(event) => {
+              if (platform.startDrag && file) {
+                event.preventDefault();
+                platform.startDrag(file);
+                return;
+              }
+              event.dataTransfer.setData(DRAG_TYPE, id);
+              event.dataTransfer.setData('DownloadURL', `${record.mime}:${file?.fileName}:${url}`);
+            }}
+            onDragEnd={(event) => event.dataTransfer.dropEffect !== 'none' && onDragged()}
+          />
+        )}
+      </div>
+
+      <div className="row actions">
+        {actions.map((action, index) => (
+          <button
+            key={action}
+            type="button"
+            className={index === 0 ? 'button primary grow' : 'button'}
+            disabled={!file}
+            onClick={() => file && onSend(file, action)}
+          >
+            {ACTION_LABELS[action]}
+          </button>
+        ))}
+      </div>
+      {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
+        <p className="hint">This one moves. Copying would freeze it, so save, share or drag the file instead.</p>
+      )}
+
+      <div className="row">
+        <input
+          key={record.id + record.name}
+          className="field grow"
+          aria-label="Name"
+          defaultValue={record.name}
+          onBlur={(e) => void lib.rename(id, e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <button
+          type="button"
+          className="icon-button heart"
+          aria-pressed={record.favorite}
+          aria-label="Favourite"
+          onClick={() => void lib.setFavorite([id], !record.favorite)}
+        >
+          <Icon name="heart" filled={record.favorite} />
+        </button>
+      </div>
+
+      <section>
+        <h3>Tags</h3>
+        <ul className="tags">
+          {record.tags.map((name) => (
+            <li key={name}>
+              <button
+                type="button"
+                className="tag"
+                aria-label={`Remove tag ${name}`}
+                onClick={() => void lib.setTags(id, record.tags.filter((t) => t !== name))}
+              >
+                {name}
+                <Icon name="close" />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <input
+          className="field"
+          aria-label="Add a tag"
+          placeholder="Add a tag, then press Enter"
+          value={tag}
+          onChange={(e) => setTag(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && addTag()}
+          onBlur={addTag}
+        />
+      </section>
+
+      {collections.length > 0 && (
+        <section>
+          <h3>Collections</h3>
+          {collections.map((collection) => (
+            <label key={collection.id} className="check">
+              <input
+                type="checkbox"
+                checked={memberOf.includes(collection.id)}
+                onChange={(e) =>
+                  void (e.target.checked
+                    ? lib.addToCollection(collection.id, [id])
+                    : lib.removeFromCollection(collection.id, [id]))
+                }
+              />
+              {collection.name}
+            </label>
+          ))}
+        </section>
+      )}
+
+      <p className="meta">
+        {record.width} × {record.height} {record.ext.toUpperCase()}, {kilobytes(record.size)}
+      </p>
+      <button type="button" className="button danger" onClick={onDelete}>
+        Delete sticker
+      </button>
+    </aside>
+  );
+}

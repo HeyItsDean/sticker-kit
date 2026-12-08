@@ -1,0 +1,114 @@
+// Everything the shared screens need from the device goes through `Platform`.
+// Each app under apps/ supplies one; nothing else differs between them.
+import type { Mime } from '@stickerkit/core';
+
+export type SendAction = 'copy' | 'copyFile' | 'share' | 'save';
+
+export interface FileMeta {
+  name: string;
+  mime: Mime;
+  animated: boolean;
+}
+
+export interface StickerFile extends FileMeta {
+  /** Safe to use as a file name, with extension. */
+  fileName: string;
+  bytes: Uint8Array;
+}
+
+export interface Platform {
+  id: 'web' | 'extension' | 'desktop' | 'android';
+  /** Ways to send this sticker, best first. */
+  actions(meta: FileMeta): SendAction[];
+  /** Resolves with a short confirmation, or null if the person cancelled. */
+  run(action: SendAction, file: StickerFile): Promise<string | null>;
+  /** Saves a file the person asked for, such as a backup. */
+  saveFile(fileName: string, bytes: Uint8Array, mime: string): Promise<string | null>;
+  /** Native drag-out, where the browser's own drag is not enough. */
+  startDrag?(file: StickerFile): void;
+  /** Hardware back button. The handler returns true if it used the press. */
+  onBack?(handler: () => boolean): () => void;
+}
+
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+export function safeFileName(name: string, ext: string): string {
+  const cleaned = name
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[<>:"/\\|?*]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[ .]+|[ .]+$/g, '');
+  let base = Array.from(cleaned).slice(0, 60).join('').trim() || 'sticker';
+  if (RESERVED.test(base)) base += ' sticker';
+  return `${base}.${ext}`;
+}
+
+export function webActions(meta: FileMeta, device: { canShare: boolean; touch: boolean }): SendAction[] {
+  const actions: SendAction[] = [];
+  // Browsers can only put a still PNG on the clipboard.
+  if (!meta.animated) actions.push('copy');
+  if (device.canShare) {
+    if (device.touch) actions.unshift('share');
+    else actions.push('share');
+  }
+  actions.push('save');
+  return actions;
+}
+
+export const toBlob = (bytes: Uint8Array, type: string): Blob =>
+  new Blob([bytes as Uint8Array<ArrayBuffer>], { type });
+
+async function toPng(file: StickerFile): Promise<Blob> {
+  if (file.mime === 'image/png') return toBlob(file.bytes, file.mime);
+  const bitmap = await createImageBitmap(toBlob(file.bytes, file.mime));
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
+export async function copyImage(file: StickerFile): Promise<string> {
+  // The promise is handed over unresolved so the copy still counts as part of the click.
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPng(file) })]);
+  return 'Copied. Paste it where you want it.';
+}
+
+export function downloadFile(fileName: string, bytes: Uint8Array, mime: string): string {
+  const url = URL.createObjectURL(toBlob(bytes, mime));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return `Saved ${fileName} to your downloads.`;
+}
+
+async function shareFile(file: StickerFile): Promise<string | null> {
+  const shared = new File([file.bytes as Uint8Array<ArrayBuffer>], file.fileName, { type: file.mime });
+  try {
+    await navigator.share({ files: [shared] });
+    return 'Shared.';
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') return null;
+    throw error;
+  }
+}
+
+function canShareImages(): boolean {
+  const probe = new File([new Uint8Array(1)], 'a.png', { type: 'image/png' });
+  return typeof navigator.canShare === 'function' && navigator.canShare({ files: [probe] });
+}
+
+export function createWebPlatform(id: Platform['id'] = 'web'): Platform {
+  return {
+    id,
+    actions: (meta) =>
+      webActions(meta, { canShare: canShareImages(), touch: matchMedia('(pointer: coarse)').matches }),
+    async run(action, file) {
+      if (action === 'copy') return copyImage(file);
+      if (action === 'share') return shareFile(file);
+      return downloadFile(file.fileName, file.bytes, file.mime);
+    },
+    saveFile: async (fileName, bytes, mime) => downloadFile(fileName, bytes, mime),
+  };
+}
