@@ -1,0 +1,26 @@
+import { Dexie, type EntityTable, type Table } from 'dexie';
+import type { Collection, Membership, Sticker } from './types';
+
+export interface StoredBytes {
+  hash: string;
+  bytes: Uint8Array;
+}
+
+export class StickerDb extends Dexie {
+  stickers!: EntityTable<Sticker, 'id'>;
+  collections!: EntityTable<Collection, 'id'>;
+  memberships!: Table<Membership, [string, string]>;
+  blobs!: EntityTable<StoredBytes, 'hash'>;
+  thumbs!: EntityTable<StoredBytes, 'hash'>;
+
+  constructor(name: string) {
+    super(name);
+    this.version(1).stores({
+      stickers: 'id, &hash',
+      collections: 'id',
+      memberships: '[collectionId+stickerId], collectionId, stickerId',
+      blobs: 'hash',
+      thumbs: 'hash',
+    });
+  }
+}
