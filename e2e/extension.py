@@ -44,7 +44,9 @@ with sync_playwright() as p:
     panel.on("console", lambda m: m.type == "error" and errors.append(m.text))
     panel.goto(f"chrome-extension://{extension_id}/sidepanel.html")
     expect(panel.get_by_text("Start your collection")).to_be_visible()
-    print("ok   panel opens")
+    font = panel.evaluate("() => { const s = getComputedStyle(document.body); return [s.fontFamily, s.fontSize] }")
+    assert font[0].startswith('"Bricolage') and font[1] == "15px", font
+    print("ok   panel opens with the app's own type")
 
     panel.get_by_test_id("files").set_input_files(str(samples / "Happy blob.png"))
     expect(panel.locator(".grid .tile")).to_have_count(1)

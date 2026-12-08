@@ -36,6 +36,9 @@
 
 body {
   margin: 0;
+  /* Set here as well: Chrome gives extension pages its own smaller body font. */
+  font-family: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  font-size: 1rem;
   background: var(--sheet);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
@@ -118,6 +121,7 @@ ul {
 
 .sidebar li button {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
