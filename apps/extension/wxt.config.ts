@@ -3,6 +3,7 @@ import { defineConfig } from 'wxt';
 
 export default defineConfig({
   vite: () => ({ plugins: [react()] }),
+  zip: { name: 'sticker-kit' },
   manifest: ({ browser }) => ({
     name: 'Sticker Kit',
     description: 'Your own sticker and GIF library, in the side panel.',
