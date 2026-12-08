@@ -16,7 +16,7 @@
 - Licence MIT. No GPL/AGPL/non-commercial dependencies. No Google Play Services or Firebase.
 - No network calls: the library never leaves the device in this plan.
 - Accepted media: PNG (incl. APNG), JPEG, GIF, WebP, identified by file bytes, never by extension.
-- Import limits: 25 MB per file; archives at most 5,000 entries and 500 MB unpacked.
+- Import limits: 25 MB per file; a plain ZIP at most 5,000 entries and 500 MB unpacked (our own backups: 2 GB).
 - Layout works from 320 px wide; touch targets at least 24 px; every drag action has a button equivalent; honour reduced motion.
 - One typeface (Bricolage Grotesque, bundled). Accent is cut-line magenta, used only for selection and primary actions.
 

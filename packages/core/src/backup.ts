@@ -1,0 +1,165 @@
+import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped, type Zippable } from 'fflate';
+import { MAX_FILE_BYTES, type Library } from './library';
+import { normalizeTags } from './search';
+import type { ImportOptions, ImportReport, IncomingFile } from './types';
+
+const MANIFEST = 'stickerkit.json';
+const MB = 1024 * 1024;
+// A plain ZIP comes from anywhere, so it gets tighter limits than our own backup.
+const PLAIN_LIMITS = { entries: 5000, bytes: 500 * MB };
+const BACKUP_LIMITS = { entries: 50_000, bytes: 2000 * MB };
+
+interface ManifestSticker {
+  id: string;
+  name: string;
+  hash: string;
+  ext: string;
+  tags: string[];
+  favorite: boolean;
+  createdAt: number;
+  usedAt: number;
+}
+
+interface Manifest {
+  version: 1;
+  stickers: ManifestSticker[];
+  collections: { name: string; members: string[] }[];
+}
+
+export async function exportBackup(lib: Library): Promise<Uint8Array> {
+  const files: Zippable = {};
+  const manifest: Manifest = { version: 1, stickers: [], collections: [] };
+  for (const sticker of await lib.list()) {
+    const stored = await lib.file(sticker.id);
+    if (!stored) continue;
+    const { id, name, hash, ext, tags, favorite, createdAt, usedAt } = sticker;
+    manifest.stickers.push({ id, name, hash, ext, tags, favorite, createdAt, usedAt });
+    // Images are already compressed, so store them as they are.
+    files[`files/${hash}.${ext}`] = [stored.bytes, { level: 0 }];
+  }
+  for (const collection of await lib.collections()) {
+    const members = await lib.list({ view: { type: 'collection', id: collection.id } });
+    manifest.collections.push({ name: collection.name, members: members.map((s) => s.id) });
+  }
+  files[MANIFEST] = strToU8(JSON.stringify(manifest));
+  return zipSync(files);
+}
+
+export interface ArchiveOptions extends ImportOptions {
+  maxTotalBytes?: number;
+}
+
+/** Restores a Sticker Kit backup, or imports the images from any other ZIP. */
+export async function importArchive(lib: Library, zip: Uint8Array, options: ArchiveOptions = {}): Promise<ImportReport> {
+  const isBackup = MANIFEST in unzip(zip, (name) => name === MANIFEST);
+  const limits = isBackup ? BACKUP_LIMITS : PLAIN_LIMITS;
+  const maxBytes = options.maxTotalBytes ?? limits.bytes;
+
+  const oversized: ImportReport['skipped'] = [];
+  let count = 0;
+  let total = 0;
+  const entries = unzip(zip, (name, size) => {
+    count += 1;
+    if (count > limits.entries) throw new ArchiveTooLarge();
+    if (isHidden(name)) return false;
+    if (size > MAX_FILE_BYTES) {
+      oversized.push({ name: baseName(name), reason: 'Larger than 25 MB' });
+      return false;
+    }
+    total += size;
+    if (total > maxBytes) throw new ArchiveTooLarge();
+    return true;
+  });
+
+  const report = isBackup ? await restore(lib, entries) : await importImages(lib, entries, options);
+  report.skipped.push(...oversized);
+  return report;
+}
+
+class ArchiveTooLarge extends Error {
+  constructor() {
+    super('That ZIP is too large to import. Split it into smaller ones.');
+  }
+}
+
+function unzip(zip: Uint8Array, keep: (name: string, size: number) => boolean): Unzipped {
+  try {
+    return unzipSync(zip, { filter: (file) => keep(file.name, file.originalSize) });
+  } catch (error) {
+    if (error instanceof ArchiveTooLarge) throw error;
+    throw new Error('Couldn’t open that ZIP. It may be damaged or not a ZIP file.');
+  }
+}
+
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+const isHidden = (path: string) =>
+  path.endsWith('/') || path.split('/').some((part) => part === '__MACOSX' || part.startsWith('.'));
+
+async function importImages(lib: Library, entries: Unzipped, options: ImportOptions): Promise<ImportReport> {
+  const files: IncomingFile[] = Object.entries(entries).map(([path, bytes]) => ({
+    name: baseName(path),
+    folder: path.split('/').at(-2),
+    bytes,
+  }));
+  return lib.add(files, options);
+}
+
+function parseManifest(bytes: Uint8Array): Manifest {
+  const damaged = new Error('This backup is damaged and can’t be restored.');
+  let data: Partial<Manifest> & { version?: unknown };
+  try {
+    data = JSON.parse(strFromU8(bytes));
+  } catch {
+    throw damaged;
+  }
+  if (typeof data?.version === 'number' && data.version > 1) {
+    throw new Error('This backup was made by a newer version of Sticker Kit. Update the app first.');
+  }
+  const text = (value: unknown): value is string => typeof value === 'string';
+  const list = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
+  const valid =
+    data?.version === 1 &&
+    Array.isArray(data.stickers) &&
+    data.stickers.every((s) => s && text(s.id) && text(s.name) && text(s.hash) && text(s.ext) && list(s.tags)) &&
+    Array.isArray(data.collections) &&
+    data.collections.every((c) => c && text(c.name) && list(c.members));
+  if (!valid) throw damaged;
+  return data as Manifest;
+}
+
+async function restore(lib: Library, entries: Unzipped): Promise<ImportReport> {
+  const manifest = parseManifest(entries[MANIFEST]);
+  const report: ImportReport = { added: [], existing: [], skipped: [] };
+  const ids = new Map<string, string>();
+
+  for (const saved of manifest.stickers) {
+    const bytes = entries[`files/${saved.hash}.${saved.ext}`];
+    if (!bytes) {
+      report.skipped.push({ name: saved.name, reason: 'File is missing from the backup' });
+      continue;
+    }
+    const result = await lib.add([{ name: `${saved.name}.${saved.ext}`, bytes }]);
+    report.skipped.push(...result.skipped.map((s) => ({ ...s, name: saved.name })));
+    const [added] = result.added;
+    const id = added ?? result.existing[0];
+    if (!id) continue;
+    ids.set(saved.id, id);
+    (added ? report.added : report.existing).push(id);
+
+    const local = (await lib.file(id))!.sticker;
+    await lib.db.stickers.update(id, {
+      tags: normalizeTags([...local.tags, ...saved.tags]),
+      favorite: local.favorite || saved.favorite === true,
+      usedAt: Math.max(local.usedAt, Number(saved.usedAt) || 0),
+      ...(added ? { name: saved.name.trim() || local.name, createdAt: Number(saved.createdAt) || local.createdAt } : {}),
+    });
+  }
+
+  for (const saved of manifest.collections) {
+    if (!saved.name.trim()) continue;
+    const collection = await lib.createCollection(saved.name);
+    await lib.addToCollection(collection.id, saved.members.flatMap((member) => ids.get(member) ?? []));
+  }
+  return report;
+}

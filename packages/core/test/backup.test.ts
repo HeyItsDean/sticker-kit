@@ -1,0 +1,141 @@
+import 'fake-indexeddb/auto';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { describe, expect, test } from 'vitest';
+import { exportBackup, importArchive } from '../src/backup';
+import { Library, MAX_FILE_BYTES } from '../src/library';
+import { fixture } from './helpers';
+
+let dbCount = 0;
+let clock = 5000;
+const newLibrary = () => new Library({ name: `backup-${++dbCount}`, now: () => ++clock });
+
+async function populated() {
+  const lib = newLibrary();
+  const [cat, dog] = (
+    await lib.add([
+      { name: 'cat.gif', bytes: fixture('anim.gif') },
+      { name: 'dog.png', bytes: fixture('still.png') },
+    ])
+  ).added;
+  await lib.setTags(cat, ['party']);
+  await lib.setFavorite([cat], true);
+  await lib.markUsed(cat);
+  const memes = await lib.createCollection('Memes');
+  await lib.addToCollection(memes.id, [dog, cat]);
+  await lib.createCollection('Empty');
+  return { lib, cat, dog };
+}
+
+const snapshot = async (lib: Library) => ({
+  stickers: (await lib.list()).map(({ id: _id, updatedAt: _updated, ...rest }) => rest),
+  collections: await Promise.all(
+    (await lib.collections()).map(async (c) => ({
+      name: c.name,
+      members: (await lib.list({ view: { type: 'collection', id: c.id } })).map((s) => s.name),
+    })),
+  ),
+});
+
+describe('backup', () => {
+  test('restores everything into an empty library', async () => {
+    const { lib } = await populated();
+    const target = newLibrary();
+    const report = await importArchive(target, await exportBackup(lib));
+    expect(report.added).toHaveLength(2);
+    expect(report.skipped).toEqual([]);
+    expect(await snapshot(target)).toEqual(await snapshot(lib));
+  });
+
+  test('leaves out deleted stickers and collections', async () => {
+    const { lib, dog } = await populated();
+    await lib.remove([dog]);
+    const files = Object.keys(unzipSync(await exportBackup(lib)));
+    expect(files.filter((f) => f.startsWith('files/'))).toHaveLength(1);
+  });
+
+  test('restoring twice adds nothing', async () => {
+    const { lib } = await populated();
+    const zip = await exportBackup(lib);
+    const target = newLibrary();
+    await importArchive(target, zip);
+    const first = await snapshot(target);
+    const report = await importArchive(target, zip);
+    expect(report.added).toEqual([]);
+    expect(report.existing).toHaveLength(2);
+    expect(await snapshot(target)).toEqual(first);
+  });
+
+  test('combines tags and keeps local names when the sticker is already there', async () => {
+    const { lib } = await populated();
+    const target = newLibrary();
+    const [id] = (await target.add([{ name: 'mine.gif', bytes: fixture('anim.gif') }], { tags: ['local'] })).added;
+    await importArchive(target, await exportBackup(lib));
+    const stored = (await target.file(id))!.sticker;
+    expect(stored.name).toBe('mine');
+    expect(stored.tags).toEqual(['local', 'party']);
+    expect(stored.favorite).toBe(true);
+  });
+
+  test('refuses a backup from a newer version', async () => {
+    const zip = zipSync({ 'stickerkit.json': strToU8(JSON.stringify({ version: 2 })) });
+    await expect(importArchive(newLibrary(), zip)).rejects.toThrow('newer version');
+  });
+
+  test('refuses a damaged manifest', async () => {
+    const zip = zipSync({ 'stickerkit.json': strToU8('{"version":1,"stickers":5}') });
+    await expect(importArchive(newLibrary(), zip)).rejects.toThrow('damaged');
+  });
+
+  test('reports a sticker whose file is missing and restores the others', async () => {
+    const { lib } = await populated();
+    const entries = unzipSync(await exportBackup(lib));
+    const gone = Object.keys(entries).find((f) => f.endsWith('.gif'))!;
+    delete entries[gone];
+    const report = await importArchive(newLibrary(), zipSync(entries));
+    expect(report.added).toHaveLength(1);
+    expect(report.skipped).toEqual([{ name: 'cat', reason: 'File is missing from the backup' }]);
+  });
+});
+
+describe('plain ZIP of images', () => {
+  test('imports images, using folders as collections and ignoring system files', async () => {
+    const lib = newLibrary();
+    const report = await importArchive(
+      lib,
+      zipSync({
+        'pack/Memes/dog.png': fixture('still.png'),
+        'cat.gif': fixture('anim.gif'),
+        '__MACOSX/pack/Memes/._dog.png': new Uint8Array([0]),
+        'pack/.DS_Store': new Uint8Array([0]),
+        'pack/readme.txt': strToU8('hello'),
+      }),
+      { tags: ['imported'] },
+    );
+    expect(report.added).toHaveLength(2);
+    expect(report.skipped).toEqual([{ name: 'readme.txt', reason: 'Not a PNG, JPEG, GIF or WebP image' }]);
+    expect((await lib.collections()).map((c) => [c.name, c.count])).toEqual([['Memes', 1]]);
+    expect((await lib.list()).every((s) => s.tags.includes('imported'))).toBe(true);
+  });
+
+  test('skips an oversized entry without unpacking it', async () => {
+    const lib = newLibrary();
+    const report = await importArchive(
+      lib,
+      zipSync({ 'big.png': new Uint8Array(MAX_FILE_BYTES + 1), 'ok.png': fixture('still.png') }),
+    );
+    expect(report.added).toHaveLength(1);
+    expect(report.skipped).toEqual([{ name: 'big.png', reason: 'Larger than 25 MB' }]);
+  });
+
+  test('refuses an archive with too many entries or too much data', async () => {
+    const many = Object.fromEntries(Array.from({ length: 5001 }, (_, i) => [`${i}.txt`, new Uint8Array()]));
+    await expect(importArchive(newLibrary(), zipSync(many))).rejects.toThrow('too large');
+
+    const heavy = zipSync({ 'a.png': new Uint8Array(600), 'b.png': new Uint8Array(600) });
+    await expect(importArchive(newLibrary(), heavy, { maxTotalBytes: 1000 })).rejects.toThrow('too large');
+  });
+
+  test('explains a file that is not a ZIP', async () => {
+    await expect(importArchive(newLibrary(), strToU8('not a zip at all'))).rejects.toThrow('Couldn’t open that ZIP');
+  });
+});
