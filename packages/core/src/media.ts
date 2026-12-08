@@ -1,0 +1,126 @@
+export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+export type Ext = 'png' | 'jpg' | 'gif' | 'webp';
+
+export interface MediaInfo {
+  mime: Mime;
+  ext: Ext;
+  width: number;
+  height: number;
+  animated: boolean;
+}
+
+/**
+ * Identifies a sticker file from its bytes. Returns null for anything that is
+ * not a complete PNG, JPEG, GIF or WebP, whatever its file name claims.
+ */
+export function inspectMedia(bytes: Uint8Array): MediaInfo | null {
+  const info = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes);
+  return info && info.width > 0 && info.height > 0 ? info : null;
+}
+
+const ascii = (b: Uint8Array, at: number, length: number): string =>
+  String.fromCharCode(...b.subarray(at, at + length));
+
+const be16 = (b: Uint8Array, at: number) => (b[at] << 8) | b[at + 1];
+const be32 = (b: Uint8Array, at: number) => be16(b, at) * 0x10000 + be16(b, at + 2);
+const le16 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8);
+const le24 = (b: Uint8Array, at: number) => le16(b, at) | (b[at + 2] << 16);
+const le32 = (b: Uint8Array, at: number) => le16(b, at) + le16(b, at + 2) * 0x10000;
+
+function png(b: Uint8Array): MediaInfo | null {
+  if (b.length < 33 || be32(b, 0) !== 0x89504e47 || be32(b, 4) !== 0x0d0a1a0a) return null;
+  if (ascii(b, 12, 4) !== 'IHDR') return null;
+  let frames = 1;
+  let hasPixels = false;
+  for (let at = 8; at + 12 <= b.length; ) {
+    const length = be32(b, at);
+    const type = ascii(b, at + 4, 4);
+    if (at + 12 + length > b.length) return null;
+    if (type === 'acTL' && length >= 8) frames = be32(b, at + 8);
+    if (type === 'IDAT') hasPixels = true;
+    if (type === 'IEND') {
+      if (!hasPixels) return null;
+      return { mime: 'image/png', ext: 'png', width: be32(b, 16), height: be32(b, 20), animated: frames > 1 };
+    }
+    at += 12 + length;
+  }
+  return null;
+}
+
+function gif(b: Uint8Array): MediaInfo | null {
+  const magic = ascii(b, 0, 6);
+  if (b.length < 14 || (magic !== 'GIF87a' && magic !== 'GIF89a')) return null;
+  const tableSize = (flags: number) => (flags & 0x80 ? 3 * (2 << (flags & 7)) : 0);
+  // Data is stored as length-prefixed sub-blocks ending with a zero length.
+  const skipSubBlocks = (at: number): number => {
+    while (at < b.length) {
+      if (b[at] === 0) return at + 1;
+      at += b[at] + 1;
+    }
+    return -1;
+  };
+
+  let at = 13 + tableSize(b[10]);
+  let frames = 0;
+  while (at < b.length && b[at] !== 0x3b && frames < 2) {
+    if (b[at] === 0x21) {
+      at = skipSubBlocks(at + 2);
+    } else if (b[at] === 0x2c && at + 10 < b.length) {
+      at = skipSubBlocks(at + 10 + tableSize(b[at + 9]) + 1);
+      if (at !== -1) frames++;
+    } else {
+      break;
+    }
+    if (at === -1) break;
+  }
+  if (frames === 0) return null;
+  return { mime: 'image/gif', ext: 'gif', width: le16(b, 6), height: le16(b, 8), animated: frames > 1 };
+}
+
+function webp(b: Uint8Array): MediaInfo | null {
+  if (b.length < 30 || ascii(b, 0, 4) !== 'RIFF' || ascii(b, 8, 4) !== 'WEBP') return null;
+  if (le32(b, 4) + 8 > b.length) return null;
+  const base = { mime: 'image/webp', ext: 'webp' } as const;
+  switch (ascii(b, 12, 4)) {
+    case 'VP8X':
+      return { ...base, width: le24(b, 24) + 1, height: le24(b, 27) + 1, animated: (b[20] & 0x02) !== 0 };
+    case 'VP8L': {
+      if (b[20] !== 0x2f) return null;
+      const bits = le32(b, 21);
+      return { ...base, width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1, animated: false };
+    }
+    case 'VP8 ':
+      if (b[23] !== 0x9d || b[24] !== 0x01 || b[25] !== 0x2a) return null;
+      return { ...base, width: le16(b, 26) & 0x3fff, height: le16(b, 28) & 0x3fff, animated: false };
+    default:
+      return null;
+  }
+}
+
+function jpeg(b: Uint8Array): MediaInfo | null {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let size: { width: number; height: number } | null = null;
+  let at = 2;
+  while (at + 4 <= b.length) {
+    if (b[at] !== 0xff) return null;
+    const marker = b[at + 1];
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    const length = be16(b, at + 2);
+    // SOF0-SOF15, excluding DHT (C4), JPG (C8) and DAC (CC).
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (at + 9 > b.length) return null;
+      size = { height: be16(b, at + 5), width: be16(b, at + 7) };
+    }
+    if (marker === 0xda) break;
+    at += 2 + length;
+  }
+  if (!size) return null;
+  // A complete file ends its image data with an end-of-image marker.
+  for (let i = b.length - 2; i > at; i--) {
+    if (b[i] === 0xff && b[i + 1] === 0xd9) return { mime: 'image/jpeg', ext: 'jpg', ...size, animated: false };
+  }
+  return null;
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.output/
+.wxt/
+target/
+*.tsbuildinfo
+.DS_Store
+*.keystore
+*.jks
+.env*
+e2e/out/

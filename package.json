@@ -1,0 +1,26 @@
+{
+  "name": "sticker-kit",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "dev": "pnpm --filter @stickerkit/web dev",
+    "build:web": "pnpm --filter @stickerkit/web build",
+    "build:extension": "pnpm --filter @stickerkit/extension build",
+    "build:desktop": "pnpm --filter @stickerkit/desktop build",
+    "build:android": "pnpm --filter @stickerkit/android sync"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
