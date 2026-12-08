@@ -168,6 +168,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     if (file) await send(sticker.id, file, platform.actions(sticker)[0]);
   };
 
+  // Asks the library again: the grid may not have caught up with what was just typed.
+  const sendFirstMatch = async (typed: string) => {
+    const [first] = await lib.list({ view, text: typed });
+    if (first) await quickSend(first);
+  };
+
   const dragOut = async (sticker: Sticker) => {
     const file = await stickerFile(sticker);
     try {
@@ -262,7 +268,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               // Type, press Enter, done: sends the first match.
-              if (e.key === 'Enter' && stickers?.[0]) void quickSend(stickers[0]);
+              if (e.key === 'Enter') void sendFirstMatch(e.currentTarget.value);
               if (e.key === 'Escape') setText('');
             }}
           />

@@ -204,6 +204,19 @@ with sync_playwright() as p:
     search.fill("")
     step("search then Enter sends the first match")
 
+    # Enter can arrive before the grid has caught up with the typing.
+    expect(tiles(page).first).not_to_have_attribute("title", "Happy blob")
+    search.evaluate("""input => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'happy');
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+    }""")
+    search.fill("")
+    page.get_by_role("button", name="Recent", exact=True).click()
+    expect(tiles(page).first).to_have_attribute("title", "Happy blob")
+    page.get_by_role("button", name="All stickers", exact=True).click()
+    step("Enter pressed right after typing sends what was typed, not the old first tile")
+
     page.mouse.move(0, 0)
     page.get_by_role("button", name="Star struck", exact=True).hover()
     page.wait_for_timeout(400)

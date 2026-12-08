@@ -89,7 +89,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         ))}
       </div>
       {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
-        <p className="hint">This one moves. Copying would freeze it, so save, share or drag the file instead.</p>
+        <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
       )}
 
       <div className="row">
