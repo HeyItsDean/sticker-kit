@@ -3,10 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { Dialog } from './components/Dialog';
 import { Icon } from './components/Icon';
-import { ACTION_LABELS, Inspector } from './components/Inspector';
+import { Inspector } from './components/Inspector';
 import { DRAG_TYPE, Tile } from './components/Tile';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
-import { reason, safeFileName, type Platform, type SendAction, type StickerFile } from './platform';
+import { failureMessage, reason, safeFileName, type Platform, type SendAction, type StickerFile } from './platform';
 
 interface Toast {
   key: number;
@@ -152,7 +152,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       notify(message);
       await lib.markUsed(id);
     } catch (error) {
-      notify(`Couldn’t ${ACTION_LABELS[action].toLowerCase()}: ${reason(error)}. Try “Save file”.`);
+      notify(failureMessage(action, error, platform.actions(file)));
     }
   };
 

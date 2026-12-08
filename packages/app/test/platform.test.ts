@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createWebPlatform, reason, safeFileName, webActions } from '../src/platform';
+import { createWebPlatform, failureMessage, reason, safeFileName, webActions } from '../src/platform';
 
 const still = { name: 'a', mime: 'image/png', animated: false } as const;
 const gif = { name: 'a', mime: 'image/gif', animated: true } as const;
@@ -55,4 +55,11 @@ test('reason gives a sentence fragment that can be followed by a full stop', () 
   expect(reason(new Error('The request is not allowed.'))).toBe('The request is not allowed');
   expect(reason('clipboard unavailable')).toBe('clipboard unavailable');
   expect(reason(undefined)).toBe('something went wrong');
+});
+
+test('a failed send only suggests saving where saving exists', () => {
+  const error = new Error('Blocked.');
+  expect(failureMessage('copy', error, ['copy', 'save'])).toBe('Couldn’t copy image: Blocked. Try “Save file”.');
+  expect(failureMessage('share', error, ['share'])).toBe('Couldn’t share: Blocked.');
+  expect(failureMessage('save', error, ['copy', 'save'])).toBe('Couldn’t save file: Blocked.');
 });

@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.heyitsdean.stickerkit",
+  "appName": "Sticker Kit",
+  "webDir": "dist",
+  "plugins": {
+    "SystemBars": { "insetsHandling": "native", "initialViewportFitValueHint": "cover" }
+  }
+}

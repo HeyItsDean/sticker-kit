@@ -2,16 +2,9 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Library } from '@stickerkit/core';
 import { useObjectUrl } from '../hooks';
-import { safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
+import { ACTION_LABELS, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
 import { DRAG_TYPE } from './Tile';
-
-export const ACTION_LABELS: Record<SendAction, string> = {
-  copy: 'Copy image',
-  copyFile: 'Copy file',
-  share: 'Share',
-  save: 'Save file',
-};
 
 interface Props {
   lib: Library;

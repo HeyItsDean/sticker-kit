@@ -67,6 +67,19 @@ export async function toPng(file: StickerFile): Promise<Blob> {
   return canvas.convertToBlob({ type: 'image/png' });
 }
 
+export const ACTION_LABELS: Record<SendAction, string> = {
+  copy: 'Copy image',
+  copyFile: 'Copy file',
+  share: 'Share',
+  save: 'Save file',
+};
+
+/** What to tell someone when sending failed, with a way round it where there is one. */
+export function failureMessage(action: SendAction, error: unknown, available: SendAction[]): string {
+  const hint = action !== 'save' && available.includes('save') ? ' Try “Save file”.' : '';
+  return `Couldn’t ${ACTION_LABELS[action].toLowerCase()}: ${reason(error)}.${hint}`;
+}
+
 /** An error's message without its final full stop, for use inside a longer sentence. */
 export function reason(error: unknown): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
