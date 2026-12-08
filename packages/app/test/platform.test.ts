@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createWebPlatform, safeFileName, webActions } from '../src/platform';
+import { createWebPlatform, reason, safeFileName, webActions } from '../src/platform';
 
 const still = { name: 'a', mime: 'image/png', animated: false } as const;
 const gif = { name: 'a', mime: 'image/gif', animated: true } as const;
@@ -49,4 +49,10 @@ describe('createWebPlatform', () => {
     expect(createWebPlatform('web').actions(still)).toContain('share');
     expect(createWebPlatform('extension').actions(still)).toEqual(['copy', 'save']);
   });
+});
+
+test('reason gives a sentence fragment that can be followed by a full stop', () => {
+  expect(reason(new Error('The request is not allowed.'))).toBe('The request is not allowed');
+  expect(reason('clipboard unavailable')).toBe('clipboard unavailable');
+  expect(reason(undefined)).toBe('something went wrong');
 });

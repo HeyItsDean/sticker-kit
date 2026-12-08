@@ -86,7 +86,7 @@ Backup is a ZIP with `stickerkit.json` (`version: 1`) and `files/<sha256>.<ext>`
 
 **Files:** `apps/desktop/**`
 
-- [ ] Tauri shell; platform adds copy-as-file (keeps GIF motion), native save, drag-out, global shortcut Ctrl/Cmd+Shift+S.
+- [ ] Tauri shell; platform adds copy-as-file (keeps GIF motion), native save, drag-out, global shortcut Ctrl/Cmd+Alt+K (Shift+S would steal "Save As"), copy image through the native clipboard.
 - [ ] `cargo build` succeeds on Linux here; Windows installer built in CI.
 
 ### Task 7: Android app

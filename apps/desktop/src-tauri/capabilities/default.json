@@ -1,0 +1,14 @@
+{
+  "identifier": "default",
+  "description": "What the Sticker Kit window is allowed to do",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-save",
+    "fs:allow-write-file",
+    "drag:default",
+    "allow-stage-file",
+    "allow-copy-file",
+    "allow-copy-image"
+  ]
+}

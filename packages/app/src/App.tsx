@@ -6,7 +6,7 @@ import { Icon } from './components/Icon';
 import { ACTION_LABELS, Inspector } from './components/Inspector';
 import { DRAG_TYPE, Tile } from './components/Tile';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
-import { safeFileName, type Platform, type SendAction, type StickerFile } from './platform';
+import { reason, safeFileName, type Platform, type SendAction, type StickerFile } from './platform';
 
 interface Toast {
   key: number;
@@ -152,7 +152,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       notify(message);
       await lib.markUsed(id);
     } catch (error) {
-      notify(`Couldn’t ${ACTION_LABELS[action].toLowerCase()}: ${(error as Error).message}. Try “Save file”.`);
+      notify(`Couldn’t ${ACTION_LABELS[action].toLowerCase()}: ${reason(error)}. Try “Save file”.`);
     }
   };
 
@@ -166,6 +166,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const quickSend = async (sticker: Sticker) => {
     const file = await stickerFile(sticker);
     if (file) await send(sticker.id, file, platform.actions(sticker)[0]);
+  };
+
+  const dragOut = async (sticker: Sticker) => {
+    const file = await stickerFile(sticker);
+    try {
+      if (file && (await platform.startDrag!(file))) await lib.markUsed(sticker.id);
+    } catch (error) {
+      notify(`Couldn’t drag it out: ${reason(error)}. Try “Copy file”.`);
+    }
   };
 
   const remove = async (ids: string[]) => {
@@ -186,7 +195,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       );
       if (message) notify(message);
     } catch (error) {
-      notify(`Couldn’t back up: ${(error as Error).message}`);
+      notify(`Couldn’t back up: ${reason(error)}.`);
     } finally {
       setProgress('');
     }
@@ -390,9 +399,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               onPress={() => press(sticker)}
               onSend={() => void quickSend(sticker)}
               onNativeDrag={
-                platform.startDrag
-                  ? () => void stickerFile(sticker).then((file) => file && platform.startDrag!(file))
-                  : undefined
+                platform.startDrag ? () => void dragOut(sticker) : undefined
               }
               onDragged={() => void lib.markUsed(sticker.id)}
             />

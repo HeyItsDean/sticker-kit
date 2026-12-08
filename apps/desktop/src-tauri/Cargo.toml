@@ -1,0 +1,24 @@
+[package]
+name = "sticker-kit"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "sticker_kit_lib"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Held at 2.12: tauri-plugin-drag does not build against 2.13 yet.
+tauri = { version = "~2.12", features = [] }
+tauri-plugin-dialog = "~2.8"
+tauri-plugin-drag = "2.1"
+tauri-plugin-fs = "~2.7"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+clipboard-rs = "0.3"
+percent-encoding = "2"

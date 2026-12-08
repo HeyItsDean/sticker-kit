@@ -71,7 +71,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
             onDragStart={(event) => {
               if (platform.startDrag && file) {
                 event.preventDefault();
-                platform.startDrag(file);
+                void platform.startDrag(file).then((dropped) => dropped && onDragged());
                 return;
               }
               event.dataTransfer.setData(DRAG_TYPE, id);

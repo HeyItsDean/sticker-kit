@@ -24,8 +24,8 @@ export interface Platform {
   run(action: SendAction, file: StickerFile): Promise<string | null>;
   /** Saves a file the person asked for, such as a backup. */
   saveFile(fileName: string, bytes: Uint8Array, mime: string): Promise<string | null>;
-  /** Native drag-out, where the browser's own drag is not enough. */
-  startDrag?(file: StickerFile): void;
+  /** Native drag-out, where the browser's own drag is not enough. Resolves true if dropped somewhere. */
+  startDrag?(file: StickerFile): Promise<boolean>;
   /** Hardware back button. The handler returns true if it used the press. */
   onBack?(handler: () => boolean): () => void;
 }
@@ -58,13 +58,19 @@ export function webActions(meta: FileMeta, device: { canShare: boolean; touch: b
 export const toBlob = (bytes: Uint8Array, type: string): Blob =>
   new Blob([bytes as Uint8Array<ArrayBuffer>], { type });
 
-async function toPng(file: StickerFile): Promise<Blob> {
+export async function toPng(file: StickerFile): Promise<Blob> {
   if (file.mime === 'image/png') return toBlob(file.bytes, file.mime);
   const bitmap = await createImageBitmap(toBlob(file.bytes, file.mime));
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
   bitmap.close();
   return canvas.convertToBlob({ type: 'image/png' });
+}
+
+/** An error's message without its final full stop, for use inside a longer sentence. */
+export function reason(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return message.replace(/[.\s]+$/, '') || 'something went wrong';
 }
 
 export async function copyImage(file: StickerFile): Promise<string> {
