@@ -103,7 +103,10 @@ export function createWebPlatform(id: Platform['id'] = 'web'): Platform {
   return {
     id,
     actions: (meta) =>
-      webActions(meta, { canShare: canShareImages(), touch: matchMedia('(pointer: coarse)').matches }),
+      webActions(meta, {
+        canShare: id !== 'extension' && canShareImages(),
+        touch: matchMedia('(pointer: coarse)').matches,
+      }),
     async run(action, file) {
       if (action === 'copy') return copyImage(file);
       if (action === 'share') return shareFile(file);

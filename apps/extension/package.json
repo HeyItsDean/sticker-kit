@@ -1,0 +1,15 @@
+{
+  "name": "@stickerkit/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build && wxt build -b firefox",
+    "zip": "wxt zip && wxt zip -b firefox",
+    "typecheck": "wxt prepare && tsc -p tsconfig.json"
+  },
+  "dependencies": { "@stickerkit/app": "workspace:*", "@stickerkit/core": "workspace:*" },
+  "devDependencies": { "@vitejs/plugin-react": "^6.3.1", "wxt": "^0.21.5" }
+}

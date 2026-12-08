@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { safeFileName, webActions } from '../src/platform';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createWebPlatform, safeFileName, webActions } from '../src/platform';
 
 const still = { name: 'a', mime: 'image/png', animated: false } as const;
 const gif = { name: 'a', mime: 'image/gif', animated: true } as const;
@@ -37,5 +37,16 @@ describe('safeFileName', () => {
   test('keeps names short without splitting an emoji', () => {
     const name = safeFileName('😂'.repeat(200), 'png');
     expect(name).toBe(`${'😂'.repeat(60)}.png`);
+  });
+});
+
+describe('createWebPlatform', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test('does not offer the share sheet inside the extension side panel, where it fails', () => {
+    vi.stubGlobal('navigator', { canShare: () => true });
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    expect(createWebPlatform('web').actions(still)).toContain('share');
+    expect(createWebPlatform('extension').actions(still)).toEqual(['copy', 'save']);
   });
 });

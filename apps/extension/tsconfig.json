@@ -1,0 +1,5 @@
+{
+  "extends": ["../../tsconfig.base.json", "./.wxt/tsconfig.json"],
+  "compilerOptions": { "types": ["node", "vite/client"], "noUncheckedIndexedAccess": false },
+  "include": ["entrypoints", "lib", "test", ".wxt/wxt.d.ts"]
+}
