@@ -39,8 +39,8 @@
 `interface MediaInfo { mime: Mime; ext: 'png'|'jpg'|'gif'|'webp'; width: number; height: number; animated: boolean }`;
 `inspectMedia(bytes: Uint8Array): MediaInfo | null`; `sha256Hex(bytes: Uint8Array): Promise<string>`.
 
-- [ ] Failing tests: still and animated PNG, GIF and WebP report size and `animated`; JPEG reports size; text bytes and truncated headers return `null`.
-- [ ] Run `pnpm test` (fails: module missing), implement header parsers, run again (passes), commit.
+- [x] Failing tests: still and animated PNG, GIF and WebP report size and `animated`; JPEG reports size; text bytes and truncated headers return `null`.
+- [x] Run `pnpm test` (fails: module missing), implement header parsers, run again (passes), commit.
 
 ### Task 2: Library operations (`packages/core`)
 
@@ -49,8 +49,8 @@
 **Interfaces — produces:** `class Library` with `add(files: IncomingFile[], opts?)`, `list(query)`, `file(id)`, `thumb(hash)`, `rename`, `setTags`, `setFavorite`, `markUsed`, `remove(ids): Promise<Undo>`, `createCollection`, `renameCollection`, `removeCollection(): Promise<Undo>`, `addToCollection`, `removeFromCollection(): Promise<Undo>`, `mergeCollections(targetId, sourceIds): Promise<Undo>`, `collections()`, `collectionsOf(stickerId)`.
 `IncomingFile = { name: string; bytes: Uint8Array; folder?: string }`; `ImportReport = { added: string[]; existing: string[]; skipped: { name: string; reason: string }[] }`; `Undo = () => Promise<void>`.
 
-- [ ] Failing tests: import and dedupe; revive after delete; mixed good/bad batch; folder name becomes a collection; search matches name, tag and collection name with every word required; favourites and recent views; blank collection name rejected; merge then undo keeps the target's own members.
-- [ ] Run (fails), implement with Dexie using soft deletes and `updatedAt` (ready for sync), run (passes), commit.
+- [x] Failing tests: import and dedupe; revive after delete; mixed good/bad batch; folder name becomes a collection; search matches name, tag and collection name with every word required; favourites and recent views; blank collection name rejected; merge then undo keeps the target's own members.
+- [x] Run (fails), implement with Dexie using soft deletes and `updatedAt` (ready for sync), run (passes), commit.
 
 ### Task 3: Backup and archives (`packages/core`)
 
@@ -59,8 +59,8 @@
 **Interfaces — produces:** `exportBackup(lib): Promise<Uint8Array>`; `importArchive(lib, zip: Uint8Array, opts?): Promise<ImportReport>`.
 Backup is a ZIP with `stickerkit.json` (`version: 1`) and `files/<sha256>.<ext>`.
 
-- [ ] Failing tests: round trip into an empty library; restore twice adds nothing; tags combine; a plain ZIP of images imports with folders as collections; entry over 25 MB is skipped; corrupt ZIP throws a readable error.
-- [ ] Run (fails), implement, run (passes), commit.
+- [x] Failing tests: round trip into an empty library; restore twice adds nothing; tags combine; a plain ZIP of images imports with folders as collections; entry over 25 MB is skipped; corrupt ZIP throws a readable error.
+- [x] Run (fails), implement, run (passes), commit.
 
 ### Task 4: Shared app and web shell
 
@@ -71,34 +71,34 @@ Backup is a ZIP with `stickerkit.json` (`version: 1`) and `files/<sha256>.<ext>`
 `interface Platform { id; actions(f: FileMeta): SendAction[]; run(action, f: StickerFile): Promise<string>; saveFile(name, bytes, mime): Promise<string>; drag?(f, event): void }`;
 `webPlatform: Platform`; `mountStickerKit(el: HTMLElement, platform: Platform): void`.
 
-- [ ] Failing tests: stills offer copy first; animated files never offer image copy; file names are safe on Windows.
-- [ ] Build UI: sidebar/chips, search, grid, details panel/sheet, multi-select, collections, merge, undo toast, backup/restore, empty state.
-- [ ] `e2e/smoke.py` imports files in Chrome, searches, tags, merges, undoes, copies, backs up; screenshots at 1280, 390 and 320 px.
+- [x] Failing tests: stills offer copy first; animated files never offer image copy; file names are safe on Windows.
+- [x] Build UI: sidebar/chips, search, grid, details panel/sheet, multi-select, collections, merge, undo toast, backup/restore, empty state.
+- [x] `e2e/smoke.py` imports files in Chrome, searches, tags, merges, undoes, copies, backs up; screenshots at 1280, 390 and 320 px.
 
 ### Task 5: Browser extension
 
 **Files:** `apps/extension/**`
 
-- [ ] WXT side panel (Chrome) / sidebar (Firefox) mounting the shared app; context menu "Save to Sticker Kit" on images.
-- [ ] Build for Chrome and Firefox; load the Chrome build in a browser and check the panel page and the save path.
+- [x] WXT side panel (Chrome) / sidebar (Firefox) mounting the shared app; context menu "Save to Sticker Kit" on images.
+- [x] Build for Chrome and Firefox; load the Chrome build in a browser and check the panel page and the save path.
 
 ### Task 6: Desktop app
 
 **Files:** `apps/desktop/**`
 
-- [ ] Tauri shell; platform adds copy-as-file (keeps GIF motion), native save, drag-out, global shortcut Ctrl/Cmd+Alt+K (Shift+S would steal "Save As"), copy image through the native clipboard.
-- [ ] `cargo build` succeeds on Linux here; Windows installer built in CI.
+- [x] Tauri shell; platform adds copy-as-file (keeps GIF motion), native save, drag-out, global shortcut Ctrl/Cmd+Alt+K (Shift+S would steal "Save As"), copy image through the native clipboard.
+- [x] `cargo build` succeeds on Linux here; Windows installer built in CI.
 
 ### Task 7: Android app
 
 **Files:** `apps/android/**`
 
-- [ ] Capacitor shell; platform shares through the Android share sheet and saves backups the same way; back button closes the open panel.
-- [ ] `cap add android` and `cap sync` succeed; APK built in CI.
+- [x] Capacitor shell; platform shares through the Android share sheet and saves backups the same way; back button closes the open panel.
+- [x] `cap add android` and `cap sync` succeed; APK built in CI.
 
 ### Task 8: CI, docs, review
 
 **Files:** `.github/workflows/{ci,release}.yml`, `README.md`, `LICENSE`
 
-- [ ] CI runs tests, type checks and web/extension builds; release workflow attaches web, extension, Windows and Android builds to a rolling release.
-- [ ] Full test run, code review, fix findings.
+- [x] CI runs tests, type checks and web/extension builds; release workflow attaches web, extension, Windows and Android builds to each run; a public release only when started by hand with "publish".
+- [x] Full test run, code review, fix findings.
