@@ -3,6 +3,7 @@ import { toPng, type Platform, type StickerFile } from '@stickerkit/app/platform
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { openUrl } from '@tauri-apps/plugin-opener';
 
 // Native commands fail with a plain string; the screens expect an Error.
 async function native<T>(work: Promise<T>): Promise<T> {
@@ -50,6 +51,8 @@ export const desktopPlatform: Platform = {
     return saveAs(file.fileName, file.bytes);
   },
   saveFile: (fileName, bytes) => saveAs(fileName, bytes),
+  // Checks for new versions, then opens the release page. A silent install needs a signing key that doesn't exist yet.
+  updates: { asset: null, open: (url) => native(openUrl(url)) },
   async startDrag(file) {
     const [path, icon] = await stage(file);
     return new Promise((resolve, reject) => {

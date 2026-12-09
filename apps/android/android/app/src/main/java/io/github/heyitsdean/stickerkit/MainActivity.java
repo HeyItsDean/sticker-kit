@@ -8,6 +8,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Plugins of our own must be registered before the bridge is created.
+        registerPlugin(ShareReceiverPlugin.class);
+        registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

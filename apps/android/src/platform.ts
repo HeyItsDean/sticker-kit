@@ -1,7 +1,11 @@
 import { App as AndroidApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { Platform } from '@stickerkit/app/platform';
+import { watchIncoming } from './incoming';
+import { AppUpdate, ShareReceiver } from './native';
+import { createAndroidUpdates } from './updater';
 
 /** Files are handed to the native side in pieces, so a large backup never exists as one huge string. */
 const PIECE = 768 * 1024;
@@ -41,6 +45,19 @@ export function clearOutbox(): Promise<void> {
   return Filesystem.rmdir({ path: 'outbox', directory: Directory.Cache, recursive: true }).catch(() => {});
 }
 
+/** Where the native side leaves files that other apps have shared. */
+const incomingSource = {
+  takePending: () => ShareReceiver.takePending(),
+  onShared: (listener: () => void) => ShareReceiver.addListener('shared', listener),
+  async read(uri: string) {
+    // Files in the app's own cache are served to the page under this address.
+    const response = await fetch(Capacitor.convertFileSrc(uri));
+    if (!response.ok) throw new Error(`Couldn’t read ${uri}`);
+    return response.blob();
+  },
+  discard: (dir: string) => Filesystem.rmdir({ path: dir, directory: Directory.Cache, recursive: true }),
+};
+
 let backHandler: (() => boolean) | null = null;
 let listening = false;
 
@@ -55,6 +72,10 @@ export const androidPlatform: Platform = {
   async saveFile(fileName, bytes) {
     return (await shareFile(fileName, bytes)) ? 'Handed over. Check it arrived where you sent it.' : null;
   },
+
+  onIncoming: (handler) => watchIncoming(incomingSource, handler),
+
+  updates: createAndroidUpdates(AppUpdate),
 
   onBack(handler) {
     backHandler = handler;

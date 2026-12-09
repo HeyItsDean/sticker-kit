@@ -14,11 +14,14 @@ extension, and an Android app.
 - Select several stickers at once. Merge collections. Undo deletes and merges.
 - Send a sticker: copy it, share it or save it, depending on the platform.
 - Back up the whole library to one ZIP file, and restore it anywhere.
+- On Android, share images, GIFs and ZIP files from any app straight into Sticker Kit.
+- Check for new versions from **More → About and updates**. Android installs the
+  update itself; the other apps open the download page.
 
 ## Not built yet
 
 Background removal, sticker outlines, effects, text, GIF making, syncing between
-devices, and sharing *into* the Android app from other apps.
+devices, and updating the Windows app without a visit to the download page.
 
 **Each install keeps its own library.** To move stickers between them, use
 **Back up library** on one and **Restore a backup** on the other.
@@ -30,8 +33,31 @@ Every push to `main` builds all the platforms. Open the
 page, pick the newest green run, and download from **Artifacts** at the bottom.
 You need to be signed in to GitHub. Downloads expire after a while.
 
-To publish them as a public release page instead, use **Run workflow** on the
-same page and tick **publish**.
+To publish a version, see [Making a release](#making-a-release). Running the
+workflow by hand with **publish** ticked makes a **Latest build** pre-release for
+testing; the in-app update check ignores it.
+
+### Sharing into the Android app
+
+In any app, choose **Share** on a picture, GIF or ZIP file, then **Sticker Kit**.
+Several files at once work too. They are added to **All stickers**; move them
+into a collection afterwards. Files over 25 MB (ZIP files over 512 MB) are
+skipped, and the app says which.
+
+### Updating
+
+Open **More → About and updates**. The app looks for a new version once a day
+when that is switched on, and you can turn it off there.
+
+| Where | What happens |
+| --- | --- |
+| Android | **Update now** downloads the signed APK, checks it matches what GitHub published and that it carries your signing key, then hands it to Android to install. Your library stays. The first time, Android asks you to allow installs from Sticker Kit. |
+| Windows, Chrome, Firefox | The app finds the new version and opens its download page. Install it over the old one. |
+| Web app | Updates itself when you reload. |
+
+Android only updates from builds signed with your own key (see below). If the
+key differs, Android refuses the install and the app tells you how to switch
+safely.
 
 ### Web app
 
@@ -111,11 +137,35 @@ two secrets: `ANDROID_KEYSTORE_BASE64` (that text) and
 which installs over earlier signed builds. Moving from a test build to a signed
 one still needs one uninstall.
 
+## Making a release
+
+The in-app update check reads GitHub's latest **release**, so a new version
+needs one.
+
+```sh
+pnpm set-version 0.2.0        # writes the version everywhere it lives
+git commit -am "Release 0.2.0"
+git tag v0.2.0
+git push origin main v0.2.0
+```
+
+Pushing the tag builds every platform and publishes the release with the
+downloads attached. The build stops if the tag and the app's version differ. A
+version with a dash, such as `0.3.0-beta.1`, is a pre-release and nobody is
+offered it. Without the signing secrets above, the release has no
+`sticker-kit-android.apk` and Android installs can't update from it.
+
+Windows and the extension can't install themselves yet. That needs a signing key
+for the Tauri updater, which isn't set up.
+
 ## Privacy
 
 There are no accounts, analytics or ads, and your library is stored on your
-device. The app only goes online to fetch an image you asked the extension to
-save.
+device. The app goes online to fetch an image you asked the extension to save,
+and, in the Android, Windows and extension apps, to ask `api.github.com` for the
+newest release once a day (GitHub sees your IP address, nothing else). Turn that
+off in **About and updates**. Updating on Android also downloads the APK from
+`github.com`. The web app never checks.
 
 ## Develop
 

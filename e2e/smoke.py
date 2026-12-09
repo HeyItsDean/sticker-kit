@@ -238,6 +238,8 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Happy blob", exact=True).click()
         sheet = page.get_by_role("complementary", name="Details for Happy blob")
         expect(sheet.get_by_role("button", name="Copy image")).to_be_enabled()
+        # The sheet slides in; measure it once it has settled.
+        page.wait_for_timeout(400)
         box = sheet.bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, box
         page.wait_for_timeout(200)

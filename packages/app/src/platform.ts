@@ -1,6 +1,7 @@
 // Everything the shared screens need from the device goes through `Platform`.
 // Each app under apps/ supplies one; nothing else differs between them.
 import type { Mime } from '@stickerkit/core';
+import type { UpdateAsset, UpdateInfo } from './update';
 
 export type SendAction = 'copy' | 'copyFile' | 'share' | 'save';
 
@@ -16,6 +17,23 @@ export interface StickerFile extends FileMeta {
   bytes: Uint8Array;
 }
 
+export interface IncomingProblem {
+  name: string;
+  reason: string;
+}
+
+/** How an install gets newer versions of itself. Left out where the app updates without help, as the web app does. */
+export interface PlatformUpdates {
+  /** Name of this platform's file in a release, or null when the person downloads it by hand. */
+  asset: string | null;
+  /** Downloads the file and starts installing it. Resolves with a short message, or null if the person backed out. */
+  install?(update: UpdateInfo, asset: UpdateAsset, onProgress: (fraction: number | null) => void): Promise<string | null>;
+  /** Stops a download in progress. */
+  cancel?(): Promise<void>;
+  /** Opens a web page in the person's own browser. */
+  open(url: string): Promise<void>;
+}
+
 export interface Platform {
   id: 'web' | 'extension' | 'desktop' | 'android';
   /** Ways to send this sticker, best first. */
@@ -28,6 +46,12 @@ export interface Platform {
   startDrag?(file: StickerFile): Promise<boolean>;
   /** Hardware back button. The handler returns true if it used the press. */
   onBack?(handler: () => boolean): () => void;
+  /**
+   * Files other apps send into this one, and any that could not be taken. Files already waiting are delivered
+   * at once. Returns a way to stop listening.
+   */
+  onIncoming?(handler: (files: File[], skipped: IncomingProblem[]) => void): () => void;
+  updates?: PlatformUpdates;
 }
 
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
@@ -132,5 +156,12 @@ export function createWebPlatform(id: Platform['id'] = 'web'): Platform {
       return downloadFile(file.fileName, file.bytes, file.mime);
     },
     saveFile: async (fileName, bytes, mime) => downloadFile(fileName, bytes, mime),
+    // A web page updates itself. An extension loaded from a folder or a zip does not, so it can only point to the new version.
+    ...(id === 'extension' && {
+      updates: {
+        asset: null,
+        open: async (url: string) => void window.open(url, '_blank', 'noopener'),
+      },
+    }),
   };
 }
