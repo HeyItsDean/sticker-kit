@@ -58,18 +58,18 @@ with sync_playwright() as p:
     step("empty library")
 
     picker = page.get_by_test_id("files")
-    files = sorted(str(f) for f in samples.iterdir())
+    files = sorted(str(f) for f in samples.iterdir() if f.is_file())
     picker.set_input_files(files)
-    expect(tiles(page)).to_have_count(7)
-    expect(page.get_by_role("status")).to_contain_text("Added 7 stickers")
+    expect(tiles(page)).to_have_count(8)
+    expect(page.get_by_role("status")).to_contain_text("Added 8 stickers and 1 GIF")
     expect(page.get_by_role("status")).to_contain_text("broken.png")
     expect(page.get_by_role("button", name="Breakfast 1")).to_be_visible()
-    page.wait_for_function("document.querySelectorAll('.tile img').length === 7")
+    page.wait_for_function("document.querySelectorAll('.tile img').length === 8")
     step("import files, a bad file and a ZIP")
 
     picker.set_input_files(files)
     expect(page.get_by_role("status")).to_contain_text("already in your library")
-    expect(tiles(page)).to_have_count(7)
+    expect(tiles(page)).to_have_count(8)
     step("re-import adds no duplicates")
 
     search = page.get_by_role("searchbox", name="Search stickers")
@@ -102,6 +102,8 @@ with sync_playwright() as p:
     assert "image/png" in kinds, kinds
     step("copy puts a PNG on the clipboard")
 
+    page.get_by_role("button", name="GIFs", exact=True).click()
+    expect(tiles(page)).to_have_count(1)
     page.get_by_role("button", name="Bouncing buddy", exact=True).click()
     panel = page.get_by_role("complementary", name="Details for Bouncing buddy")
     expect(panel.get_by_role("button", name="Copy image")).to_have_count(0)
@@ -113,12 +115,11 @@ with sync_playwright() as p:
     step("animated sticker saves byte-for-byte and is not offered as a still copy")
 
     panel.get_by_role("button", name="Close details").click()
-    page.get_by_role("button", name="Recent", exact=True).click()
-    expect(tiles(page)).to_have_count(2)
     page.get_by_role("button", name="Favourites", exact=True).click()
     expect(tiles(page)).to_have_count(1)
-    page.get_by_role("button", name="All stickers", exact=True).click()
-    step("recent and favourites")
+    page.get_by_role("button", name="Stickers", exact=True).click()
+    expect(tiles(page)).to_have_count(8)
+    step("GIFs and favourites have their own tabs")
 
     page.get_by_role("button", name="Select", exact=True).click()
     for name in ["Happy blob", "Grumpy blob", "Mint mood"]:
@@ -132,8 +133,9 @@ with sync_playwright() as p:
     step("select several and make a collection")
 
     page.get_by_role("button", name="Moods 3").click()
-    page.get_by_role("button", name="Merge").click()
-    dialog = page.get_by_role("dialog")
+    page.get_by_role("button", name="Collection options").click()
+    page.get_by_role("button", name="Merge other collections in").click()
+    dialog = page.get_by_role("dialog", name="Merge into “Moods”")
     dialog.get_by_role("checkbox", name="Breakfast").check()
     dialog.get_by_role("button", name="Merge").click()
     expect(tiles(page)).to_have_count(4)
@@ -143,20 +145,22 @@ with sync_playwright() as p:
     expect(page.get_by_role("button", name="Breakfast 1")).to_be_visible()
     step("merge collections, then undo")
 
-    page.get_by_role("button", name="Rename").click()
-    page.get_by_role("dialog").get_by_role("textbox").fill("breakfast")
-    page.get_by_role("dialog").get_by_role("button", name="Rename").click()
+    page.get_by_role("button", name="Collection options").click()
+    page.get_by_role("button", name="Rename", exact=True).click()
+    rename = page.get_by_role("dialog", name="Rename collection")
+    rename.get_by_role("textbox").fill("breakfast")
+    rename.get_by_role("button", name="Rename").click()
     expect(page.get_by_role("alert")).to_contain_text("already exists")
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
     step("duplicate collection name is explained")
 
-    page.get_by_role("button", name="All stickers", exact=True).click()
+    page.get_by_role("button", name="Stickers", exact=True).click()
     page.get_by_role("button", name="Star struck", exact=True).click()
     page.get_by_role("button", name="Delete sticker").click()
-    expect(tiles(page)).to_have_count(6)
-    page.get_by_role("button", name="Undo").click()
     expect(tiles(page)).to_have_count(7)
+    page.get_by_role("button", name="Undo").click()
+    expect(tiles(page)).to_have_count(8)
     step("delete, then undo")
 
     page.get_by_role("button", name="More").click()
@@ -166,17 +170,19 @@ with sync_playwright() as p:
     download.value.save_as(backup)
     with zipfile.ZipFile(backup) as archive:
         assert "stickerkit.json" in archive.namelist()
-        assert len([n for n in archive.namelist() if n.startswith("files/")]) == 7
+        assert len([n for n in archive.namelist() if n.startswith("files/")]) == 9
     other = new_page(browser, viewport={"width": 1280, "height": 800})
     expect(other.get_by_text("Start your collection")).to_be_visible()
     other.get_by_test_id("files").set_input_files(str(backup))
-    expect(tiles(other)).to_have_count(7)
+    expect(tiles(other)).to_have_count(8)
     expect(other.get_by_role("button", name="Moods 3")).to_be_visible()
+    other.get_by_role("button", name="GIFs", exact=True).click()
+    expect(tiles(other)).to_have_count(1)
     other.context.close()
     step("back up and restore into a fresh browser")
 
     page.reload()
-    expect(tiles(page)).to_have_count(7)
+    expect(tiles(page)).to_have_count(8)
     step("library survives a reload")
 
     fresh = new_page(browser, viewport={"width": 1280, "height": 800})
@@ -212,9 +218,15 @@ with sync_playwright() as p:
         input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
     }""")
     search.fill("")
-    page.get_by_role("button", name="Recent", exact=True).click()
-    expect(tiles(page).first).to_have_attribute("title", "Happy blob")
-    page.get_by_role("button", name="All stickers", exact=True).click()
+    page.wait_for_timeout(400)
+    used = page.evaluate("""async () => {
+        const [{ name }] = (await indexedDB.databases()).filter((d) => d.name);
+        const db = await new Promise((ok, fail) => { const r = indexedDB.open(name); r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
+        const all = await new Promise((ok) => { const r = db.transaction('stickers').objectStore('stickers').getAll(); r.onsuccess = () => ok(r.result); });
+        db.close();
+        return all.filter((s) => s.usedAt).sort((a, b) => b.usedAt - a.usedAt)[0]?.name;
+    }""")
+    assert used == "Happy blob", used
     step("Enter pressed right after typing sends what was typed, not the old first tile")
 
     page.mouse.move(0, 0)
@@ -252,7 +264,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(1000)
     page.context.set_offline(True)
     page.reload()
-    expect(tiles(page)).to_have_count(7)
+    expect(tiles(page)).to_have_count(8)
     step("works offline after the first visit")
 
     browser.close()

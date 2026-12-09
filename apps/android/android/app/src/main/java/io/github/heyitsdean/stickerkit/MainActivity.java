@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareReceiverPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(WhatsAppPlugin.class);
+        registerPlugin(FileClipboardPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

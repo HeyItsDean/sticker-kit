@@ -1,7 +1,9 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped, type Zippable } from 'fflate';
 import { MAX_FILE_BYTES, type Library } from './library';
+import { fromBase64, toBase64 } from './mask-codec';
+import { inspectMedia } from './media';
 import { normalizeTags } from './search';
-import type { ImportOptions, ImportReport, IncomingFile } from './types';
+import type { ImportOptions, ImportReport, IncomingFile, Recipe } from './types';
 
 const MANIFEST = 'stickerkit.json';
 const MB = 1024 * 1024;
@@ -18,24 +20,36 @@ interface ManifestSticker {
   favorite: boolean;
   createdAt: number;
   usedAt: number;
+  /** For an edited sticker: its original's hash and extension (the file is under originals/), and how it was edited. */
+  source?: { hash: string; ext: string };
+  recipe?: Omit<Recipe, 'mask'> & { mask?: { width: number; height: number; runs: string } };
 }
 
 interface Manifest {
-  version: 1;
+  version: 1 | 2;
   stickers: ManifestSticker[];
   collections: { name: string; members: string[] }[];
 }
 
 export async function exportBackup(lib: Library): Promise<Uint8Array> {
   const files: Zippable = {};
-  const manifest: Manifest = { version: 1, stickers: [], collections: [] };
+  const manifest: Manifest = { version: 2, stickers: [], collections: [] };
   for (const sticker of await lib.list()) {
     const stored = await lib.file(sticker.id);
     if (!stored) continue;
-    const { id, name, hash, ext, tags, favorite, createdAt, usedAt } = sticker;
-    manifest.stickers.push({ id, name, hash, ext, tags, favorite, createdAt, usedAt });
+    const { id, name, hash, ext, tags, favorite, createdAt, usedAt, recipe } = sticker;
+    const entry: ManifestSticker = { id, name, hash, ext, tags, favorite, createdAt, usedAt };
     // Images are already compressed, so store them as they are.
     files[`files/${hash}.${ext}`] = [stored.bytes, { level: 0 }];
+    // An edit's original goes in too, or restoring it elsewhere would lose the ability to change the edit.
+    const original = sticker.source && recipe ? await lib.originalOf(id) : null;
+    const info = original && inspectMedia(original.bytes);
+    if (original && info && sticker.source && recipe) {
+      files[`originals/${sticker.source}.${info.ext}`] = [original.bytes, { level: 0 }];
+      entry.source = { hash: sticker.source, ext: info.ext };
+      entry.recipe = { ...recipe, mask: recipe.mask && { width: recipe.mask.width, height: recipe.mask.height, runs: toBase64(recipe.mask.runs) } };
+    }
+    manifest.stickers.push(entry);
   }
   for (const collection of await lib.collections()) {
     const members = await lib.list({ view: { type: 'collection', id: collection.id } });
@@ -113,13 +127,13 @@ function parseManifest(bytes: Uint8Array): Manifest {
   } catch {
     throw damaged;
   }
-  if (typeof data?.version === 'number' && data.version > 1) {
+  if (typeof data?.version === 'number' && data.version > 2) {
     throw new Error('This backup was made by a newer version of Sticker Kit. Update the app first.');
   }
   const text = (value: unknown): value is string => typeof value === 'string';
   const list = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
   const valid =
-    data?.version === 1 &&
+    (data?.version === 1 || data?.version === 2) &&
     Array.isArray(data.stickers) &&
     data.stickers.every((s) => s && text(s.id) && text(s.name) && text(s.hash) && text(s.ext) && list(s.tags)) &&
     Array.isArray(data.collections) &&
@@ -147,6 +161,17 @@ async function restore(lib: Library, entries: Unzipped): Promise<ImportReport> {
     ids.set(saved.id, id);
     (added ? report.added : report.existing).push(id);
 
+    // An edited sticker comes back with its original and recipe, so it can still be changed.
+    if (added && saved.source && saved.recipe) {
+      const original = entries[`originals/${saved.source.hash}.${saved.source.ext}`];
+      const { mask, ...rest } = saved.recipe;
+      try {
+        if (original) await lib.attachSource(id, original, { ...rest, ...(mask && { mask: { width: mask.width, height: mask.height, runs: fromBase64(mask.runs) } }) });
+      } catch {
+        // A damaged recipe only means this one is no longer editable; the sticker itself is fine.
+      }
+    }
+
     const local = (await lib.file(id))!.sticker;
     await lib.db.stickers.update(id, {
       tags: normalizeTags([...local.tags, ...saved.tags]),
@@ -159,7 +184,9 @@ async function restore(lib: Library, entries: Unzipped): Promise<ImportReport> {
   for (const saved of manifest.collections) {
     if (!saved.name.trim()) continue;
     const collection = await lib.createCollection(saved.name);
-    await lib.addToCollection(collection.id, saved.members.flatMap((member) => ids.get(member) ?? []));
+    const members = saved.members.flatMap((member) => ids.get(member) ?? []);
+    await lib.addToCollection(collection.id, members);
+    await lib.reorderCollection(collection.id, members);
   }
   return report;
 }

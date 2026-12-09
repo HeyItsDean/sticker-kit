@@ -36,6 +36,12 @@ export interface WhatsAppStickersPlugin {
   addPack(options: { id: string; name: string }): Promise<{ status: 'added' | 'cancelled' | 'not-installed' | 'error'; error?: string }>;
 }
 
+export interface FileClipboardPlugin {
+  /** Puts a file the app staged in its outbox on the clipboard, for pasting into another app. */
+  copyFile(options: { uri: string; label?: string }): Promise<void>;
+}
+
 export const ShareReceiver = registerPlugin<ShareReceiverPlugin>('ShareReceiver');
 export const AppUpdate = registerPlugin<AppUpdatePlugin>('AppUpdate');
 export const WhatsAppStickers = registerPlugin<WhatsAppStickersPlugin>('WhatsAppStickers');
+export const FileClipboard = registerPlugin<FileClipboardPlugin>('FileClipboard');

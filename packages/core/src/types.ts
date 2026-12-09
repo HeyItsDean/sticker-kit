@@ -3,6 +3,24 @@ import type { Ext, Mime } from './media';
 // Records carry `updatedAt` and `deletedAt` instead of being removed, so that
 // a later sync step can tell other devices what changed.
 
+/** What a cutout removes, run-length coded (see mask-codec.ts). `width` and `height` are the mask's own size. */
+export interface StoredMask {
+  width: number;
+  height: number;
+  runs: Uint8Array;
+}
+
+/**
+ * How a sticker was made from its original, so the edit can be opened and changed later. Core only keeps it;
+ * the app decides what `edit` and `refine` hold, and tells pictures from GIFs by `kind`.
+ */
+export interface Recipe {
+  kind: 'picture' | 'gif' | 'still';
+  edit: unknown;
+  mask?: StoredMask;
+  refine?: unknown;
+}
+
 export interface Sticker {
   id: string;
   name: string;
@@ -13,6 +31,9 @@ export interface Sticker {
   height: number;
   size: number;
   animated: boolean;
+  /** Hash of the untouched original file, when this sticker is an edit of one. `hash` is then the edited result. */
+  source?: string;
+  recipe?: Recipe;
   tags: string[];
   favorite: boolean;
   createdAt: number;
@@ -32,6 +53,8 @@ export interface Collection {
 export interface Membership {
   collectionId: string;
   stickerId: string;
+  /** Place in the collection once it has been put in order by hand. Members without one come after, by `addedAt`. */
+  order?: number;
   addedAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -40,9 +63,13 @@ export interface Membership {
 export type CollectionSummary = Collection & { count: number };
 
 export type View =
+  /** Everything, still and moving. */
   | { type: 'all' }
+  /** Still pictures only. */
+  | { type: 'stickers' }
+  /** Moving pictures only. */
+  | { type: 'gifs' }
   | { type: 'favorites' }
-  | { type: 'recent' }
   | { type: 'collection'; id: string };
 
 export interface Query {
