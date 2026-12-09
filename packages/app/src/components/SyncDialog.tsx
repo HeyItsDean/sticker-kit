@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { runSync, type Library, type SyncReport } from '@stickerkit/core';
-import { makeCode, normalizeCode } from '../sync/code';
+import { makeCode, normalizeCode, pairingPayload } from '../sync/code';
+import { qrImage } from '../sync/qr';
 import { openLink, type Link } from '../sync/link';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
+import { QrScanner } from './QrScanner';
 
 interface Props {
   lib: Library;
@@ -12,7 +14,8 @@ interface Props {
 
 type Phase =
   | { step: 'choose' }
-  | { step: 'waiting'; code: string }
+  | { step: 'scanning' }
+  | { step: 'waiting'; code: string; host: boolean }
   | { step: 'syncing' }
   | { step: 'done'; report: SyncReport }
   | { step: 'error'; message: string };
@@ -44,9 +47,9 @@ export function SyncDialog({ lib, onClose }: Props) {
     [],
   );
 
-  async function start(code: string) {
+  async function start(code: string, host = false) {
     abort.current = new AbortController();
-    setPhase({ step: 'waiting', code });
+    setPhase({ step: 'waiting', code, host });
     try {
       link.current = await openLink(code, { signal: abort.current.signal });
       setPhase({ step: 'syncing' });
@@ -73,9 +76,13 @@ export function SyncDialog({ lib, onClose }: Props) {
           <>
             <p className="hint">Open this on both devices. Show a code on one, and type it on the other. Your stickers go straight between the two devices.</p>
             <div className="row">
-              <button type="button" className="button primary" onClick={() => void start(makeCode())}>
+              <button type="button" className="button primary" onClick={() => void start(makeCode(), true)}>
                 <Icon name="refresh" />
                 <span>Show a code</span>
+              </button>
+              <button type="button" className="button" onClick={() => setPhase({ step: 'scanning' })}>
+                <Icon name="camera" />
+                <span>Scan a code</span>
               </button>
             </div>
             <input
@@ -96,14 +103,40 @@ export function SyncDialog({ lib, onClose }: Props) {
           </>
         )}
 
-        {phase.step === 'waiting' && (
+        {phase.step === 'waiting' && phase.host && (
           <>
-            <p className="update-status">Type this code on the other device:</p>
+            <p className="update-status">On the other device, scan this or type the code:</p>
+            <img className="pair-qr" src={qrImage(pairingPayload(phase.code.replace('-', '')))} alt="QR code to scan from the other device" />
             <p className="pair-code" aria-label={`Code ${phase.code.split('').join(' ')}`}>{phase.code}</p>
             <p className="hint">Waiting for the other device. This stops after two minutes.</p>
             <div className="row">
               <button type="button" className="button" onClick={startOver}>
                 Cancel
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase.step === 'waiting' && !phase.host && (
+          <>
+            <p className="update-status">Connecting to the other device…</p>
+            <progress className="bar" aria-label="Connecting" />
+            <p className="hint">Keep Sticker Kit open on both devices. This stops after two minutes.</p>
+            <div className="row">
+              <button type="button" className="button" onClick={startOver}>
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
+
+        {phase.step === 'scanning' && (
+          <>
+            <p className="update-status">Point the camera at the code on the other device.</p>
+            <QrScanner onCode={(code) => void start(code)} />
+            <div className="row">
+              <button type="button" className="button" onClick={startOver}>
+                Type it instead
               </button>
             </div>
           </>
