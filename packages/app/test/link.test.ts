@@ -1,0 +1,116 @@
+import { describe, expect, test } from 'vitest';
+import type { Message } from '@stickerkit/core';
+import { makeCode, normalizeCode, roomName } from '../src/sync/code';
+import { decodeMessage, encodeMessage, openLink, roomTransport, type JoinRoom, type RoomLike } from '../src/sync/link';
+
+/** Two rooms wired together like two devices that found each other. */
+function pair() {
+  const handlers: { message: ((d: Uint8Array) => void)[]; join: (() => void)[]; leave: (() => void)[] }[] = [
+    { message: [], join: [], leave: [] },
+    { message: [], join: [], leave: [] },
+  ];
+  const make = (me: 0 | 1): RoomLike => ({
+    makeAction: () => ({
+      send: async (data) => {
+        // Delivered as a copy, like the real wire.
+        const copy = new Uint8Array(data);
+        queueMicrotask(() => handlers[1 - me].message.forEach((h) => h(copy)));
+      },
+      onMessage: (h) => void handlers[me].message.push(h),
+    }),
+    onPeerJoin: (h) => void handlers[me].join.push(h),
+    onPeerLeave: (h) => void handlers[me].leave.push(h),
+    leave: async () => handlers[1 - me].leave.forEach((h) => h()),
+  });
+  return {
+    rooms: [make(0), make(1)] as const,
+    meet: () => handlers.forEach((h) => h.join.forEach((j) => j())),
+    handlers,
+  };
+}
+
+describe('pairing codes', () => {
+  test('are 10 clear letters, shown in two groups, and typed back in any case', () => {
+    const code = makeCode();
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
+    expect(normalizeCode(code.toLowerCase().replace('-', ' '))).toBe(code.replace('-', ''));
+  });
+
+  test('anything else is refused', () => {
+    expect(normalizeCode('')).toBeNull();
+    expect(normalizeCode('ABCDE-FGHJ')).toBeNull();
+    expect(normalizeCode('ABCDE-FGHJ0')).toBeNull();
+  });
+
+  test('the room name hides the code and is the same on both devices', async () => {
+    const a = await roomName('ABCDEFGHJK');
+    expect(a).toBe(await roomName('ABCDEFGHJK'));
+    expect(a).not.toContain('ABCDE');
+    expect(a).not.toBe(await roomName('ABCDEFGHJL'));
+  });
+});
+
+describe('message framing', () => {
+  test('control messages and files survive the round trip', () => {
+    const messages: Message[] = [
+      { type: 'hello', protocol: 1, now: 5 },
+      { type: 'want', hashes: ['a'.repeat(64)] },
+      { type: 'file', hash: 'b'.repeat(64), bytes: new Uint8Array([1, 2, 3, 255]) },
+      { type: 'done' },
+    ];
+    for (const message of messages) expect(decodeMessage(encodeMessage(message))).toEqual(message);
+  });
+
+  test('a cut-off frame is refused', () => {
+    expect(() => decodeMessage(encodeMessage({ type: 'done' }).subarray(0, 6))).toThrow();
+  });
+});
+
+describe('opening a link', () => {
+  test('both devices get a working transport once they meet', async () => {
+    const { rooms, meet } = pair();
+    let n = 0;
+    const join: JoinRoom = async () => rooms[n++ as 0 | 1];
+    const code = makeCode();
+    const first = openLink(code, { join });
+    const second = openLink(code, { join });
+    await new Promise((r) => setTimeout(r, 20));
+    meet();
+    const [a, b] = await Promise.all([first, second]);
+    await a.transport.send({ type: 'hello', protocol: 1, now: 1 });
+    expect(await b.transport.receive()).toEqual({ type: 'hello', protocol: 1, now: 1 });
+    await b.transport.send({ type: 'file', hash: 'c'.repeat(64), bytes: new Uint8Array([9, 8]) });
+    expect(await a.transport.receive()).toMatchObject({ type: 'file', bytes: new Uint8Array([9, 8]) });
+  });
+
+  test('gives up with a clear message when nobody joins', async () => {
+    const { rooms } = pair();
+    await expect(openLink(makeCode(), { join: async () => rooms[0], timeoutMs: 20 })).rejects.toThrow(/No other device/);
+  });
+
+  test('losing the other device ends a waiting receive', async () => {
+    const { rooms, meet } = pair();
+    let n = 0;
+    const join: JoinRoom = async () => rooms[n++ as 0 | 1];
+    const code = makeCode();
+    const [a, b] = await Promise.all([openLink(code, { join }), openLink(code, { join }), new Promise((r) => setTimeout(r, 20)).then(meet)]).then((r) => [r[0], r[1]]);
+    const waiting = a.transport.receive();
+    await b.close();
+    await expect(waiting).rejects.toThrow(/disconnected/);
+    await expect(a.transport.send({ type: 'done' })).rejects.toThrow(/disconnected/);
+  });
+
+  test('refuses a code that is not one', async () => {
+    await expect(openLink('nope', { join: async () => pair().rooms[0] })).rejects.toThrow(/not a pairing code/);
+  });
+});
+
+describe('roomTransport', () => {
+  test('messages come out in the order they went in', async () => {
+    const { rooms } = pair();
+    const a = roomTransport(rooms[0]);
+    const b = roomTransport(rooms[1]);
+    for (let i = 0; i < 5; i++) await a.send({ type: 'want', hashes: [String(i)] });
+    for (let i = 0; i < 5; i++) expect(await b.receive()).toEqual({ type: 'want', hashes: [String(i)] });
+  });
+});

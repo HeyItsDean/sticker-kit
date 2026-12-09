@@ -40,6 +40,8 @@ export interface Sticker {
   updatedAt: number;
   usedAt: number;
   deletedAt: number | null;
+  /** Set when sync found this was the same sticker as another: it is deleted, and that one carries on. */
+  mergedInto?: string;
 }
 
 export interface Collection {
@@ -48,6 +50,8 @@ export interface Collection {
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
+  /** Set when sync found this was the same collection as another: it is deleted, and that one carries on. */
+  mergedInto?: string;
 }
 
 export interface Membership {

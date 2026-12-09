@@ -212,6 +212,134 @@ describe('syncing two libraries', () => {
   });
 });
 
+describe('the same thing on both devices is never duplicated', () => {
+  const live = async (lib: Library) => (await lib.list()).map((s) => [s.id, s.name, s.tags]);
+
+  test('the same picture added on both devices becomes one sticker with both sets of tags', async () => {
+    const [x] = (await a.add([file('Cat.png', 'still.png')], { tags: ['pets'] })).added;
+    const [y] = (await b.add([file('Kitty.png', 'still.png')], { tags: ['funny'] })).added;
+    expect(x).not.toBe(y);
+    const [first, second] = await sync();
+    expect(first.merged).toBe(1);
+    expect(second.merged).toBe(1);
+    const onA = await live(a);
+    expect(onA).toHaveLength(1);
+    expect(await live(b)).toEqual(onA);
+    expect(onA[0][2]).toEqual(['funny', 'pets']);
+    // Only one id survives, the same one on both sides, and its file is there.
+    expect(onA[0][0]).toBe(x < y ? x : y);
+    expect(await a.file(onA[0][0] as string)).not.toBeNull();
+    expect(await b.file(onA[0][0] as string)).not.toBeNull();
+  });
+
+  test('the newer name wins when the two copies were named differently', async () => {
+    await a.add([file('Old name.png', 'still.png')]);
+    clockB = clockA + 50;
+    await b.add([file('New name.png', 'still.png')]);
+    await sync();
+    expect((await a.list()).map((s) => s.name)).toEqual(['New name']);
+    expect((await b.list()).map((s) => s.name)).toEqual(['New name']);
+  });
+
+  test('running it again changes nothing', async () => {
+    await a.add([file('Cat.png', 'still.png')]);
+    await b.add([file('Cat.png', 'still.png')]);
+    await sync();
+    const before = [await a.db.stickers.toArray(), await b.db.stickers.toArray()];
+    const [first, second] = await sync();
+    for (const r of [first, second]) expect(r).toMatchObject({ stickers: 0, collections: 0, memberships: 0, merged: 0, filesSent: 0, filesReceived: 0 });
+    expect([await a.db.stickers.toArray(), await b.db.stickers.toArray()]).toEqual(before);
+  });
+
+  test('collections with the same name become one with all the members', async () => {
+    const [cat] = (await a.add([file('Cat.png', 'still.png')])).added;
+    const [gif] = (await b.add([file('Gif.gif', 'anim.gif')])).added;
+    const mine = await a.createCollection('Party');
+    const theirs = await b.createCollection('  party ');
+    await a.addToCollection(mine.id, [cat]);
+    await b.addToCollection(theirs.id, [gif]);
+    await sync();
+    for (const lib of [a, b]) {
+      const all = await lib.collections();
+      expect(all).toHaveLength(1);
+      expect(all[0].count).toBe(2);
+      expect((await lib.list({ view: { type: 'collection', id: all[0].id } })).map((s) => s.name).sort()).toEqual(['Cat', 'Gif']);
+    }
+    expect((await a.collections())[0].id).toBe((await b.collections())[0].id);
+    const [again] = await sync();
+    expect(again).toMatchObject({ stickers: 0, collections: 0, memberships: 0, merged: 0 });
+  });
+
+  test('the same picture in the same collection on both devices is a single member', async () => {
+    const [x] = (await a.add([file('Cat.png', 'still.png')])).added;
+    const [y] = (await b.add([file('Cat.png', 'still.png')])).added;
+    const ca = await a.createCollection('Pets');
+    const cb = await b.createCollection('Pets');
+    await a.addToCollection(ca.id, [x]);
+    await b.addToCollection(cb.id, [y]);
+    await sync();
+    for (const lib of [a, b]) {
+      expect(await lib.collections()).toMatchObject([{ name: 'Pets', count: 1 }]);
+      expect(await lib.list()).toHaveLength(1);
+    }
+    expect((await a.db.memberships.toArray().then((m) => m.filter((r) => r.deletedAt === null))).length).toBe(1);
+  });
+
+  test('after the merge, ordinary edits and deletes carry on working', async () => {
+    const [x] = (await a.add([file('Cat.png', 'still.png')])).added;
+    await b.add([file('Cat.png', 'still.png')]);
+    await sync();
+    const [id] = (await a.list()).map((s) => s.id);
+    clockA += 100;
+    await a.rename(id, 'Renamed');
+    await sync();
+    expect((await b.list()).map((s) => s.name)).toEqual(['Renamed']);
+    clockB = clockA + 100;
+    await b.remove([id]);
+    await sync();
+    expect(await a.list()).toEqual([]);
+    expect(x).toBeTruthy();
+  });
+
+  test('a third device that never heard about the merge joins without creating a copy', async () => {
+    const c = new Library({ name: `sync-c-${dbCount}`, now: () => ++clockA });
+    await a.add([file('Cat.png', 'still.png')]);
+    await b.add([file('Cat.png', 'still.png')]);
+    const [cid] = (await c.add([file('Cat.png', 'still.png')], { tags: ['third'] })).added;
+    const col = await c.createCollection('Pets');
+    await c.addToCollection(col.id, [cid]);
+    await sync();
+    for (const [x, y] of [[a, c], [b, c], [a, b]] as const) {
+      const [ta, tb] = link();
+      await Promise.all([runSync(x, ta), runSync(y, tb)]);
+    }
+    for (const lib of [a, b, c]) {
+      expect(await lib.list()).toHaveLength(1);
+      expect((await lib.list())[0].tags).toEqual(['third']);
+      expect(await lib.collections()).toMatchObject([{ name: 'Pets', count: 1 }]);
+    }
+    expect((await a.list())[0].id).toBe((await c.list())[0].id);
+  });
+
+  test('adding the same picture again later reuses the one sticker', async () => {
+    await a.add([file('Cat.png', 'still.png')]);
+    await b.add([file('Cat.png', 'still.png')]);
+    await sync();
+    const report = await b.add([file('Cat again.png', 'still.png')]);
+    expect(report.existing).toHaveLength(1);
+    expect(await b.list()).toHaveLength(1);
+  });
+
+  test('an edit of a picture stays separate from an untouched copy of the same original', async () => {
+    const [x] = (await a.add([file('Cat.png', 'still.png')])).added;
+    await a.applyEdit(x, { bytes: fixture('anim.png'), recipe: { kind: 'picture', edit: {} } });
+    await b.add([file('Cat.png', 'still.png')]);
+    await sync();
+    expect(await a.list()).toHaveLength(2);
+    expect(await b.list()).toHaveLength(2);
+  });
+});
+
 async function missingCount(lib: Library) {
   const { missingHashes } = await import('../src/sync');
   return (await missingHashes(lib)).length;

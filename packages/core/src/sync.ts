@@ -1,5 +1,6 @@
 import { MAX_FILE_BYTES, type Library } from './library';
 import { fromBase64, toBase64 } from './mask-codec';
+import { fold, normalizeTags } from './search';
 import type { Collection, Membership, Recipe, Sticker } from './types';
 
 // Syncing two libraries, with no idea of how the two devices are connected. Each side says what it has and when each
@@ -48,6 +49,8 @@ export interface SyncReport {
   stickers: number;
   collections: number;
   memberships: number;
+  /** Things that were the same on both devices under different ids, folded into one. */
+  merged: number;
   filesReceived: number;
   filesSent: number;
 }
@@ -85,43 +88,176 @@ export async function exportRecords(lib: Library, keys: { stickers: string[]; co
   };
 }
 
-/** Writes the incoming records that are newer than ours (or new to us), leaving `updatedAt` as the other side had it. */
-export async function applyRecords(lib: Library, records: Records, skew = 0): Promise<Pick<SyncReport, 'stickers' | 'collections' | 'memberships'>> {
+/**
+ * Writes the incoming records that are newer than ours (or new to us), leaving `updatedAt` as the other side had it.
+ *
+ * Two devices that each added the same picture, or each made a collection with the same name, have different ids for
+ * it. Those are folded into one: the smaller id carries on, the other becomes a deleted marker pointing at it
+ * (`mergedInto`). Both devices work this out from the same two records, so they end up identical without talking
+ * about it, and a later sync finds nothing left to do.
+ */
+export async function applyRecords(lib: Library, records: Records, skew = 0): Promise<Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged'>> {
   const { stickers, collections, memberships } = lib.db;
-  const report = { stickers: 0, collections: 0, memberships: 0 };
+  const report = { stickers: 0, collections: 0, memberships: 0, merged: 0 };
   const shift = <T extends { updatedAt: number; deletedAt: number | null }>(r: T): T => ({
     ...r,
     updatedAt: r.updatedAt - skew,
     deletedAt: r.deletedAt === null ? null : r.deletedAt - skew,
   });
+
+  const chase = async (table: typeof stickers | typeof collections, id: string) => {
+    for (let i = 0; i < 20; i++) {
+      const found = await table.get(id);
+      if (!found?.mergedInto) break;
+      id = found.mergedInto;
+    }
+    return id;
+  };
+
+  // Moves a folded-away item's collection memberships onto the one that carries on.
+  const migrate = async (by: 'stickerId' | 'collectionId', loser: string, survivor: string) => {
+    for (const row of await memberships.where(by).equals(loser).toArray()) {
+      await memberships.delete([row.collectionId, row.stickerId]);
+      if (row.deletedAt === null) await putMembership(memberships, { ...row, [by]: survivor });
+    }
+  };
+
+  const fold2 = async <T extends Sticker | Collection>(table: typeof stickers | typeof collections, a: T, b: T, survivorId?: string, by?: 'stickerId' | 'collectionId') => {
+    const { survivor, loser } = mergePair(a, b, survivorId);
+    await (table as typeof stickers).bulkPut([survivor as Sticker, loser as Sticker]);
+    await migrate(by!, loser.id, survivor.id);
+    report.merged++;
+  };
+
   await lib.db.transaction('rw', stickers, collections, memberships, async () => {
+    for (const raw of records.collections) {
+      if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') continue;
+      if (raw.mergedInto !== undefined && typeof raw.mergedInto !== 'string') continue;
+      const incoming = shift(raw as Collection);
+      const local = await collections.get(incoming.id);
+      if (incoming.mergedInto) {
+        if (!local || local.updatedAt < incoming.updatedAt) {
+          await collections.put(incoming);
+          await migrate('collectionId', incoming.id, incoming.mergedInto);
+          report.collections++;
+        }
+      } else if (local?.mergedInto) {
+        const survivor = await collections.get(local.mergedInto);
+        if (incoming.updatedAt <= local.updatedAt) continue;
+        if (survivor) await fold2(collections, survivor, incoming, survivor.id, 'collectionId');
+        else await collections.put(incoming);
+      } else if (local) {
+        if (local.updatedAt >= incoming.updatedAt) continue;
+        await collections.put(incoming);
+        report.collections++;
+      } else {
+        const key = collectionKey(incoming.name);
+        const twin = incoming.deletedAt === null
+          ? (await collections.toArray()).filter((c) => c.deletedAt === null && !c.mergedInto && collectionKey(c.name) === key).sort(byId)[0]
+          : undefined;
+        if (twin) await fold2(collections, twin, incoming, undefined, 'collectionId');
+        else {
+          await collections.put(incoming);
+          report.collections++;
+        }
+      }
+    }
+
     for (const wire of records.stickers) {
       const incoming = parseSticker(wire);
       if (!incoming) continue;
       const sticker = shift(incoming);
       const local = await stickers.get(sticker.id);
-      if (local && local.updatedAt >= sticker.updatedAt) continue;
-      await stickers.put(sticker);
-      report.stickers++;
+      if (sticker.mergedInto) {
+        if (!local || local.updatedAt < sticker.updatedAt) {
+          await stickers.put(sticker);
+          await migrate('stickerId', sticker.id, sticker.mergedInto);
+          report.stickers++;
+        }
+      } else if (local?.mergedInto) {
+        // A device that has not heard about the merge changed it: that change belongs to the one that carries on.
+        if (sticker.updatedAt <= local.updatedAt) continue;
+        const survivor = await stickers.get(local.mergedInto);
+        if (survivor) await fold2(stickers, survivor, sticker, survivor.id, 'stickerId');
+        else await stickers.put(sticker);
+      } else if (local) {
+        if (local.updatedAt >= sticker.updatedAt) continue;
+        await stickers.put(sticker);
+        report.stickers++;
+      } else {
+        const twin = (await stickers.where('hash').equals(sticker.hash).toArray())
+          .filter((s) => !s.mergedInto && (s.source ?? '') === (sticker.source ?? ''))
+          .sort(byId)[0];
+        if (twin) await fold2(stickers, twin, sticker, undefined, 'stickerId');
+        else {
+          await stickers.put(sticker);
+          report.stickers++;
+        }
+      }
     }
-    for (const raw of records.collections) {
-      if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') continue;
-      const collection = shift(raw);
-      const local = await collections.get(collection.id);
-      if (local && local.updatedAt >= collection.updatedAt) continue;
-      await collections.put(collection);
-      report.collections++;
-    }
+
     for (const raw of records.memberships) {
       if (!isRecord(raw) || typeof raw.collectionId !== 'string' || typeof raw.stickerId !== 'string') continue;
-      const membership = shift(raw);
-      const local = await memberships.get([membership.collectionId, membership.stickerId]);
-      if (local && local.updatedAt >= membership.updatedAt) continue;
-      await memberships.put(membership);
-      report.memberships++;
+      const membership = shift(raw as Membership);
+      const collectionId = await chase(collections, membership.collectionId);
+      const stickerId = await chase(stickers, membership.stickerId);
+      const moved = collectionId !== membership.collectionId || stickerId !== membership.stickerId;
+      // Removals of a folded-away item's memberships mean nothing: they were moved, not removed.
+      if (moved && membership.deletedAt !== null) continue;
+      if (await putMembership(memberships, { ...membership, collectionId, stickerId })) report.memberships++;
     }
   });
   return report;
+}
+
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const collectionKey = (name: string) => fold(name.trim().replace(/\s+/g, ' '));
+
+/**
+ * The same thing known under two ids becomes one live record and one deleted marker. The result depends only on the
+ * two records, never on which device works it out: newer edit as the base, tags joined, earliest creation, latest use.
+ */
+function mergePair<T extends Sticker | Collection>(a: T, b: T, survivorId = a.id < b.id ? a.id : b.id): { survivor: T; loser: T } {
+  const [first, second] = a.id === survivorId ? [a, b] : [b, a];
+  const newer = first.updatedAt >= second.updatedAt ? first : second;
+  const at = Math.max(a.updatedAt, b.updatedAt);
+  const survivor: T = { ...newer, id: survivorId, createdAt: Math.min(a.createdAt, b.createdAt), updatedAt: at, mergedInto: undefined } as T;
+  if ('tags' in survivor) {
+    const s = survivor as Sticker;
+    s.tags = normalizeTags([...(first as Sticker).tags, ...(second as Sticker).tags]).sort();
+    s.usedAt = Math.max((a as Sticker).usedAt, (b as Sticker).usedAt);
+    // Joined tags are a change of their own. Without a later time, a device that already holds a record with the
+    // same time would see nothing new and never receive them.
+    if (s.tags.join('\n') !== [...(newer as Sticker).tags].sort().join('\n')) s.updatedAt = at + 1;
+  }
+  const loser: T = { ...second, updatedAt: at, deletedAt: at, mergedInto: survivorId } as T;
+  return { survivor, loser };
+}
+
+/**
+ * Adds a collection membership, or combines it with the one already there: the later change decides whether the
+ * sticker is in the collection, the earliest add date and the lowest place are kept. Returns whether anything changed.
+ */
+async function putMembership(table: Library['db']['memberships'], next: Membership): Promise<boolean> {
+  const found = await table.get([next.collectionId, next.stickerId]);
+  if (!found) {
+    await table.put(next);
+    return true;
+  }
+  if (found.updatedAt > next.updatedAt) return false;
+  const live = found.updatedAt === next.updatedAt ? found.deletedAt === null || next.deletedAt === null : next.deletedAt === null;
+  const orders = [found.order, next.order].filter((n): n is number => n !== undefined);
+  const combined: Membership = {
+    collectionId: next.collectionId,
+    stickerId: next.stickerId,
+    addedAt: Math.min(found.addedAt, next.addedAt),
+    updatedAt: next.updatedAt,
+    deletedAt: live ? null : (next.deletedAt ?? found.deletedAt),
+    ...(orders.length ? { order: Math.min(...orders) } : {}),
+  };
+  if (JSON.stringify(combined) === JSON.stringify(found)) return false;
+  await table.put(combined);
+  return true;
 }
 
 /** Hashes of the pictures (and originals, for edits) that live stickers need and this device has no file for. */
@@ -140,7 +276,7 @@ export async function missingHashes(lib: Library): Promise<string[]> {
  * same time. Safe to run again after an interruption: it only ever moves what is still different.
  */
 export async function runSync(lib: Library, transport: Transport, now: () => number = Date.now): Promise<SyncReport> {
-  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, filesReceived: 0, filesSent: 0 };
+  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0 };
   const expect = async <T extends Message['type']>(type: T): Promise<Extract<Message, { type: T }>> => {
     const message = await transport.receive();
     if (message.type !== type) throw new Error(`Sync out of step: expected ${type}, got ${message.type}`);
@@ -150,7 +286,10 @@ export async function runSync(lib: Library, transport: Transport, now: () => num
   await transport.send({ type: 'hello', protocol: PROTOCOL, now: now() });
   const hello = await expect('hello');
   if (hello.protocol !== PROTOCOL) throw new Error('The other device uses a different sync version');
-  const skew = hello.now - now();
+  // Clocks within a few seconds are taken as equal. The gap measured here includes the time the message took, and a
+  // changing guess would make the same record look newer again on every sync. A bigger gap is kept, to the second.
+  const gap = hello.now - now();
+  const skew = Math.abs(gap) < 5000 ? 0 : Math.round(gap / 1000) * 1000;
 
   const mine = await buildSummary(lib);
   await transport.send({ type: 'summary', summary: mine });
@@ -204,6 +343,7 @@ function parseSticker(wire: WireSticker): Sticker | null {
   if (!isRecord(wire) || typeof wire.id !== 'string' || typeof wire.name !== 'string') return null;
   if (typeof wire.hash !== 'string' || !HASH.test(wire.hash)) return null;
   if (wire.source !== undefined && (typeof wire.source !== 'string' || !HASH.test(wire.source))) return null;
+  if (wire.mergedInto !== undefined && typeof wire.mergedInto !== 'string') return null;
   if (!Array.isArray(wire.tags) || !wire.tags.every((t) => typeof t === 'string')) return null;
   const { recipe, ...rest } = wire;
   if (!recipe) return rest as Sticker;
