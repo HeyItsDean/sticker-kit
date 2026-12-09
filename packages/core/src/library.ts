@@ -74,7 +74,9 @@ export class Library {
 
     // One transaction, so two imports of the same file cannot both insert it.
     const result = await this.db.transaction('rw', stickers, blobs, async () => {
-      const found = await stickers.where('hash').equals(hash).first();
+      // A sticker that sync folded into another is only a leftover marker, never the one to bring back.
+      const matches = (await stickers.where('hash').equals(hash).toArray()).filter((s) => !s.mergedInto);
+      const found = matches.find((s) => s.deletedAt === null) ?? matches[0];
       const now = this.now();
       if (found) {
         const revive = found.deletedAt !== null;
