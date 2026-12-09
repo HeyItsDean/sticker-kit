@@ -828,6 +828,19 @@ input,
   font-weight: 600;
 }
 
+/* The pairing code shown while waiting for the other device. */
+
+.pair-code {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  padding: var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+  user-select: all;
+}
+
 /* What an update looks like inside the About dialog. */
 
 .update {

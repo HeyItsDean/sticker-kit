@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
+import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
 import { CollectionsOverview } from './components/CollectionsOverview';
 import { Dialog } from './components/Dialog';
@@ -33,7 +34,7 @@ interface Toast {
   action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -541,6 +542,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="upload" />
             Restore a backup
           </button>
+          <button type="button" onClick={() => setDialog('sync')}>
+            <Icon name="refresh" />
+            Sync with another device
+          </button>
           <hr />
           <button type="button" onClick={() => setDialog('about')}>
             <Icon name="info" />
@@ -883,6 +888,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <input className="field" name="name" aria-label="New collection name" placeholder="Or name a new collection" />
         </Dialog>
       )}
+
+      {dialog === 'sync' && <SyncDialog lib={lib} onClose={() => setDialog(null)} />}
 
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
