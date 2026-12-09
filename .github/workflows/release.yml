@@ -23,6 +23,8 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  # Runs alongside the builds instead of before them, so the slowest build (Windows) starts straight away.
+  # Nothing is published (release, publish, pages) until it passes.
   checks:
     uses: ./.github/workflows/ci.yml
 
@@ -44,7 +46,6 @@ jobs:
           fi
 
   web-and-extension:
-    needs: checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -67,7 +68,6 @@ jobs:
           path: out/*
 
   android:
-    needs: checks
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
@@ -115,7 +115,6 @@ jobs:
           path: out/*
 
   windows:
-    needs: checks
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -141,7 +140,7 @@ jobs:
 
   # A tagged release is what the built-in update check finds: GitHub's "latest" release.
   release:
-    needs: [tag-matches-version, web-and-extension, android, windows]
+    needs: [checks, tag-matches-version, web-and-extension, android, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -194,7 +193,7 @@ jobs:
         run: npx --yes chrome-webstore-upload-cli@3 --source out/sticker-kit-chrome.zip
 
   publish:
-    needs: [web-and-extension, android, windows]
+    needs: [checks, web-and-extension, android, windows]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-latest
     permissions:
@@ -216,7 +215,7 @@ jobs:
 
   # Publishes the web app only once GitHub Pages has been turned on for the repository.
   pages:
-    needs: web-and-extension
+    needs: [checks, web-and-extension]
     # The Pages environment only accepts deployments from branches.
     if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
