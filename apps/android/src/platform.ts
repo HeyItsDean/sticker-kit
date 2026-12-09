@@ -4,7 +4,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { Platform, PlatformWhatsApp, WhatsAppManifest } from '@stickerkit/app/platform';
 import { watchIncoming } from './incoming';
-import { AppUpdate, ShareReceiver, WhatsAppStickers } from './native';
+import { AppUpdate, FileClipboard, ShareReceiver, WhatsAppStickers } from './native';
 import { createAndroidUpdates } from './updater';
 
 /** Files are handed to the native side in pieces, so a large backup never exists as one huge string. */
@@ -73,9 +73,14 @@ let listening = false;
 
 export const androidPlatform: Platform = {
   id: 'android',
-  actions: () => ['share'],
+  // Copying a file works for GIFs too, which the web clipboard cannot hold.
+  actions: () => ['share', 'copyFile'],
 
-  async run(_action, file) {
+  async run(action, file) {
+    if (action === 'copyFile') {
+      await FileClipboard.copyFile({ uri: await stage(file.fileName, file.bytes), label: file.name });
+      return 'Copied. Paste it where you want it.';
+    }
     return (await shareFile(file.fileName, file.bytes)) ? 'Shared.' : null;
   },
 

@@ -10,14 +10,17 @@ extension, and an Android app.
 
 - Add PNG, APNG, JPEG, GIF and WebP files by picking, dropping or pasting them.
   ZIP files and folders work too.
-- Collections, tags, favourites, recent, and search by name or tag.
+- Collections, tags, favourites, and search by name or tag. **GIFs** (any moving
+  picture) have a tab of their own, apart from still **Stickers**.
 - Select several stickers at once. Merge collections. Undo deletes and merges.
 - Send a sticker: copy it, share it or save it, depending on the platform.
 - Back up the whole library to one ZIP file, and restore it anywhere.
 - Edit a sticker: crop (free, square, 4:3, 3:4, 16:9), turn and flip, add text,
   add a die-cut outline, and shrink it to 512 or 256 px. Open a sticker and press
-  **Edit sticker**. The result is saved as a new PNG, or in place of the original
-  (you can undo). Edited animated stickers become still pictures.
+  **Edit sticker**. Edits never destroy anything: Sticker Kit keeps the untouched
+  original, so you can reopen a sticker later and change its crop, words, cutout or
+  outline, or press **Put the original back**. **Save as copy** makes a second
+  sticker instead. Backups include the originals.
 - Cut out the subject: in **Edit → Cutout**, choose a method. **Subject** finds the
   subject with an AI model that runs on your device (nothing is uploaded); pick
   **Fast**, **Balanced**, **Detailed** or **Drawing**, since some suit a picture
@@ -30,13 +33,27 @@ extension, and an Android app.
   (a thin ring), **Double** (a border with an inner line), **Shadow** and **Glow**,
   with thickness and colour, and an edge that is **Smooth** or **Follows the shape**.
   Edges are drawn at full resolution, so they stay crisp.
+- One outline for a whole collection: open the collection, then **⋯ → Outline for
+  all stickers**. You see it on some of your stickers first, and it is undoable.
+  Each sticker keeps its own crop, words and cutout.
+- Collections are shown as folders with their stickers inside. A list or gallery
+  button switches the layout, for collections and for stickers.
+- Put the stickers of a collection in the order you want: open it, press
+  **Reorder**, then drag them (or use the arrow keys). That is the order a
+  WhatsApp pack gets.
+- Hold a sticker or GIF to copy it, so you can paste it straight into a chat.
+  (Browsers can only copy still pictures; the Android app copies GIFs too.)
+- GIF settings: open a GIF to change its speed (0.5× to 2×) and how often it
+  repeats, or to make a still sticker from its first frame. The original GIF is
+  kept, so settings never pile up.
 - On Android, send a collection to **WhatsApp** as a sticker pack: open the
-  collection and press **WhatsApp**. WhatsApp asks you to confirm. Add stickers
-  later and the collection shows **Update in WhatsApp**. Packs hold 3 to 30 still
+  collection and press **WhatsApp**. WhatsApp asks you to confirm. Add stickers,
+  edit them or change their order later and the collection shows
+  **Update in WhatsApp**. Packs hold 3 to 30 still
   stickers (a bigger collection is split into several packs), and each sticker
   becomes a 512 × 512 WebP under 100 KB. Animated stickers are left out.
-- On phones the library sits in a tab bar at the bottom: Stickers, Favourites,
-  Recent, Collections and More.
+- On phones the library sits in a tab bar at the bottom: Stickers, GIFs, Favourites,
+  Collections and More.
 - On Android, share images, GIFs and ZIP files from any app straight into Sticker Kit.
 - Check for new versions from **More → About and updates**. Android installs the
   update itself; the other apps open the download page.
@@ -72,8 +89,8 @@ testing; the in-app update check ignores it.
 ### Sharing into the Android app
 
 In any app, choose **Share** on a picture, GIF or ZIP file, then **Sticker Kit**.
-Several files at once work too. They are added to **All stickers**; move them
-into a collection afterwards. Files over 25 MB (ZIP files over 512 MB) are
+Several files at once work too. They are added to **Stickers** (or **GIFs**
+for moving pictures); move them into a collection afterwards. Files over 25 MB (ZIP files over 512 MB) are
 skipped, and the app says which.
 
 ### Updating
@@ -175,10 +192,10 @@ The in-app update check reads GitHub's latest **release**, so a new version
 needs one.
 
 ```sh
-pnpm set-version 0.3.0        # writes the version everywhere it lives
-git commit -am "Release 0.3.0"
-git tag v0.3.0
-git push origin main v0.3.0
+pnpm set-version 0.4.0        # writes the version everywhere it lives
+git commit -am "Release 0.4.0"
+git tag v0.4.0
+git push origin main v0.4.0
 ```
 
 Pushing the tag builds every platform and publishes the release with the

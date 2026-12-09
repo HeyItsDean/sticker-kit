@@ -77,7 +77,7 @@ describe('backup', () => {
   });
 
   test('refuses a backup from a newer version', async () => {
-    const zip = zipSync({ 'stickerkit.json': strToU8(JSON.stringify({ version: 2 })) });
+    const zip = zipSync({ 'stickerkit.json': strToU8(JSON.stringify({ version: 3 })) });
     await expect(importArchive(newLibrary(), zip)).rejects.toThrow('newer version');
   });
 
@@ -137,5 +137,25 @@ describe('plain ZIP of images', () => {
 
   test('explains a file that is not a ZIP', async () => {
     await expect(importArchive(newLibrary(), strToU8('not a zip at all'))).rejects.toThrow('Couldn’t open that ZIP');
+  });
+
+  test('keeps an edit’s original and recipe, and the hand-set order of a collection', async () => {
+    const { lib, cat, dog } = await populated();
+    const pack = (await lib.collections()).find((c) => c.name === 'Memes')!;
+    await lib.applyEdit(dog, {
+      bytes: fixture('photo.jpg'),
+      recipe: { kind: 'picture', edit: { outline: 0.07, outlineStyle: 'glow' }, mask: { width: 4, height: 4, runs: Uint8Array.from([255, 16]) }, refine: { trim: 1 } },
+    });
+    await lib.reorderCollection(pack.id, [cat, dog]);
+
+    const restored = newLibrary();
+    await importArchive(restored, await exportBackup(lib));
+    const [back] = (await restored.list()).filter((s) => s.name === 'dog');
+    expect(back.recipe).toMatchObject({ kind: 'picture', edit: { outline: 0.07, outlineStyle: 'glow' }, refine: { trim: 1 } });
+    expect(Array.from(back.recipe!.mask!.runs)).toEqual([255, 16]);
+    expect((await restored.file(back.id))!.bytes).toEqual(fixture('photo.jpg'));
+    expect((await restored.originalOf(back.id))!.bytes).toEqual(fixture('still.png'));
+    const memes = (await restored.collections()).find((c) => c.name === 'Memes')!;
+    expect((await restored.list({ view: { type: 'collection', id: memes.id } })).map((s) => s.name)).toEqual(['cat', 'dog']);
   });
 });

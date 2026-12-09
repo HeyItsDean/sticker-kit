@@ -10,13 +10,17 @@ import type {
   IncomingFile,
   Membership,
   Query,
+  Recipe,
   Sticker,
   Undo,
 } from './types';
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const RECENT_LIMIT = 60;
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+
+/** Collection members: those put in order by hand first, in that order, then the rest by when they were added. */
+const byPlace = (a: Membership, b: Membership) =>
+  (a.order ?? Infinity) - (b.order ?? Infinity) || a.addedAt - b.addedAt || a.stickerId.localeCompare(b.stickerId);
 
 export type Thumbnailer = (bytes: Uint8Array, info: MediaInfo) => Promise<Uint8Array | null>;
 
@@ -30,6 +34,7 @@ export class Library {
   readonly db: StickerDb;
   private readonly makeThumbnail?: Thumbnailer;
   private readonly now: () => number;
+  private lastAdded = 0;
 
   constructor(options: LibraryOptions = {}) {
     this.db = new StickerDb(options.name ?? 'sticker-kit');
@@ -119,17 +124,16 @@ export class Library {
     if (view.type === 'collection') {
       const members = (await this.db.memberships.where('collectionId').equals(view.id).toArray())
         .filter((m) => m.deletedAt === null)
-        .sort((a, b) => a.addedAt - b.addedAt);
+        .sort(byPlace);
       const byId = new Map(live.map((s) => [s.id, s]));
       result = members.flatMap((m) => byId.get(m.stickerId) ?? []);
-    } else if (view.type === 'recent') {
-      result = live
-        .filter((s) => s.usedAt > 0)
-        .sort((a, b) => b.usedAt - a.usedAt)
-        .slice(0, RECENT_LIMIT);
     } else {
       result = live
-        .filter((s) => view.type === 'all' || s.favorite)
+        .filter((s) => {
+          if (view.type === 'stickers') return !s.animated;
+          if (view.type === 'gifs') return s.animated;
+          return view.type === 'all' || s.favorite;
+        })
         .sort((a, b) => b.createdAt - a.createdAt);
     }
     if (!text.trim()) return result;
@@ -170,6 +174,18 @@ export class Library {
       .map((c) => ({ ...c, count: counts.get(c.id) ?? 0 }));
   }
 
+  /** Up to `limit` stickers from each collection, in the collection's order, to show on its cover. */
+  async covers(limit = 4): Promise<Map<string, Sticker[]>> {
+    const live = new Map((await this.db.stickers.toArray()).filter((s) => s.deletedAt === null).map((s) => [s.id, s]));
+    const byCollection = new Map<string, Membership[]>();
+    for (const m of await this.db.memberships.toArray()) {
+      if (m.deletedAt === null && live.has(m.stickerId)) byCollection.set(m.collectionId, [...(byCollection.get(m.collectionId) ?? []), m]);
+    }
+    return new Map(
+      [...byCollection].map(([id, members]) => [id, members.sort(byPlace).slice(0, limit).map((m) => live.get(m.stickerId)!)]),
+    );
+  }
+
   async collectionsOf(stickerId: string): Promise<string[]> {
     const live = new Set((await this.liveCollections()).map((c) => c.id));
     return (await this.db.memberships.where('stickerId').equals(stickerId).toArray())
@@ -205,15 +221,23 @@ export class Library {
     return () => this.patch(ids, { deletedAt: null });
   }
 
-  /** Frees the file data of stickers deleted longer ago than `olderThanMs`. */
+  /**
+   * Frees file data nothing needs any more: files of stickers deleted longer ago than `olderThanMs`, and files an
+   * edit has replaced. A file is kept while any remaining sticker uses it, as its picture or as its original.
+   */
   async purgeDeleted(olderThanMs = THIRTY_DAYS): Promise<void> {
     const cutoff = this.now() - olderThanMs;
     const { stickers, blobs, thumbs } = this.db;
     await this.db.transaction('rw', stickers, blobs, thumbs, async () => {
-      const old = (await stickers.toArray()).filter((s) => s.deletedAt !== null && s.deletedAt <= cutoff);
-      const hashes = old.map((s) => s.hash);
-      await blobs.bulkDelete(hashes);
-      await thumbs.bulkDelete(hashes);
+      const keep = new Set<string>();
+      for (const s of await stickers.toArray()) {
+        if (s.deletedAt !== null && s.deletedAt <= cutoff) continue;
+        keep.add(s.hash);
+        if (s.source) keep.add(s.source);
+      }
+      const unused = async (table: typeof blobs) => (await table.toCollection().primaryKeys()).filter((hash) => !keep.has(hash));
+      await blobs.bulkDelete(await unused(blobs));
+      await thumbs.bulkDelete(await unused(thumbs));
     });
   }
 
@@ -222,6 +246,75 @@ export class Library {
     await this.db.transaction('rw', this.db.stickers, async () => {
       for (const id of ids) await this.db.stickers.update(id, { ...changes, updatedAt });
     });
+  }
+
+  // Edits. The original is kept, so an edit can always be opened and changed, or undone.
+
+  /** The sticker's untouched original: its own file, or the file it was edited from. */
+  async originalOf(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {
+    const sticker = await this.db.stickers.get(id);
+    if (!sticker) return null;
+    const blob = await this.db.blobs.get(sticker.source ?? sticker.hash);
+    return blob ? { sticker, bytes: blob.bytes } : null;
+  }
+
+  /** Makes this sticker the edited picture `bytes`, keeping its name, tags and collections. Returns a way back. */
+  async applyEdit(id: string, edited: { bytes: Uint8Array; recipe: Recipe }): Promise<Undo> {
+    const before = await this.db.stickers.get(id);
+    if (!before) throw new Error('This sticker is no longer in your library.');
+    const info = inspectMedia(edited.bytes);
+    if (!info) throw new Error('The edited picture could not be read');
+    const bytes = new Uint8Array(edited.bytes);
+    const hash = await sha256Hex(bytes);
+    const source = before.source ?? before.hash;
+    await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
+      if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });
+      await this.db.stickers.update(id, { ...info, hash, size: bytes.length, source, recipe: edited.recipe, updatedAt: this.now() });
+    });
+    await this.ensureThumbnail(hash, bytes, info);
+    return () => this.setState(id, before);
+  }
+
+  /** Puts the original back as the sticker's picture and forgets the edit. Null if it was never edited. */
+  async revert(id: string): Promise<Undo | null> {
+    const before = await this.db.stickers.get(id);
+    if (!before?.source) return null;
+    const original = await this.db.blobs.get(before.source);
+    const info = original && inspectMedia(original.bytes);
+    if (!original || !info) throw new Error('The original is no longer available.');
+    await this.db.stickers.update(id, {
+      ...info,
+      hash: before.source,
+      size: original.bytes.length,
+      source: undefined,
+      recipe: undefined,
+      updatedAt: this.now(),
+    });
+    await this.ensureThumbnail(before.source, original.bytes, info);
+    return () => this.setState(id, before);
+  }
+
+  /** For a sticker whose edited picture already exists: stores the original and the recipe behind it. */
+  async attachSource(id: string, original: Uint8Array, recipe: Recipe): Promise<void> {
+    const sticker = await this.db.stickers.get(id);
+    if (!sticker || !inspectMedia(original)) return;
+    const bytes = new Uint8Array(original);
+    const hash = await sha256Hex(bytes);
+    if (hash === sticker.hash) return;
+    await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
+      if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });
+      await this.db.stickers.update(id, { source: hash, recipe, updatedAt: this.now() });
+    });
+  }
+
+  /** Brings back what an edit changed. Only the picture's own fields, so later renames and tags stay. */
+  private async setState(id: string, state: Sticker): Promise<void> {
+    const { hash, mime, ext, width, height, size, animated, source, recipe } = state;
+    await this.db.stickers.update(id, { hash, mime, ext, width, height, size, animated, source, recipe, updatedAt: this.now() });
+  }
+
+  private async ensureThumbnail(hash: string, bytes: Uint8Array, info: MediaInfo) {
+    if (!(await this.db.thumbs.get(hash))) await this.saveThumbnail(hash, bytes, info);
   }
 
   // Collections
@@ -270,7 +363,8 @@ export class Library {
       for (const stickerId of stickerIds) {
         const found = await memberships.get([collectionId, stickerId]);
         if (found && found.deletedAt === null) continue;
-        const now = this.now();
+        // Strictly later each time, so stickers added together keep the order they were given in.
+        const now = (this.lastAdded = Math.max(this.now(), this.lastAdded + 1));
         await memberships.put({ collectionId, stickerId, addedAt: now, updatedAt: now, deletedAt: null });
         added.push(stickerId);
       }
@@ -296,6 +390,24 @@ export class Library {
     };
   }
 
+  /** Puts the collection's stickers in this order. Members left out of the list follow, in the order they were added. */
+  async reorderCollection(collectionId: string, orderedIds: string[]): Promise<Undo> {
+    const { memberships } = this.db;
+    const before = await this.db.transaction('rw', memberships, async () => {
+      const previous = new Map<string, Membership>();
+      for (const [index, stickerId] of orderedIds.entries()) {
+        const row = await memberships.get([collectionId, stickerId]);
+        if (!row || row.deletedAt !== null) continue;
+        previous.set(stickerId, row);
+        if (row.order !== index) await memberships.put({ ...row, order: index, updatedAt: this.now() });
+      }
+      return previous;
+    });
+    return async () => {
+      await memberships.bulkPut([...before.values()].map((row) => ({ ...row, updatedAt: this.now() })));
+    };
+  }
+
   /** Moves everything from the source collections into the target. */
   async mergeCollections(targetId: string, sourceIds: string[]): Promise<Undo> {
     const sources = sourceIds.filter((id) => id !== targetId);
@@ -303,7 +415,7 @@ export class Library {
     for (const sourceId of sources) {
       const members = (await this.db.memberships.where('collectionId').equals(sourceId).toArray())
         .filter((m) => m.deletedAt === null)
-        .sort((a, b) => a.addedAt - b.addedAt);
+        .sort(byPlace);
       added.push(...(await this.addToCollection(targetId, members.map((m) => m.stickerId))));
     }
     const undos = await Promise.all(sources.map((id) => this.removeCollection(id)));

@@ -22,5 +22,7 @@ export class StickerDb extends Dexie {
       blobs: 'hash',
       thumbs: 'hash',
     });
+    // An edited sticker keeps its original, so two stickers can now point at the same file. `hash` stops being unique.
+    this.version(2).stores({ stickers: 'id, hash' });
   }
 }

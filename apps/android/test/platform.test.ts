@@ -6,10 +6,17 @@ const appendFile = vi.fn();
 const rmdir = vi.fn();
 const addListener = vi.fn();
 const minimizeApp = vi.fn();
+const copyFile = vi.fn();
 // The native plugins only exist inside the Android app.
 vi.mock('@capacitor/share', () => ({ Share: { share } }));
 vi.mock('@capacitor/filesystem', () => ({ Directory: { Cache: 'CACHE' }, Filesystem: { writeFile, appendFile, rmdir } }));
 vi.mock('@capacitor/app', () => ({ App: { addListener, minimizeApp } }));
+vi.mock('../src/native', () => ({
+  AppUpdate: {},
+  ShareReceiver: {},
+  WhatsAppStickers: {},
+  FileClipboard: { copyFile },
+}));
 
 const gif = {
   name: 'Party 😂',
@@ -36,10 +43,22 @@ beforeEach(() => {
 });
 
 describe('androidPlatform', () => {
-  test('sends everything through the share sheet', async () => {
+  test('can share and copy both pictures and GIFs', async () => {
     const platform = await load();
-    expect(platform.actions(gif)).toEqual(['share']);
-    expect(platform.actions({ ...gif, animated: false })).toEqual(['share']);
+    expect(platform.actions(gif)).toEqual(['share', 'copyFile']);
+    expect(platform.actions({ ...gif, animated: false })).toEqual(['share', 'copyFile']);
+  });
+
+  // The web clipboard cannot hold a GIF, so it goes as a staged file other apps may read.
+  test('copies the real file to the clipboard', async () => {
+    copyFile.mockResolvedValue(undefined);
+    const platform = await load();
+    const message = await platform.run('copyFile', gif);
+    const { path } = writeFile.mock.calls[0][0];
+    expect([...written()]).toEqual([71, 73, 70]);
+    expect(copyFile).toHaveBeenCalledWith({ uri: `file:///cache/${path}`, label: 'Party 😂' });
+    expect(share).not.toHaveBeenCalled();
+    expect(message).toMatch(/^Copied/);
   });
 
   test('shares the real file, so animations keep moving', async () => {

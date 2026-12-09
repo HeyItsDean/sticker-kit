@@ -81,9 +81,12 @@ export async function importPicked(
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function summarize({ added, existing, skipped }: ImportReport): string {
+export function summarize({ added, existing, skipped }: ImportReport, moving = 0): string {
   const parts: string[] = [];
-  if (added.length) parts.push(`Added ${plural(added.length, 'sticker')}.`);
+  if (added.length) {
+    const kinds = [added.length - moving > 0 && plural(added.length - moving, 'sticker'), moving > 0 && plural(moving, 'GIF')].filter(Boolean);
+    parts.push(`Added ${kinds.join(' and ')}.`);
+  }
   if (existing.length) parts.push(`${plural(existing.length, 'sticker')} already in your library.`);
   if (skipped.length) {
     const [first] = skipped;

@@ -87,7 +87,7 @@ with sync_playwright() as p:
 
     # A collection to work in.
     page.get_by_role("button", name="Collections").click()
-    page.get_by_role("dialog", name="Collections").get_by_role("button", name="New collection").click()
+    page.get_by_role("button", name="New collection").first.click()
     page.locator("input[name=name]").fill("Cats")
     page.keyboard.press("Enter")
     expect(page.get_by_role("heading", name="Cats")).to_be_visible()
@@ -147,6 +147,43 @@ with sync_playwright() as p:
     names = {k.split("/")[1] for k in wa["files"]}
     assert names == {s["file"] for s in pack["stickers"]} | {pack["tray"]}, "stale images should be cleared"
     print("ok   a new sticker shows an update; updating resends the pack with a new version")
+
+    # --- putting the stickers in a new order is a change WhatsApp has to be told about
+    import hashlib
+
+    def digest(wa_state):
+        (current,) = wa_state["packs"].values()
+        return [hashlib.sha1(bytes(wa_state["files"][f"{current['identifier']}/{st['file']}"])).hexdigest() for st in current["stickers"]]
+
+    before = digest(wa)
+    page.get_by_role("button", name="Reorder").click()
+    page.locator(".grid .tile").first.focus()
+    page.keyboard.press("ArrowRight")
+    page.get_by_role("button", name="Done").click()
+    nudge = page.get_by_label("WhatsApp pack out of date")
+    expect(nudge).to_be_visible()
+    nudge.get_by_role("button", name="Update in WhatsApp").click()
+    expect(nudge).to_have_count(0, timeout=20000)
+    wa = page.evaluate("window.__wa")
+    after = digest(wa)
+    assert len(after) == 5 and after[0] == before[1] and after[1] == before[0] and after[2:] == before[2:], (before, after)
+    print("ok   reordering a collection marks the pack out of date, and updating sends the new order")
+
+    # --- so is changing how a sticker looks. The original stays, but WhatsApp gets the edited one
+    page.locator(".grid .tile").nth(3).click()
+    page.get_by_role("button", name="Edit sticker").click()
+    page.wait_for_timeout(500)
+    page.get_by_role("button", name="Outline", exact=True).click()
+    page.get_by_role("button", name="Line", exact=True).click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".editor")).to_have_count(0)
+    nudge = page.get_by_label("WhatsApp pack out of date")
+    expect(nudge).to_be_visible()
+    nudge.get_by_role("button", name="Update in WhatsApp").click()
+    expect(nudge).to_have_count(0, timeout=20000)
+    changed = digest(page.evaluate("window.__wa"))
+    assert changed[3] != after[3] and changed[:3] == after[:3] and changed[4] == after[4], (after, changed)
+    print("ok   editing a sticker marks the pack out of date, and updating sends the edited picture")
 
     # --- cancelled stays out of date
     page.get_by_role("button", name="WhatsApp", exact=True).click()

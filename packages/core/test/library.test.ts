@@ -110,13 +110,13 @@ describe('finding', () => {
     expect((await lib.file(cat))!.sticker.tags).toEqual(['celebrate']);
   });
 
-  test('shows favourites and recently used', async () => {
+  test('shows favourites, still stickers and GIFs apart', async () => {
     const [cat, dog] = await addThree();
-    await lib.setFavorite([dog], true);
-    await lib.markUsed(dog);
-    await lib.markUsed(cat);
-    expect(await names({ view: { type: 'favorites' } })).toEqual(['sad dog']);
-    expect(await names({ view: { type: 'recent' } })).toEqual(['Party Cat', 'sad dog']);
+    await lib.setFavorite([dog, cat], true);
+    expect((await names({ view: { type: 'favorites' } })).sort()).toEqual(['Party Cat', 'sad dog']);
+    expect(await names({ view: { type: 'gifs' } })).toEqual(['Party Cat']);
+    expect((await names({ view: { type: 'stickers' } })).sort()).toEqual(['Café', 'sad dog']);
+    expect(await names({ view: { type: 'all' } })).toHaveLength(3);
   });
 
   test('renames a sticker and ignores a blank name', async () => {
@@ -200,5 +200,114 @@ describe('organising', () => {
     expect(await lib.file(cat)).toBeNull();
     expect((await lib.add([file('cat.gif', 'anim.gif')])).added).toEqual([cat]);
     expect((await lib.file(cat))?.bytes).toEqual(fixture('anim.gif'));
+  });
+
+  test('keeps a collection in the order it was put in, and new stickers go last', async () => {
+    const [cat, dog, cafe] = await addThree();
+    const pack = await lib.createCollection('Pack');
+    await lib.addToCollection(pack.id, [cat, dog, cafe]);
+    const inPack = () => names({ view: { type: 'collection', id: pack.id } });
+    expect(await inPack()).toEqual(['Party Cat', 'sad dog', 'Café']);
+
+    const undo = await lib.reorderCollection(pack.id, [cafe, cat, dog]);
+    expect(await inPack()).toEqual(['Café', 'Party Cat', 'sad dog']);
+
+    const [fresh] = (await lib.add([file('new.png', 'photo.jpg')])).added;
+    await lib.addToCollection(pack.id, [fresh]);
+    expect(await inPack()).toEqual(['Café', 'Party Cat', 'sad dog', 'new']);
+
+    await undo();
+    expect(await inPack()).toEqual(['Party Cat', 'sad dog', 'Café', 'new']);
+  });
+
+  test('keeps the order of stickers added together even when the clock does not move', async () => {
+    const frozen = new Library({ name: `frozen-${++dbCount}`, now: () => 5000 });
+    const { added } = await frozen.add([file('a.png', 'still.png'), file('b.webp', 'still.webp'), file('c.jpg', 'photo.jpg')]);
+    const pack = await frozen.createCollection('Same instant');
+    await frozen.addToCollection(pack.id, [added[2], added[0], added[1]]);
+    expect((await frozen.list({ view: { type: 'collection', id: pack.id } })).map((s) => s.name)).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('edits that keep the original', () => {
+  const edited = () => fixture('photo.jpg');
+  const recipe = { kind: 'picture' as const, edit: { outline: 0.04 } };
+
+  test('replaces the picture in place and keeps name, tags, favourite and collections', async () => {
+    const [, dog] = await addThree();
+    await lib.rename(dog, 'My dog');
+    await lib.setTags(dog, ['sad']);
+    await lib.setFavorite([dog], true);
+    const pack = await lib.createCollection('Pack');
+    await lib.addToCollection(pack.id, [dog]);
+    const original = (await lib.file(dog))!.sticker.hash;
+
+    await lib.applyEdit(dog, { bytes: edited(), recipe });
+    const now = (await lib.file(dog))!;
+    expect(now.sticker).toMatchObject({ id: dog, name: 'My dog', tags: ['sad'], favorite: true, mime: 'image/jpeg', source: original, recipe });
+    expect(now.bytes).toEqual(edited());
+    expect((await lib.originalOf(dog))!.bytes).toEqual(fixture('still.png'));
+    expect(await names({ view: { type: 'collection', id: pack.id } })).toEqual(['My dog']);
+    expect(await lib.thumb(now.sticker.hash)).toBeDefined();
+  });
+
+  test('editing again still starts from the first original', async () => {
+    const [, dog] = await addThree();
+    const original = (await lib.file(dog))!.sticker.hash;
+    await lib.applyEdit(dog, { bytes: edited(), recipe });
+    await lib.applyEdit(dog, { bytes: fixture('still.webp'), recipe: { ...recipe, edit: { outline: 0.1 } } });
+    expect((await lib.file(dog))!.sticker).toMatchObject({ source: original, recipe: { edit: { outline: 0.1 } } });
+    expect((await lib.originalOf(dog))!.bytes).toEqual(fixture('still.png'));
+  });
+
+  test('undoes an edit and reverts to the original', async () => {
+    const [, dog] = await addThree();
+    const undo = await lib.applyEdit(dog, { bytes: edited(), recipe });
+    await undo();
+    const restored = (await lib.file(dog))!.sticker;
+    expect(restored.mime).toBe('image/png');
+    expect(restored.source).toBeUndefined();
+    expect(restored.recipe).toBeUndefined();
+    expect((await lib.file(dog))!.bytes).toEqual(fixture('still.png'));
+
+    expect(await lib.revert(dog)).toBeNull();
+    await lib.applyEdit(dog, { bytes: edited(), recipe });
+    const undoRevert = await lib.revert(dog);
+    expect((await lib.file(dog))!.bytes).toEqual(fixture('still.png'));
+    expect((await lib.file(dog))!.sticker.recipe).toBeUndefined();
+    await undoRevert!();
+    expect((await lib.file(dog))!.bytes).toEqual(edited());
+  });
+
+  test('two stickers can share a file, and freeing space keeps what is still used', async () => {
+    const [, dog] = await addThree();
+    await lib.applyEdit(dog, { bytes: edited(), recipe });
+    // Another sticker made from the same original, then the first one is deleted.
+    const copy = (await lib.add([file('copy.png', 'still.png')])).added[0];
+    expect((await lib.file(copy))!.sticker.hash).toBe((await lib.originalOf(dog))!.sticker.source);
+    await lib.remove([dog]);
+    await lib.purgeDeleted(0);
+    expect((await lib.file(copy))!.bytes).toEqual(fixture('still.png'));
+    expect(await lib.file(dog)).toBeNull();
+  });
+
+  test('frees the picture an edit replaced, but not before it is purged', async () => {
+    const [, dog] = await addThree();
+    const before = (await lib.file(dog))!.sticker.hash;
+    await lib.applyEdit(dog, { bytes: edited(), recipe });
+    expect(await lib.db.blobs.get(before)).toBeDefined();
+    await lib.purgeDeleted();
+    expect(await lib.db.blobs.get(before)).toBeDefined(); // it is the original now
+    await lib.applyEdit(dog, { bytes: fixture('still.webp'), recipe });
+    const replaced = (await lib.db.blobs.toArray()).filter((b) => b.bytes.length === edited().length);
+    expect(replaced).toHaveLength(1);
+    await lib.purgeDeleted();
+    expect((await lib.db.blobs.toArray()).filter((b) => b.bytes.length === edited().length)).toHaveLength(0);
+  });
+
+  test('refuses a picture it cannot read', async () => {
+    const [, dog] = await addThree();
+    await expect(lib.applyEdit(dog, { bytes: new Uint8Array([1, 2, 3]), recipe })).rejects.toThrow();
+    expect((await lib.file(dog))!.bytes).toEqual(fixture('still.png'));
   });
 });

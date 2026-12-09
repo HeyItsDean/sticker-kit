@@ -1,14 +1,18 @@
-import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
+import { CollectionStyleSheet } from './components/CollectionStyleSheet';
+import { CollectionsOverview } from './components/CollectionsOverview';
 import { Dialog } from './components/Dialog';
 import { WhatsAppNotice, WhatsAppSheet } from './components/WhatsAppSheet';
 import { Editor } from './components/Editor';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
 import { Sheet } from './components/Sheet';
-import { DRAG_TYPE, Tile } from './components/Tile';
+import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
+import { useReorder } from './components/useReorder';
+import { usePersistent } from './hooks';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
 import {
   failureMessage,
@@ -30,29 +34,41 @@ interface Toast {
 
 type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | null;
 
+/** Everything the app can show: a list of stickers, or the folders that hold them. */
+type Screen = View | { type: 'collections' };
+
 const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip';
-const FIXED_VIEWS: { view: View; label: string; icon: IconName }[] = [
-  { view: { type: 'all' }, label: 'All stickers', icon: 'grid' },
-  { view: { type: 'favorites' }, label: 'Favourites', icon: 'heart' },
-  { view: { type: 'recent' }, label: 'Recent', icon: 'clock' },
+const TABS: { screen: Screen; label: string; icon: IconName }[] = [
+  { screen: { type: 'stickers' }, label: 'Stickers', icon: 'stickers' },
+  { screen: { type: 'gifs' }, label: 'GIFs', icon: 'gif' },
+  { screen: { type: 'favorites' }, label: 'Favourites', icon: 'heart' },
+  { screen: { type: 'collections' }, label: 'Collections', icon: 'collections' },
 ];
 
-const EMPTY_HINTS: Record<View['type'], string> = {
+const EMPTY_HINTS: Record<Screen['type'], string> = {
   all: 'Add files, folders or a ZIP. You can also paste, or drop them anywhere here.',
-  favorites: 'Open a sticker and press the heart to keep it here.',
-  recent: 'Stickers you copy, share or save show up here.',
+  stickers: 'Add pictures, files, folders or a ZIP. You can also paste, or drop them anywhere here.',
+  gifs: 'Add GIFs or other moving pictures. You can also share one to Sticker Kit from another app.',
+  favorites: 'Open a sticker or GIF and press the heart to keep it here.',
   collection: 'Add files while this collection is open, or pick stickers with Select and add them here.',
+  collections: 'Collections group your stickers, like folders. Make one to start.',
 };
 
+/** The tab a screen belongs to. A collection is inside the Collections tab. */
+const tabOf = (screen: Screen): Screen['type'] => (screen.type === 'collection' ? 'collections' : screen.type);
+
 export function App({ lib, platform }: { lib: Library; platform: Platform }) {
-  const [view, setView] = useState<View>({ type: 'all' });
+  const [view, setView] = useState<Screen>({ type: 'stickers' });
   const [text, setText] = useState('');
   const query = useDeferredValue(text);
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [menu, setMenu] = useState(false);
-  const [picker, setPicker] = useState(false);
+  const [options, setOptions] = useState(false);
+  const [styling, setStyling] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [layout, setLayout] = usePersistent<Layout>('sticker-kit.layout', 'grid', ['grid', 'list']);
   const [editId, setEditId] = useState<string | null>(null);
   // Set when the editor was opened from the "Cut out" offer after adding a picture.
   const [fromAdd, setFromAdd] = useState(false);
@@ -66,9 +82,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const folderRef = useRef<HTMLInputElement>(null);
 
   const collections = useLiveQuery(() => lib.collections(), [lib]) ?? [];
-  const stickers = useLiveQuery(() => lib.list({ view, text: query }), [lib, view, query]);
+  const stickers = useLiveQuery(
+    () => (view.type === 'collections' ? Promise.resolve([] as Sticker[]) : lib.list({ view, text: query })),
+    [lib, view, query],
+  );
+  const covers = useLiveQuery(() => lib.covers(), [lib]);
   const total = useLiveQuery(async () => (await lib.list()).length, [lib]);
   const collection = view.type === 'collection' ? collections.find((c) => c.id === view.id) : undefined;
+  // The whole collection, whatever is typed in the search box, for restyling it as one.
+  const collectionStickers = useLiveQuery(
+    () => (view.type === 'collection' ? lib.list({ view }) : Promise.resolve([] as Sticker[])),
+    [lib, view],
+  );
 
   const notify = useCallback((message: string, undo?: Undo, action?: Toast['action']) => {
     setToast({ key: Date.now(), message, undo, action });
@@ -80,11 +105,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const show = (next: View) => {
-    setPicker(false);
+  const show = (next: Screen) => {
     setView(next);
     setOpenId(null);
     setSelected(null);
+    setReordering(false);
+    setOptions(false);
   };
 
   const addPicked = useCallback(
@@ -96,9 +122,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       report.skipped.push(...unreadable);
       setProgress('');
       // A new still picture can be cut out straight away. It is an offer on the message, never a question in the way.
-      const first = report.added[0] ? await lib.db.stickers.get(report.added[0]) : undefined;
+      const records = (await Promise.all(report.added.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s);
+      const moving = records.filter((s) => s.animated).length;
+      const first = records[0];
       notify(
-        summarize(report),
+        summarize(report, moving),
         undefined,
         first && !first.animated
           ? {
@@ -110,6 +138,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             }
           : undefined,
       );
+      // Show where they went: GIFs have their own tab. Files added inside a collection stay in that collection.
+      if (!collectionId && records.length && (moving === 0 || moving === records.length)) {
+        setView({ type: moving === 0 ? 'stickers' : 'gifs' });
+        setReordering(false);
+      }
       // Ask the browser not to clear the library when the disk runs low.
       if (report.added.length) void navigator.storage?.persist?.();
     },
@@ -130,10 +163,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   useEffect(
     () =>
       platform.onIncoming?.((files, skipped) => {
-        setView({ type: 'all' });
         setText('');
         setOpenId(null);
         setSelected(null);
+        setReordering(false);
         void addPickedRef.current(fromFiles(files), undefined, skipped);
       }),
     [platform],
@@ -184,14 +217,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       if (editorBack.current) editorBack.current();
       else setEditId(null);
     } else if (dialog) setDialog(null);
-    else if (picker) setPicker(false);
+    else if (styling) setStyling(false);
+    else if (options) setOptions(false);
     else if (menu) setMenu(false);
     else if (openId) setOpenId(null);
     else if (selected) setSelected(null);
-    else if (view.type !== 'all') setView({ type: 'all' });
+    else if (reordering) setReordering(false);
+    else if (view.type === 'collection') setView({ type: 'collections' });
+    else if (view.type !== 'stickers') setView({ type: 'stickers' });
     else return false;
     return true;
-  }, [dialog, editId, menu, openId, picker, selected, view]);
+  }, [dialog, editId, menu, openId, options, reordering, selected, styling, view]);
 
   useEffect(() => platform.onBack?.(back), [platform, back]);
 
@@ -202,7 +238,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         event.preventDefault();
         searchRef.current?.focus();
       }
-      if (event.key === 'Escape' && !dialog && !typing && !editId && !menu && !picker) back();
+      if (event.key === 'Escape' && !dialog && !typing && !editId && !menu && !options && !styling) back();
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
@@ -231,8 +267,21 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     if (file) await send(sticker.id, file, platform.actions(sticker)[0]);
   };
 
+  // Holding a sticker copies it, so it can be pasted straight into a chat.
+  const quickCopy = async (sticker: Sticker) => {
+    const file = await stickerFile(sticker);
+    if (!file) return;
+    const action = platform.actions(sticker).find((a) => a === 'copy' || a === 'copyFile');
+    if (!action) {
+      notify('A browser can’t copy a moving picture. Open it to share it or save the file.');
+      return;
+    }
+    await send(sticker.id, file, action);
+  };
+
   // Asks the library again: the grid may not have caught up with what was just typed.
   const sendFirstMatch = async (typed: string) => {
+    if (view.type === 'collections') return;
     const [first] = await lib.list({ view, text: typed });
     if (first) await quickSend(first);
   };
@@ -280,20 +329,36 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     setSelected(next);
   };
 
-  const title = collection?.name ?? FIXED_VIEWS.find((f) => f.view.type === view.type)?.label ?? 'All stickers';
+  const title =
+    view.type === 'collection' ? (collection?.name ?? 'Collection') : (TABS.find((tab) => tab.screen.type === view.type)?.label ?? 'Stickers');
+  const folderMode = view.type === 'collections';
+  const shownCollections = useMemo(
+    () => collections.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())),
+    [collections, query],
+  );
+  const canReorder = view.type === 'collection' && !query.trim() && (stickers?.length ?? 0) > 1;
+  const ids = useMemo(() => stickers?.map((sticker) => sticker.id) ?? [], [stickers]);
+  const sorter = useReorder(ids, reordering && canReorder, async (order) => {
+    if (view.type !== 'collection') return;
+    const undo = await lib.reorderCollection(view.id, order);
+    notify('Order saved.', undo);
+  });
+  const byId = useMemo(() => new Map((stickers ?? []).map((sticker) => [sticker.id, sticker])), [stickers]);
+  const shown = reordering && canReorder ? sorter.order.flatMap((id) => byId.get(id) ?? []) : (stickers ?? []);
   const chosen = selected ? [...selected] : [];
   const canPickFolders = matchMedia('(pointer: fine)').matches;
   const pending = updates.pending;
   const hasStickers = (stickers?.length ?? 0) > 0;
+  const activeTab = tabOf(view);
 
   return (
-    <div className={[openId && 'inspecting', (menu || picker) && 'sheeting', 'app'].filter(Boolean).join(' ')}>
+    <div className={[openId && 'inspecting', (menu || options || styling) && 'sheeting', 'app'].filter(Boolean).join(' ')}>
       <nav className="sidebar" aria-label="Library">
         <h1 className="wordmark">Sticker Kit</h1>
         <ul>
-          {FIXED_VIEWS.map(({ view: item, label, icon }) => (
-            <li key={item.type}>
-              <button type="button" aria-current={view.type === item.type || undefined} onClick={() => show(item)}>
+          {TABS.filter((tab) => tab.screen.type !== 'collections').map(({ screen, label, icon }) => (
+            <li key={screen.type}>
+              <button type="button" aria-current={view.type === screen.type || undefined} onClick={() => show(screen)}>
                 <Icon name={icon} />
                 <span className="label">{label}</span>
               </button>
@@ -301,7 +366,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           ))}
         </ul>
         <div className="sidebar-heading">
-          <h2>Collections</h2>
+          <h2>
+            <button type="button" aria-current={view.type === 'collections' || undefined} onClick={() => show({ type: 'collections' })}>
+              Collections
+            </button>
+          </h2>
           <button type="button" className="icon-button" aria-label="New collection" onClick={() => setDialog('new-collection')}>
             <Icon name="plus" />
           </button>
@@ -395,8 +464,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <input
               ref={searchRef}
               type="search"
-              placeholder="Search stickers"
-              aria-label="Search stickers"
+              placeholder={folderMode ? 'Search collections' : 'Search stickers'}
+              aria-label={folderMode ? 'Search collections' : 'Search stickers'}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -457,30 +526,48 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         <WhatsAppSheet lib={lib} wa={platform.whatsapp} collection={collection} notify={notify} onClose={() => setDialog(null)} />
       )}
 
-      {picker && (
-        <Sheet label="Collections" kind="panel" closeOnPress onClose={() => setPicker(false)}>
-          <h2 className="sheet-title">Collections</h2>
-          <ul className="sheet-list">
-            {collections.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  aria-current={collection?.id === item.id || undefined}
-                  onClick={() => show({ type: 'collection', id: item.id })}
-                >
-                  <Icon name="folder" />
-                  <span className="label">{item.name}</span>
-                  <span className="count">{item.count}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {collections.length === 0 && <p className="hint sheet-empty">Collections group your stickers. Make one to start.</p>}
-          <button type="button" className="button sheet-new" onClick={() => setDialog('new-collection')}>
-            <Icon name="folderPlus" />
-            <span>New collection</span>
+      {options && collection && (
+        <Sheet label="Collection options" kind="menu" closeOnPress onClose={() => setOptions(false)}>
+          <button type="button" onClick={() => setStyling(true)}>
+            <Icon name="edit" />
+            Outline for all stickers
+          </button>
+          <button type="button" onClick={() => setDialog('rename-collection')}>
+            <Icon name="edit" />
+            Rename
+          </button>
+          {collections.length > 1 && (
+            <button type="button" onClick={() => setDialog('merge')}>
+              <Icon name="folderPlus" />
+              Merge other collections in
+            </button>
+          )}
+          <hr />
+          <button
+            type="button"
+            onClick={async () => {
+              const undo = await lib.removeCollection(collection.id);
+              show({ type: 'collections' });
+              notify(`Deleted the collection “${collection.name}”. Its stickers are still in your library.`, undo);
+            }}
+          >
+            <Icon name="trash" />
+            Delete collection
           </button>
         </Sheet>
+      )}
+
+      {styling && collection && (
+        <CollectionStyleSheet
+          lib={lib}
+          collectionName={collection.name}
+          stickers={collectionStickers ?? []}
+          onClose={() => setStyling(false)}
+          onDone={(message, undo) => {
+            setStyling(false);
+            notify(message, undo);
+          }}
+        />
       )}
 
       <input
@@ -529,35 +616,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         <div className="view-header">
           <h2>{title}</h2>
           <div className="row">
-            {collection && (
-              <>
-                {platform.whatsapp && (
-                  <button type="button" className="button quiet" onClick={() => setDialog('whatsapp')}>
-                    WhatsApp
-                  </button>
-                )}
-                <button type="button" className="button quiet" onClick={() => setDialog('rename-collection')}>
-                  Rename
-                </button>
-                {collections.length > 1 && (
-                  <button type="button" className="button quiet" onClick={() => setDialog('merge')}>
-                    Merge
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="button quiet"
-                  onClick={async () => {
-                    const undo = await lib.removeCollection(collection.id);
-                    show({ type: 'all' });
-                    notify(`Deleted the collection “${collection.name}”. Its stickers are still in your library.`, undo);
-                  }}
-                >
-                  Delete
-                </button>
-              </>
+            {collection && platform.whatsapp && (
+              <button type="button" className="button quiet" onClick={() => setDialog('whatsapp')}>
+                WhatsApp
+              </button>
             )}
-            {hasStickers && !selected && (
+            {canReorder && !selected && (
+              <button type="button" className="button quiet" aria-pressed={reordering} onClick={() => setReordering(!reordering)}>
+                <Icon name="grip" />
+                <span>{reordering ? 'Done' : 'Reorder'}</span>
+              </button>
+            )}
+            {hasStickers && !selected && !reordering && !folderMode && (
               <button
                 type="button"
                 className="button quiet"
@@ -569,55 +639,127 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 Select
               </button>
             )}
-          </div>
-        </div>
-
-        {stickers?.length === 0 && (
-          <div className="empty">
-            {query.trim() ? (
-              <>
-                <p className="empty-title">Nothing matches “{query.trim()}”</p>
-                <button type="button" className="button" onClick={() => setText('')}>
-                  Clear search
-                </button>
-              </>
-            ) : (
-              <>
-                <StickerMark />
-                <p className="empty-title">{total === 0 ? 'Start your collection' : 'Nothing here yet'}</p>
-                <p>{EMPTY_HINTS[view.type]}</p>
-                {(view.type === 'all' || view.type === 'collection') && (
-                  <button type="button" className="button primary" onClick={() => filesRef.current?.click()}>
-                    Add stickers
-                  </button>
-                )}
-              </>
+            {folderMode && (
+              <button type="button" className="button quiet" onClick={() => setDialog('new-collection')}>
+                <Icon name="folderPlus" />
+                <span>New</span>
+              </button>
+            )}
+            {(folderMode ? collections.length > 0 : hasStickers) && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={layout === 'grid' ? 'Show as a list' : 'Show as a gallery'}
+                title={layout === 'grid' ? 'Show as a list' : 'Show as a gallery'}
+                onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
+              >
+                <Icon name={layout === 'grid' ? 'list' : 'grid'} />
+              </button>
+            )}
+            {collection && (
+              <button type="button" className="icon-button" aria-label="Collection options" title="Collection options" onClick={() => setOptions(true)}>
+                <Icon name="more" />
+              </button>
             )}
           </div>
+        </div>
+
+        {reordering && canReorder && (
+          <p className="hint reorder-hint">
+            Drag a sticker where you want it, or select one and use the arrow keys. This is the order WhatsApp gets.
+          </p>
         )}
 
-        <div className="grid" key={view.type === 'collection' ? view.id : view.type}>
-          {stickers?.map((sticker, index) => (
-            <Tile
-              key={sticker.id}
-              index={index}
+        {folderMode ? (
+          collections.length === 0 ? (
+            <div className="empty">
+              <StickerMark />
+              <p className="empty-title">No collections yet</p>
+              <p>{EMPTY_HINTS.collections}</p>
+              <button type="button" className="button primary" onClick={() => setDialog('new-collection')}>
+                New collection
+              </button>
+            </div>
+          ) : shownCollections.length === 0 ? (
+            <div className="empty">
+              <p className="empty-title">Nothing matches “{query.trim()}”</p>
+              <button type="button" className="button" onClick={() => setText('')}>
+                Clear search
+              </button>
+            </div>
+          ) : (
+            <CollectionsOverview
               lib={lib}
-              sticker={sticker}
-              selecting={selected !== null}
-              selected={selected?.has(sticker.id) ?? false}
-              current={openId === sticker.id}
-              onPress={() => press(sticker)}
-              onSend={() => void quickSend(sticker)}
-              onNativeDrag={
-                platform.startDrag ? () => void dragOut(sticker) : undefined
-              }
-              onDragged={() => void lib.markUsed(sticker.id)}
+              collections={shownCollections}
+              covers={covers ?? new Map()}
+              layout={layout}
+              onOpen={(id) => show({ type: 'collection', id })}
             />
-          ))}
-        </div>
+          )
+        ) : (
+          <>
+            {stickers?.length === 0 && (
+              <div className="empty">
+                {query.trim() ? (
+                  <>
+                    <p className="empty-title">Nothing matches “{query.trim()}”</p>
+                    <button type="button" className="button" onClick={() => setText('')}>
+                      Clear search
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <StickerMark />
+                    <p className="empty-title">{total === 0 ? 'Start your collection' : 'Nothing here yet'}</p>
+                    <p>{EMPTY_HINTS[view.type]}</p>
+                    {(view.type === 'stickers' || view.type === 'gifs' || view.type === 'collection') && (
+                      <button type="button" className="button primary" onClick={() => filesRef.current?.click()}>
+                        {view.type === 'gifs' ? 'Add GIFs' : 'Add stickers'}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            <div
+              className={['grid', layout === 'list' && 'list', reordering && canReorder && 'reordering'].filter(Boolean).join(' ')}
+              ref={sorter.container}
+              key={view.type === 'collection' ? view.id : view.type}
+            >
+              {shown.map((sticker, index) => (
+                <Tile
+                  key={sticker.id}
+                  index={index}
+                  lib={lib}
+                  sticker={sticker}
+                  layout={layout}
+                  selecting={selected !== null}
+                  selected={selected?.has(sticker.id) ?? false}
+                  current={openId === sticker.id}
+                  onPress={() => press(sticker)}
+                  onSend={() => void quickSend(sticker)}
+                  onLongPress={() => void quickCopy(sticker)}
+                  onNativeDrag={platform.startDrag ? () => void dragOut(sticker) : undefined}
+                  onDragged={() => void lib.markUsed(sticker.id)}
+                  sortable={
+                    reordering && canReorder
+                      ? {
+                          register: sorter.register(sticker.id),
+                          onPointerDown: sorter.start(sticker.id),
+                          onKeyDown: sorter.key(sticker.id),
+                          dragging: sorter.dragging === sticker.id,
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
+          </>
+        )}
       </main>
 
-      {hasStickers && !selected && !openId && (
+      {hasStickers && !selected && !openId && !reordering && !folderMode && (
         <button type="button" className="fab" aria-label="Add" onClick={() => filesRef.current?.click()}>
           <Icon name="plus" />
         </button>
@@ -634,6 +776,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onEdit={() => setEditId(openId)}
           onDragged={() => void lib.markUsed(openId)}
           onClose={() => setOpenId(null)}
+          notify={notify}
         />
       )}
 
@@ -710,25 +853,14 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
       <nav className="tabbar" aria-label="Library">
-        {FIXED_VIEWS.map(({ view: item, label, icon }) => (
-          <button
-            key={item.type}
-            type="button"
-            aria-current={view.type === item.type || undefined}
-            onClick={() => show(item)}
-          >
+        {TABS.map(({ screen, label, icon }) => (
+          <button key={screen.type} type="button" aria-current={activeTab === screen.type || undefined} onClick={() => show(screen)}>
             <span className="tab-icon">
-              <Icon name={icon === 'grid' ? 'stickers' : icon} />
+              <Icon name={icon} />
             </span>
-            <span className="tab-label">{label === 'All stickers' ? 'Stickers' : label}</span>
+            <span className="tab-label">{label}</span>
           </button>
         ))}
-        <button type="button" aria-current={view.type === 'collection' || undefined} onClick={() => setPicker(true)}>
-          <span className="tab-icon">
-            <Icon name="collections" />
-          </span>
-          <span className="tab-label">Collections</span>
-        </button>
         <button type="button" aria-expanded={menu} aria-label={pending ? 'More, update available' : 'More'} onClick={() => setMenu(true)}>
           <span className="tab-icon">
             <Icon name="more" />
@@ -744,7 +876,6 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           id={editId}
           backRef={editorBack}
           startTool={fromAdd ? 'cutout' : undefined}
-          startReplace={fromAdd}
           onSaved={(message, undo) => {
             setOpenId(null);
             notify(message, undo);

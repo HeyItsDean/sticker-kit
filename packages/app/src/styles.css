@@ -1829,3 +1829,378 @@ input,
 .wa-warning {
   color: var(--danger, #b3261e);
 }
+
+/* ---- Tabs, folders, list layout, reordering, copy-on-hold, GIF settings ---- */
+
+.sidebar-heading h2 button {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.sidebar-heading h2 button[aria-current] {
+  color: var(--cut);
+}
+
+/* Holding a sticker copies it, so the system's own press menu and text selection stay out of the way. */
+.grid .tile,
+.folder {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tile img {
+  pointer-events: none;
+}
+
+/* List layout: one sticker to a row, with its name and details. */
+.grid.list {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.tile.row-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  aspect-ratio: auto;
+  min-height: 64px;
+  padding: var(--s1) var(--s3);
+  border-radius: var(--r-md);
+  text-align: left;
+  contain-intrinsic-size: auto 64px;
+}
+
+.tile.row-tile .tile-picture {
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.tile-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tile-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.tile-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.tile.row-tile .fav,
+.tile.row-tile .tick {
+  position: static;
+  flex: none;
+}
+
+@media (hover: hover) {
+  .tile.row-tile:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+}
+
+/* Reordering: handles show, and the picked-up sticker follows the finger. */
+.grid.reordering {
+  position: relative;
+  touch-action: none;
+}
+
+.tile.sortable {
+  content-visibility: visible;
+  touch-action: none;
+  cursor: grab;
+  animation: none !important;
+  transition: none;
+}
+
+.tile.sortable:active {
+  transform: none;
+}
+
+.tile.sortable .grip {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  color: var(--muted);
+}
+
+.tile.row-tile.sortable .grip {
+  position: static;
+  flex: none;
+}
+
+.tile.sortable .grip .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tile.dragging {
+  z-index: 6;
+  cursor: grabbing;
+  background: var(--panel);
+  box-shadow: var(--shadow-3);
+  opacity: 0.96;
+}
+
+.tile.sortable:focus-visible {
+  outline: 2px solid var(--cut);
+  outline-offset: -2px;
+}
+
+.reorder-hint {
+  margin-bottom: var(--s3);
+}
+
+.view-header .button[aria-pressed='true'] {
+  border-color: var(--cut);
+  color: var(--cut);
+}
+
+.view-header .button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Collections as folders. */
+.folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s4) var(--s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folders.list {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.folder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  width: 100%;
+  text-align: left;
+}
+
+.folders.list .folder {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 64px;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-md);
+}
+
+@media (hover: hover) {
+  .folders.list .folder:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+}
+
+.folder-body {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  padding: var(--s3);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--cut) 9%, var(--panel));
+  box-shadow: var(--shadow-1);
+  transition: transform var(--quick) var(--ease);
+}
+
+/* The folder's tab, so it reads as a folder and not just a box. */
+.folder-body::before {
+  content: '';
+  position: absolute;
+  left: var(--s3);
+  top: -7px;
+  width: 38%;
+  height: 12px;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: inherit;
+}
+
+.folder:active .folder-body {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) {
+  .folder:hover .folder-body {
+    transform: translateY(-2px);
+  }
+}
+
+.folder:focus-visible {
+  outline: 2px solid var(--cut);
+  outline-offset: 3px;
+  border-radius: var(--r-lg);
+}
+
+.folders.list .folder-body {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  aspect-ratio: auto;
+  padding: var(--s1);
+  border-radius: var(--r-md);
+}
+
+.folders.list .folder-body::before {
+  display: none;
+}
+
+.folder-mosaic {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  gap: var(--s1);
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.folder-mosaic.n1 {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+.folder-mosaic.n2 {
+  grid-template-rows: 1fr;
+}
+
+.folder-mosaic .thumb {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+}
+
+.folder-mosaic .thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.folder-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+}
+
+.folder-empty .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.folder-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 var(--s1);
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.folder-count {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .folders > li {
+    animation: tile-in 280ms var(--ease) backwards;
+    animation-delay: calc(var(--i, 0) * 24ms);
+  }
+}
+
+/* Inside a sheet, the controls keep their own look and are not turned into menu rows. */
+.sheet button.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 36px;
+  padding: 0 var(--s4);
+  border-radius: var(--r-pill);
+  text-align: center;
+}
+
+.sheet button.swatch {
+  display: inline-grid;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+}
+
+.style-samples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s2);
+  margin: var(--s3) 0;
+}
+
+.style-samples canvas {
+  max-width: calc(50% - var(--s2));
+  height: auto;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.style-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+}
+
+.style-hint {
+  margin: var(--s2) 0;
+}
+
+/* The inspector: GIF settings and the note about an edited sticker. */
+.gif-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: var(--s3) 0;
+}
+
+.gif-settings h3 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.edited-note {
+  margin: var(--s2) 0;
+}

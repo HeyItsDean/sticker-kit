@@ -53,35 +53,65 @@ with sync_playwright() as p:
     box = tabs.bounding_box()
     assert abs(box["y"] + box["height"] - 780) < 1, box
     assert box["height"] >= 56, box
-    for name in ["Stickers", "Favourites", "Recent", "Collections", "More"]:
+    for name in ["Stickers", "GIFs", "Favourites", "Collections", "More"]:
         b = tabs.get_by_role("button", name=name).bounding_box()
         assert b["height"] >= 44 and b["width"] >= 44, (name, b)
     expect(tabs.get_by_role("button", name="Stickers")).to_have_attribute("aria-current", "true")
     print("ok   tab bar sits at the bottom with big targets")
 
-    tabs.get_by_role("button", name="Recent").click()
-    expect(page.get_by_role("heading", name="Recent")).to_be_visible()
+    order = [b.inner_text().strip() for b in tabs.get_by_role("button").all()]
+    assert order == ["Stickers", "GIFs", "Favourites", "Collections", "More"], order
+    tabs.get_by_role("button", name="GIFs").click()
+    expect(page.get_by_role("heading", name="GIFs")).to_be_visible()
+    expect(page.get_by_text("Nothing here yet")).to_be_visible()
     tabs.get_by_role("button", name="Stickers").click()
     expect(page.locator(".grid .tile")).to_have_count(2)
     print("ok   tabs switch views")
 
-    # --- collections sheet
+    # --- collections as folders
     tabs.get_by_role("button", name="Collections").click()
-    sheet = page.get_by_role("dialog", name="Collections")
-    expect(sheet).to_be_visible()
-    sheet.get_by_role("button", name="New collection").click()
+    expect(page.get_by_role("heading", name="Collections")).to_be_visible()
+    expect(page.get_by_text("No collections yet")).to_be_visible()
+    page.get_by_role("button", name="New collection").click()
     page.locator("input[name=name]").fill("Reactions")
     page.keyboard.press("Enter")
     expect(page.get_by_role("heading", name="Reactions")).to_be_visible()
     expect(tabs.get_by_role("button", name="Collections")).to_have_attribute("aria-current", "true")
-    expect(sheet).to_have_count(0)
-    print("ok   collections sheet makes and opens a collection")
+    print("ok   a collection is made from the Collections tab and opens")
+
+    # put both stickers in it from the Stickers tab
+    tabs.get_by_role("button", name="Stickers").click()
+    page.get_by_role("button", name="Select").click()
+    page.locator(".grid .tile").nth(0).click()
+    page.locator(".grid .tile").nth(1).click()
+    page.get_by_role("button", name="Add to collection").click()
+    page.get_by_label("Reactions").check()
+    page.get_by_role("button", name="Add", exact=True).click()
+    page.wait_for_timeout(300)
 
     tabs.get_by_role("button", name="Collections").click()
-    expect(page.get_by_role("dialog", name="Collections").get_by_role("button", name="Reactions")).to_be_visible()
+    folder = page.locator(".folder").filter(has_text="Reactions")
+    expect(folder).to_be_visible()
+    expect(folder).to_contain_text("2 stickers")
+    expect(folder.locator(".folder-mosaic img")).to_have_count(2)
+    page.screenshot(path=shots / "mobile-folders.png")
+    print("ok   each collection shows as a folder with its stickers in it")
+
+    page.get_by_role("button", name="Show as a list").click()
+    expect(page.locator(".folders.list")).to_be_visible()
+    page.reload()
+    page.wait_for_timeout(500)
+    tabs.get_by_role("button", name="Collections").click()
+    expect(page.locator(".folders.list")).to_be_visible()
+    page.get_by_role("button", name="Show as a gallery").click()
+    expect(page.locator(".folders.list")).to_have_count(0)
+    print("ok   list and gallery layouts switch, and the choice is kept")
+
+    page.locator(".folder").filter(has_text="Reactions").click()
+    expect(page.get_by_role("heading", name="Reactions")).to_be_visible()
     page.keyboard.press("Escape")
-    expect(page.get_by_role("dialog", name="Collections")).to_have_count(0)
-    print("ok   a sheet closes with Escape")
+    expect(page.get_by_role("heading", name="Collections")).to_be_visible()
+    print("ok   Escape goes from a collection back to the folders")
 
     tabs.get_by_role("button", name="Stickers").click()
     tabs.get_by_role("button", name="More").click()
@@ -151,19 +181,17 @@ with sync_playwright() as p:
 
     save.click()
     expect(page.locator(".editor")).to_have_count(0)
-    expect(page.get_by_text("as a new sticker")).to_be_visible()
-    expect(page.locator(".grid .tile")).to_have_count(3)
-    print("ok   saving adds an edited copy")
+    expect(page.locator(".toast").get_by_text("The original is kept")).to_be_visible()
+    expect(page.locator(".grid .tile")).to_have_count(2)
+    print("ok   saving edits the sticker in place and keeps the original")
 
-    # the copy is a PNG no bigger than 256 px on its longest side
-    page.get_by_role("button", name="Moves").count()
-    named = page.locator(".grid").get_by_role("button", name=re.compile(r" edited"))
-    expect(named).to_have_count(1)
-    named.click()
+    # the saved sticker is a PNG no bigger than 256 px on its longest side
+    page.locator(".grid .tile").nth(0).click()
     meta = page.locator(".inspector .meta").inner_text()
     width, height = [int(x) for x in meta.split(" PNG")[0].replace("×", " ").split()]
     assert max(width, height) <= 256 and "PNG" in meta, meta
-    print("ok   the copy is a PNG within the size limit:", meta.strip())
+    expect(page.get_by_text("Edited. The original is kept")).to_be_visible()
+    print("ok   the saved sticker is a PNG within the size limit:", meta.strip())
     page.get_by_role("button", name="Close details").click()
     page.wait_for_timeout(300)
 
@@ -178,26 +206,33 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Close editor").click()
     page.get_by_role("button", name="Discard").click()
     expect(page.locator(".editor")).to_have_count(0)
-    expect(page.locator(".grid .tile")).to_have_count(3)
+    expect(page.locator(".grid .tile")).to_have_count(2)
     print("ok   closing with changes asks, and discarding leaves the library alone")
 
-    # replace the original, then undo. Discarding returned to the details, which are still open.
+    # the edit can be changed again later: reopen it, it starts from the saved edit, and put the original back
     expect(page.locator(".inspector")).to_be_visible()
     page.get_by_role("button", name="Close details").click()
     expect(page.locator(".inspector")).to_have_count(0)
-    page.locator(".grid .tile").nth(1).click()
-    before = page.locator(".inspector input[aria-label=Name]").input_value()
+    page.locator(".grid .tile").nth(0).click()
     page.get_by_role("button", name="Edit sticker").click()
     page.wait_for_timeout(450)
-    page.get_by_role("button", name="Turn", exact=True).click()
-    page.get_by_role("button", name="Turn right").click()
-    page.get_by_label("Replace the original (you can undo)").check()
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_disabled()
+    page.get_by_role("button", name="Outline", exact=True).click()
+    page.get_by_role("button", name="None").click()
+    expect(page.get_by_role("button", name="Save", exact=True)).to_be_enabled()
     page.get_by_role("button", name="Save", exact=True).click()
-    expect(page.get_by_text("in place of the original")).to_be_visible()
-    expect(page.locator(".grid .tile")).to_have_count(3)
+    expect(page.locator(".toast").get_by_text("The original is kept")).to_be_visible()
+    print("ok   a saved edit reopens and can be changed, for example removing its outline")
+
+    page.locator(".grid .tile").nth(0).click()
+    page.get_by_role("button", name="Put the original back").click()
+    expect(page.get_by_text("is back to the original")).to_be_visible()
+    expect(page.get_by_text("Edited. The original is kept")).to_have_count(0)
     page.get_by_role("button", name="Undo").click()
-    expect(page.locator(".grid .tile")).to_have_count(4)
-    print("ok   replacing swaps the sticker, and Undo brings the original back")
+    page.wait_for_timeout(300)
+    expect(page.get_by_text("Edited. The original is kept")).to_be_visible()
+    page.get_by_role("button", name="Close details").click()
+    print("ok   the original can be put back, and Undo restores the edit")
 
     # the editor is usable on the narrowest screens
     page.set_viewport_size({"width": 320, "height": 560})

@@ -56,4 +56,15 @@ describe('stamps', () => {
     expect(packStamp({ ...plan, name: 'Dogs' }, 'Me')).not.toBe(base);
     expect(packStamp(plan, 'You')).not.toBe(base);
   });
+
+  // WhatsApp only refetches a pack whose version changed, so a new order or an edited picture has to show as a change.
+  it('change when the stickers are put in another order', () => {
+    const [first, second, ...rest] = plan.stickers;
+    expect(packStamp({ ...plan, stickers: [second, first, ...rest] }, 'Me')).not.toBe(packStamp(plan, 'Me'));
+  });
+
+  it('change when a sticker is edited in place, which keeps its id but makes a new picture', () => {
+    const edited = plan.stickers.map((s, i) => (i === 2 ? { ...s, hash: 'edited-picture', source: s.hash } : s));
+    expect(packStamp({ ...plan, stickers: edited }, 'Me')).not.toBe(packStamp(plan, 'Me'));
+  });
 });

@@ -52,3 +52,27 @@ export function useLeave(done: () => void, ms = LEAVE_MS): readonly [boolean, ()
   }, [ms]);
   return [leaving, start] as const;
 }
+
+/** A choice that is kept between visits. Anything not in `allowed` falls back to `fallback`. */
+export function usePersistent<T extends string>(key: string, fallback: T, allowed: readonly T[]): readonly [T, (next: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      return allowed.includes(saved as T) ? (saved as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const set = useCallback(
+    (next: T) => {
+      setValue(next);
+      try {
+        localStorage.setItem(key, next);
+      } catch {
+        // Not kept this time. The choice still applies until the app closes.
+      }
+    },
+    [key],
+  );
+  return [value, set] as const;
+}

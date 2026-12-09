@@ -4,16 +4,12 @@ import type { Library, Undo } from '@stickerkit/core';
 import {
   ASPECTS,
   NEUTRAL_EDIT,
-  OUTLINES,
   SIZES,
-  contrastOf,
   dragCorner,
   editedName,
-  isNeutral,
   largestRect,
   moveRect,
   render,
-  toPngBytes,
   turned,
   turnedSize,
   type Corner,
@@ -21,7 +17,9 @@ import {
   type Rect,
   type Source,
 } from '../edit';
-import { OUTLINE_STYLES } from '../outline';
+import { OutlineControls, Swatches } from './OutlineControls';
+import { fromRecipe, isPlain, previewSize, renderPicture, toRecipe, type PictureEdit } from '../recipe';
+import { toPngBytes } from '../edit';
 import { findSubject, warmUp } from '../cutout/ai';
 import { MODELS, isReady, modelOf, type ModelId } from '../cutout/models';
 import { cutOut, pixelsOf, withGhost } from '../cutout/draw';
@@ -48,42 +46,30 @@ const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'size', label: 'Size', icon: 'size' },
 ];
 
-const COLORS = [
-  { name: 'White', value: '#ffffff' },
-  { name: 'Black', value: '#111111' },
-  { name: 'Yellow', value: '#ffd400' },
-  { name: 'Pink', value: '#ff4fa3' },
-  { name: 'Blue', value: '#3b82f6' },
-  { name: 'Green', value: '#22c55e' },
-];
 
-/** Previews are drawn from a smaller copy so dragging stays smooth. The saved file uses the original. */
-const PREVIEW_SIDE = 1024;
-
+/** Previews are drawn from a smaller copy (see PREVIEW_SIDE) so dragging stays smooth. The saved file uses the original. */
 function previewOf(source: ImageBitmap): HTMLCanvasElement {
-  const scale = Math.min(1, PREVIEW_SIDE / Math.max(source.width, source.height));
+  const [width, height] = previewSize(source.width, source.height);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(source.width * scale));
-  canvas.height = Math.max(1, Math.round(source.height * scale));
-  canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.drawImage(source, 0, 0, width, height);
   return canvas;
 }
 
 interface Props {
   lib: Library;
   id: string;
-  /** Called after saving with a message, and a way to undo a replace. */
+  /** Called after saving with a message, and a way to undo it. */
   onSaved(message: string, undo?: Undo): void;
   onClose(): void;
   /** Lets the app's back button ask the editor to close, so unsaved changes are not lost silently. */
   backRef: RefObject<(() => void) | null>;
   /** Open on this tool. The app opens on Cutout right after a picture is added. */
   startTool?: Tool;
-  /** Start with "Replace the original" ticked. */
-  startReplace?: boolean;
 }
 
-export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop', startReplace = false }: Props) {
+export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' }: Props) {
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
   const [full, setFull] = useState<ImageBitmap>();
@@ -107,7 +93,6 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
   }, []);
   useEffect(refreshKept, [refreshKept]);
   const [ratio, setRatio] = useState<number | null>(null);
-  const [replace, setReplace] = useState(startReplace);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [leaving, leave] = useLeave(onClose);
@@ -116,13 +101,25 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
   const canvas = useRef<HTMLCanvasElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
 
+  // What the editor opened with, to tell whether anything has changed since. The original's bytes are kept for "Save as copy".
+  const started = useRef<PictureEdit | undefined>(undefined);
+  const originalBytes = useRef<Uint8Array | undefined>(undefined);
+
+  // The original is opened, not the edited picture, so every change can be made again from the start.
   useEffect(() => {
     let live = true;
-    void lib.file(id).then(async (file) => {
+    void lib.originalOf(id).then(async (file) => {
       if (!file) return setProblem('This sticker is no longer in your library.');
       try {
         const bitmap = await createImageBitmap(new Blob([file.bytes as BlobPart], { type: file.sticker.mime }));
-        if (live) setFull(bitmap);
+        if (!live) return;
+        const opened = fromRecipe(file.sticker.recipe, previewSize(bitmap.width, bitmap.height));
+        started.current = opened;
+        originalBytes.current = file.bytes;
+        setEdit(opened.edit);
+        setMask(opened.mask);
+        setRefine(opened.refine);
+        setFull(bitmap);
       } catch {
         if (live) setProblem('This picture can’t be opened for editing.');
       }
@@ -133,7 +130,11 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
   }, [lib, id]);
 
   const preview = useMemo(() => (full ? previewOf(full) : undefined), [full]);
-  const changed = !isNeutral(edit) || mask !== null;
+  const opened = started.current;
+  const changed =
+    !!opened &&
+    (JSON.stringify(edit) !== JSON.stringify(opened.edit) || mask !== opened.mask || refine.trim !== opened.refine.trim || refine.soften !== opened.refine.soften);
+  const edited = !!record?.source;
   const patch = useCallback((change: Partial<Edit>) => setEdit((current) => ({ ...current, ...change })), []);
 
   const requestClose = () => (changed && !asking ? setAsking(true) : leave());
@@ -293,21 +294,32 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
     patch({ crop: largestRect(next, shown.width, shown.height) });
   };
 
-  const save = async () => {
-    if (!full || !record) return;
+  const current = (): PictureEdit => ({ edit, mask, maskSize: preview ? [preview.width, preview.height] : [0, 0], refine });
+
+  /** Saves into this sticker (its original stays), or as a new sticker next to it. */
+  const save = async (asCopy: boolean) => {
+    if (!full || !record || !preview) return;
     setSaving(true);
     setProblem('');
     try {
-      const source = mask && preview ? cutOut(full, mask, preview.width, preview.height, refine) : full;
-      const bytes = await toPngBytes(render(source, edit));
-      const report = await lib.add([{ name: `${editedName(record.name)}.png`, bytes }]);
-      const [newId] = [...report.added, ...report.existing];
-      if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
-      for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
-      if (replace && newId !== id) {
-        const undo = await lib.remove([id]);
-        onSaved(`Saved “${editedName(record.name)}” in place of the original.`, undo);
+      const state = current();
+      if (!asCopy && isPlain(state)) {
+        // Nothing left of the edit: the sticker goes back to being its original.
+        const undo = await lib.revert(id);
+        onSaved(`“${record.name}” is back to the original.`, undo ?? undefined);
+        leave();
+        return;
+      }
+      const bytes = await toPngBytes(renderPicture(full, state));
+      if (!asCopy) {
+        const undo = await lib.applyEdit(id, { bytes, recipe: toRecipe(state) });
+        onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
+        const report = await lib.add([{ name: `${editedName(record.name)}.png`, bytes }]);
+        const [newId] = [...report.added, ...report.existing];
+        if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
+        if (report.added.length && originalBytes.current) await lib.attachSource(newId, originalBytes.current, toRecipe(state));
+        for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
         onSaved(`Saved “${editedName(record.name)}” as a new sticker.`);
       }
       leave();
@@ -315,6 +327,15 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
       setProblem((error as Error).message);
       setSaving(false);
     }
+  };
+
+  /** Puts every setting back to none. Saving then returns the sticker to its original. */
+  const resetAll = () => {
+    setEdit(NEUTRAL_EDIT);
+    setMask(null);
+    setPast([]);
+    setRefine(NO_REFINE);
+    setRatio(null);
   };
 
   if (!record || record.deletedAt !== null) return null;
@@ -342,7 +363,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
               <Icon name="close" />
             </button>
             <h2 className="grow">Edit</h2>
-            <button type="button" className="button primary" disabled={!changed || !full || saving} onClick={() => void save()}>
+            <button type="button" className="button primary" disabled={!changed || !full || saving} onClick={() => void save(false)}>
               <Icon name="check" />
               <span>{saving ? 'Saving' : 'Save'}</span>
             </button>
@@ -596,41 +617,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
           </>
         )}
 
-        {tool === 'outline' && (
-          <>
-            <div className="chips" role="group" aria-label="Style">
-              {OUTLINE_STYLES.map((style) => (
-                <button key={style.id} type="button" className="chip" aria-pressed={edit.outlineStyle === style.id} onClick={() => patch({ outlineStyle: style.id, outline: edit.outline || 0.04 })}>
-                  {style.label}
-                </button>
-              ))}
-            </div>
-            <div className="chips" role="group" aria-label="Thickness">
-              {OUTLINES.map((outline) => (
-                <button
-                  key={outline.label}
-                  type="button"
-                  className="chip"
-                  aria-pressed={edit.outline === outline.value}
-                  onClick={() => patch({ outline: outline.value })}
-                >
-                  {outline.label}
-                </button>
-              ))}
-            </div>
-            <Swatches label="Outline colour" value={edit.outlineColor} onPick={(outlineColor) => patch({ outlineColor })} />
-            {edit.outline > 0 && (
-              <div className="chips" role="group" aria-label="Edge">
-                <button type="button" className="chip" aria-pressed={edit.outlineSmooth} onClick={() => patch({ outlineSmooth: true })}>
-                  Smooth
-                </button>
-                <button type="button" className="chip" aria-pressed={!edit.outlineSmooth} onClick={() => patch({ outlineSmooth: false })}>
-                  Follow shape
-                </button>
-              </div>
-            )}
-          </>
-        )}
+        {tool === 'outline' && <OutlineControls value={edit} onChange={patch} />}
 
         {tool === 'size' && (
           <>
@@ -656,11 +643,14 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop',
             {problem}
           </p>
         )}
-        {record.animated && <p className="hint">This one moves. An edited copy is a still picture, so keep the original.</p>}
-        <label className="check replace">
-          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-          Replace the original (you can undo)
-        </label>
+        <div className="tools-row editor-footer">
+          <button type="button" className="button quiet" disabled={!full || saving || isPlain(current())} onClick={() => void save(true)}>
+            Save as copy
+          </button>
+          <button type="button" className="button quiet" disabled={!full || saving || (!edited && isPlain(current()))} onClick={resetAll}>
+            Reset to original
+          </button>
+        </div>
       </section>
 
       <nav className="editor-tools" aria-label="Editing tools">
@@ -681,25 +671,5 @@ function ToleranceSlider({ value, onChange }: { value: number; onChange(value: n
       <span>Tolerance</span>
       <input type="range" min={0.05} max={0.8} step={0.05} value={value} onChange={(e) => onChange(Number(e.target.value))} />
     </label>
-  );
-}
-
-function Swatches({ label, value, onPick }: { label: string; value: string; onPick(color: string): void }) {
-  return (
-    <div className="swatches" role="group" aria-label={label}>
-      {COLORS.map((color) => (
-        <button
-          key={color.value}
-          type="button"
-          className="swatch"
-          aria-label={color.name}
-          aria-pressed={value === color.value}
-          style={{ background: color.value, color: contrastOf(color.value) }}
-          onClick={() => onPick(color.value)}
-        >
-          {value === color.value && <Icon name="check" />}
-        </button>
-      ))}
-    </div>
   );
 }

@@ -150,8 +150,23 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Medium").click()
     assert alpha(0.01, 0.01) in (0, 255)
     page.get_by_role("button", name="Save", exact=True).click()
-    expect(page.locator(".grid .tile")).to_have_count(2, timeout=10_000)
+    expect(page.locator(".editor")).to_have_count(0, timeout=10_000)
+    # Saving edits the sticker in place; the untouched picture is kept alongside it.
+    expect(page.locator(".grid .tile")).to_have_count(1)
     print("ok   the cutout carries through to a saved sticker")
+
+    # --- the cutout is stored with the original, so it can be changed again later
+    page.locator(".grid .tile").first.click()
+    expect(page.get_by_text("Edited. The original is kept")).to_be_visible()
+    page.get_by_role("button", name="Edit sticker").click()
+    expect(page.locator(".stage-picture canvas")).to_be_visible()
+    page.wait_for_timeout(600)
+    assert alpha(0.03, 0.03) == 0 and alpha(0.5, 0.45) > 200, "the saved cutout should reopen as it was left"
+    # ...and the person can take the backdrop back, from the untouched original
+    page.get_by_role("button", name="Reset to original").click()
+    page.wait_for_timeout(400)
+    assert alpha(0.03, 0.03) == 255, "resetting should bring the original backdrop back"
+    print("ok   the saved cutout reopens, and the original backdrop can be brought back")
 
     assert not errors, errors
     browser.close()
