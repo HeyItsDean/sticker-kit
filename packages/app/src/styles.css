@@ -1788,3 +1788,44 @@ input,
 .cut-pad.brush {
   cursor: cell;
 }
+
+/* WhatsApp packs */
+.wa-publisher {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.wa-packs {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.wa-packs li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.wa-pack {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wa-pack .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.wa-warning {
+  color: var(--danger, #b3261e);
+}

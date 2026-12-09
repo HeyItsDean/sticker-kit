@@ -162,7 +162,12 @@ jobs:
         run: |
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes --title "Sticker Kit ${GITHUB_REF_NAME#v}" $pre
+          # A release made by hand beforehand (it has the tag, but no files) gets the files added instead of failing.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes --title "Sticker Kit ${GITHUB_REF_NAME#v}" $pre
+          fi
 
   publish:
     needs: [web-and-extension, android, windows]

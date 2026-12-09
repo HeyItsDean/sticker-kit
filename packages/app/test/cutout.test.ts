@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_SIDE, fromOutput, toInput } from '../src/cutout/ai';
+import { fromOutput, toInput } from '../src/cutout/ai';
 import { applyMask, colourKeep, cuts, edgeKeep, grow, intersect, largestPiece, newMask, paint, refined, stroke } from '../src/cutout/mask';
 
 /** A w×h picture: `background` everywhere except a square of `subject` at (x, y, size). */
@@ -134,6 +134,8 @@ describe('combining', () => {
   });
 });
 
+const MODEL_SIDE = 320;
+
 describe('model input and output', () => {
   it('prepares a planar, normalised input of the right size', () => {
     const rgba = new Uint8ClampedArray(MODEL_SIDE * MODEL_SIDE * 4).fill(255);
@@ -141,6 +143,11 @@ describe('model input and output', () => {
     expect(input.length).toBe(MODEL_SIDE * MODEL_SIDE * 3);
     expect(input[0]).toBeCloseTo((1 - 0.485) / 0.229, 4);
     expect(input[MODEL_SIDE * MODEL_SIDE]).toBeCloseTo((1 - 0.456) / 0.224, 4);
+  });
+
+  it('normalises as each model expects', () => {
+    const rgba = new Uint8ClampedArray(4 * 4).fill(255);
+    expect(toInput(rgba, 2, [0.5, 0.5, 0.5], [1, 1, 1])[0]).toBeCloseTo(0.5, 5);
   });
 
   it('stretches the answer to the full range', () => {

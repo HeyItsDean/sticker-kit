@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         // Plugins of our own must be registered before the bridge is created.
         registerPlugin(ShareReceiverPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(WhatsAppPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

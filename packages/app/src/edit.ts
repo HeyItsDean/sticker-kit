@@ -1,6 +1,8 @@
 // What a sticker editor does to a picture. The maths here has no screen in it, so it is tested on its own.
 // Everything is kept as fractions of the picture, so the same edit fits a preview and the full-size file.
 
+import { buildOutline, outlineSizes, parseColour, type OutlineStyle } from './outline';
+
 export interface Rect {
   x: number;
   y: number;
@@ -30,6 +32,9 @@ export interface Edit {
   /** Thickness of the die-cut border as a fraction of the shorter side. 0 for none. */
   outline: number;
   outlineColor: string;
+  outlineStyle: OutlineStyle;
+  /** Fill small gaps so the outline follows one clean shape. */
+  outlineSmooth: boolean;
   text: TextLayer;
   /** Longest side of the result in pixels, or null to keep the size. */
   maxSide: number | null;
@@ -44,6 +49,8 @@ export const NEUTRAL_EDIT: Edit = {
   crop: FULL,
   outline: 0,
   outlineColor: '#ffffff',
+  outlineStyle: 'sticker',
+  outlineSmooth: true,
   text: { value: '', color: '#ffffff', size: 0.16, x: 0.5, y: 0.82 },
   maxSide: null,
 };
@@ -53,6 +60,7 @@ export const OUTLINES = [
   { label: 'Thin', value: 0.02 },
   { label: 'Medium', value: 0.04 },
   { label: 'Thick', value: 0.07 },
+  { label: 'Bold', value: 0.1 },
 ] as const;
 
 export const SIZES = [
@@ -164,9 +172,7 @@ export function fitSize(width: number, height: number, maxSide: number | null): 
 }
 
 /** Padding the outline adds on every side, in pixels. */
-export function outlinePadding(width: number, height: number, outline: number): number {
-  return outline > 0 ? Math.max(2, Math.round(Math.min(width, height) * outline)) : 0;
-}
+export const outlinePadding = (width: number, height: number, outline: number, style: OutlineStyle = 'sticker'): number => outlineSizes(width, height, outline, style).pad;
 
 /** Black or white, whichever reads better over this colour. */
 export function contrastOf(hex: string): '#000000' | '#ffffff' {
@@ -231,23 +237,27 @@ export function render(source: Source, edit: Edit): HTMLCanvasElement {
   const sy = Math.round(edit.crop.y * base.height);
   const sw = Math.max(1, Math.round(edit.crop.w * base.width));
   const sh = Math.max(1, Math.round(edit.crop.h * base.height));
-  const pad = outlinePadding(sw, sh, edit.outline);
+  const { band, pad } = outlineSizes(sw, sh, edit.outline, edit.outlineStyle);
   const [canvas, ctx] = canvasOf(sw + pad * 2, sh + pad * 2);
 
   if (pad > 0) {
-    // The picture's own shape, painted in one colour, stamped all the way round.
-    const [shape, shapeCtx] = canvasOf(sw, sh);
-    shapeCtx.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
-    shapeCtx.globalCompositeOperation = 'source-in';
-    shapeCtx.fillStyle = edit.outlineColor;
-    shapeCtx.fillRect(0, 0, sw, sh);
-    for (const radius of [pad, pad * 0.66, pad * 0.33]) {
-      const steps = 32;
-      for (let i = 0; i < steps; i++) {
-        const angle = (i / steps) * Math.PI * 2;
-        ctx.drawImage(shape, pad + Math.cos(angle) * radius, pad + Math.sin(angle) * radius);
-      }
-    }
+    // The outline is worked out from how far each pixel is from the subject, so its edge is exact.
+    const [, cropCtx] = canvasOf(sw, sh);
+    cropCtx.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
+    const { data } = cropCtx.getImageData(0, 0, sw, sh);
+    const alpha = new Uint8ClampedArray(sw * sh);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
+    const colour = parseColour(edit.outlineColor);
+    const layer = buildOutline(alpha, sw, sh, pad, {
+      style: edit.outlineStyle,
+      band,
+      colour,
+      line: contrastOf(edit.outlineColor) === '#000000' ? [24, 24, 30] : [255, 255, 255],
+      smooth: edit.outlineSmooth,
+    });
+    const image = ctx.createImageData(canvas.width, canvas.height);
+    image.data.set(layer);
+    ctx.putImageData(image, 0, 0);
   }
   ctx.drawImage(base, sx, sy, sw, sh, pad, pad, sw, sh);
   drawText(ctx, edit.text, canvas.width, canvas.height);

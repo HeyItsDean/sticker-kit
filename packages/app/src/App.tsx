@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
 import { Dialog } from './components/Dialog';
+import { WhatsAppNotice, WhatsAppSheet } from './components/WhatsAppSheet';
 import { Editor } from './components/Editor';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
@@ -24,9 +25,10 @@ interface Toast {
   key: number;
   message: string;
   undo?: Undo;
+  action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | null;
 
 const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip';
 const FIXED_VIEWS: { view: View; label: string; icon: IconName }[] = [
@@ -52,6 +54,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  // Set when the editor was opened from the "Cut out" offer after adding a picture.
+  const [fromAdd, setFromAdd] = useState(false);
   const editorBack = useRef<(() => void) | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [progress, setProgress] = useState('');
@@ -66,13 +70,13 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const total = useLiveQuery(async () => (await lib.list()).length, [lib]);
   const collection = view.type === 'collection' ? collections.find((c) => c.id === view.id) : undefined;
 
-  const notify = useCallback((message: string, undo?: Undo) => {
-    setToast({ key: Date.now(), message, undo });
+  const notify = useCallback((message: string, undo?: Undo, action?: Toast['action']) => {
+    setToast({ key: Date.now(), message, undo, action });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), toast.undo ? 10_000 : 5_000);
+    const timer = setTimeout(() => setToast(null), toast.undo || toast.action ? 10_000 : 5_000);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -91,7 +95,21 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       );
       report.skipped.push(...unreadable);
       setProgress('');
-      notify(summarize(report));
+      // A new still picture can be cut out straight away. It is an offer on the message, never a question in the way.
+      const first = report.added[0] ? await lib.db.stickers.get(report.added[0]) : undefined;
+      notify(
+        summarize(report),
+        undefined,
+        first && !first.animated
+          ? {
+              label: 'Cut out',
+              run: () => {
+                setFromAdd(true);
+                setEditId(first.id);
+              },
+            }
+          : undefined,
+      );
       // Ask the browser not to clear the library when the disk runs low.
       if (report.added.length) void navigator.storage?.persist?.();
     },
@@ -435,6 +453,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Sheet>
       )}
 
+      {dialog === 'whatsapp' && collection && platform.whatsapp && (
+        <WhatsAppSheet lib={lib} wa={platform.whatsapp} collection={collection} notify={notify} onClose={() => setDialog(null)} />
+      )}
+
       {picker && (
         <Sheet label="Collections" kind="panel" closeOnPress onClose={() => setPicker(false)}>
           <h2 className="sheet-title">Collections</h2>
@@ -502,11 +524,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           </section>
         )}
 
+        {collection && platform.whatsapp && <WhatsAppNotice lib={lib} wa={platform.whatsapp} collection={collection} notify={notify} />}
+
         <div className="view-header">
           <h2>{title}</h2>
           <div className="row">
             {collection && (
               <>
+                {platform.whatsapp && (
+                  <button type="button" className="button quiet" onClick={() => setDialog('whatsapp')}>
+                    WhatsApp
+                  </button>
+                )}
                 <button type="button" className="button quiet" onClick={() => setDialog('rename-collection')}>
                   Rename
                 </button>
@@ -714,11 +743,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           lib={lib}
           id={editId}
           backRef={editorBack}
+          startTool={fromAdd ? 'cutout' : undefined}
+          startReplace={fromAdd}
           onSaved={(message, undo) => {
             setOpenId(null);
             notify(message, undo);
           }}
-          onClose={() => setEditId(null)}
+          onClose={() => {
+            setEditId(null);
+            setFromAdd(false);
+          }}
         />
       )}
 
@@ -729,6 +763,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         {toast && !progress && (
           <div className="toast" key={toast.key}>
             <span>{toast.message}</span>
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.action!.run();
+                  setToast(null);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
             {toast.undo && (
               <button type="button" onClick={() => {
                 void toast.undo!();

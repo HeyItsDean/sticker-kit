@@ -34,6 +34,35 @@ export interface PlatformUpdates {
   open(url: string): Promise<void>;
 }
 
+/** One sticker pack as stored for WhatsApp. */
+export interface WhatsAppManifest {
+  identifier: string;
+  name: string;
+  publisher: string;
+  /** File name of the pack's small icon. */
+  tray: string;
+  /** Changes whenever the images change, which is how WhatsApp knows to fetch them again. */
+  version: string;
+  /** Fingerprint of what the pack was made from, so the app can tell when a collection has moved on. */
+  stamp: string;
+  collectionId: string;
+  stickers: { file: string; emojis: string[] }[];
+}
+
+export type WhatsAppResult = 'added' | 'cancelled' | 'not-installed' | 'error';
+
+/** Sticker packs for WhatsApp. Only where the device can offer them. */
+export interface PlatformWhatsApp {
+  installed(): Promise<boolean>;
+  list(): Promise<WhatsAppManifest[]>;
+  writeFile(id: string, name: string, bytes: Uint8Array): Promise<void>;
+  /** Stores the pack's description and removes images not named in `keep`. */
+  save(manifest: WhatsAppManifest, keep: string[]): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** Asks WhatsApp to add or update the pack. WhatsApp asks the person to confirm. */
+  add(id: string, name: string): Promise<{ status: WhatsAppResult; error?: string }>;
+}
+
 export interface Platform {
   id: 'web' | 'extension' | 'desktop' | 'android';
   /** Ways to send this sticker, best first. */
@@ -52,6 +81,7 @@ export interface Platform {
    */
   onIncoming?(handler: (files: File[], skipped: IncomingProblem[]) => void): () => void;
   updates?: PlatformUpdates;
+  whatsapp?: PlatformWhatsApp;
 }
 
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;

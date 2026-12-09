@@ -1,4 +1,4 @@
-// The two plugins written for this app (see apps/android/android/app/src/main/java). They exist only inside the Android app.
+// The plugins written for this app (see apps/android/android/app/src/main/java). They exist only inside the Android app.
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export interface IncomingBatch {
@@ -27,5 +27,15 @@ export interface AppUpdatePlugin {
   ): Promise<PluginListenerHandle>;
 }
 
+export interface WhatsAppStickersPlugin {
+  installed(): Promise<{ installed: boolean }>;
+  listPacks(): Promise<{ packs: unknown[] }>;
+  writeFile(options: { id: string; name: string; data: string }): Promise<void>;
+  savePack(options: { id: string; manifest: unknown; keep: string[] }): Promise<void>;
+  removePack(options: { id: string }): Promise<void>;
+  addPack(options: { id: string; name: string }): Promise<{ status: 'added' | 'cancelled' | 'not-installed' | 'error'; error?: string }>;
+}
+
 export const ShareReceiver = registerPlugin<ShareReceiverPlugin>('ShareReceiver');
 export const AppUpdate = registerPlugin<AppUpdatePlugin>('AppUpdate');
+export const WhatsAppStickers = registerPlugin<WhatsAppStickersPlugin>('WhatsAppStickers');

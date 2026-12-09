@@ -21,13 +21,15 @@ import {
   type Rect,
   type Source,
 } from '../edit';
+import { OUTLINE_STYLES } from '../outline';
 import { findSubject, warmUp } from '../cutout/ai';
+import { MODELS, isReady, modelOf, type ModelId } from '../cutout/models';
 import { cutOut, pixelsOf, withGhost } from '../cutout/draw';
 import { NO_REFINE, cuts, colourKeep, edgeKeep, intersect, newMask, stroke, type Mask, type Refine } from '../cutout/mask';
 import { useLeave } from '../hooks';
 import { Icon, type IconName } from './Icon';
 
-type Tool = 'cutout' | 'crop' | 'rotate' | 'text' | 'outline' | 'size';
+export type Tool = 'cutout' | 'crop' | 'rotate' | 'text' | 'outline' | 'size';
 type Method = 'subject' | 'edges' | 'colour' | 'brush';
 
 const METHODS: { id: Method; label: string }[] = [
@@ -75,15 +77,19 @@ interface Props {
   onClose(): void;
   /** Lets the app's back button ask the editor to close, so unsaved changes are not lost silently. */
   backRef: RefObject<(() => void) | null>;
+  /** Open on this tool. The app opens on Cutout right after a picture is added. */
+  startTool?: Tool;
+  /** Start with "Replace the original" ticked. */
+  startReplace?: boolean;
 }
 
-export function Editor({ lib, id, onSaved, onClose, backRef }: Props) {
+export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop', startReplace = false }: Props) {
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
   const [full, setFull] = useState<ImageBitmap>();
   const [problem, setProblem] = useState('');
   const [edit, setEdit] = useState<Edit>(NEUTRAL_EDIT);
-  const [tool, setTool] = useState<Tool>('crop');
+  const [tool, setTool] = useState<Tool>(startTool);
   const [method, setMethod] = useState<Method>('subject');
   // What the cutout removes, at the preview's size. null until something is cut. Earlier versions are kept for Undo.
   const [mask, setMask] = useState<Mask | null>(null);
@@ -93,8 +99,15 @@ export function Editor({ lib, id, onSaved, onClose, backRef }: Props) {
   const [connected, setConnected] = useState(true);
   const [brush, setBrush] = useState({ size: 0.06, restore: false });
   const [busy, setBusy] = useState('');
+  const [model, setModel] = useState<ModelId>('fast');
+  // Which models are already on the device, so the button can say when a download is needed.
+  const [kept, setKept] = useState<Partial<Record<ModelId, boolean>>>({ fast: true });
+  const refreshKept = useCallback(() => {
+    void Promise.all(MODELS.map(async (m) => [m.id, await isReady(m)] as const)).then((list) => setKept(Object.fromEntries(list)));
+  }, []);
+  useEffect(refreshKept, [refreshKept]);
   const [ratio, setRatio] = useState<number | null>(null);
-  const [replace, setReplace] = useState(false);
+  const [replace, setReplace] = useState(startReplace);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [leaving, leave] = useLeave(onClose);
@@ -408,16 +421,32 @@ export function Editor({ lib, id, onSaved, onClose, backRef }: Props) {
 
             {method === 'subject' && (
               <>
+                <div className="chips" role="group" aria-label="Model">
+                  {MODELS.map((item) => (
+                    <button key={item.id} type="button" className="chip" aria-pressed={model === item.id} onClick={() => setModel(item.id)}>
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   className="button"
                   disabled={!!busy || !preview}
-                  onClick={cutWith(() => findSubject(preview!, preview!.width, preview!.height), 'Finding the subject…')}
+                  onClick={cutWith(async () => {
+                    try {
+                      return await findSubject(preview!, preview!.width, preview!.height, model, (share) => setBusy(`Downloading ${Math.round(share * 100)}%`));
+                    } finally {
+                      refreshKept();
+                    }
+                  }, kept[model] ? 'Finding the subject…' : 'Downloading…')}
                 >
                   <Icon name="cutout" />
-                  <span>{busy || 'Find the subject'}</span>
+                  <span>{busy || (kept[model] ? 'Find the subject' : `Download ${modelOf(model).mb} MB and find`)}</span>
                 </button>
-                <p className="hint">Works best on a clear subject. It runs on your device, so nothing is uploaded.</p>
+                <p className="hint">
+                  {modelOf(model).note} It runs on your device, so nothing is uploaded.
+                  {!kept[model] && ' The download is kept for next time.'}
+                </p>
               </>
             )}
 
@@ -569,6 +598,13 @@ export function Editor({ lib, id, onSaved, onClose, backRef }: Props) {
 
         {tool === 'outline' && (
           <>
+            <div className="chips" role="group" aria-label="Style">
+              {OUTLINE_STYLES.map((style) => (
+                <button key={style.id} type="button" className="chip" aria-pressed={edit.outlineStyle === style.id} onClick={() => patch({ outlineStyle: style.id, outline: edit.outline || 0.04 })}>
+                  {style.label}
+                </button>
+              ))}
+            </div>
             <div className="chips" role="group" aria-label="Thickness">
               {OUTLINES.map((outline) => (
                 <button
@@ -583,6 +619,16 @@ export function Editor({ lib, id, onSaved, onClose, backRef }: Props) {
               ))}
             </div>
             <Swatches label="Outline colour" value={edit.outlineColor} onPick={(outlineColor) => patch({ outlineColor })} />
+            {edit.outline > 0 && (
+              <div className="chips" role="group" aria-label="Edge">
+                <button type="button" className="chip" aria-pressed={edit.outlineSmooth} onClick={() => patch({ outlineSmooth: true })}>
+                  Smooth
+                </button>
+                <button type="button" className="chip" aria-pressed={!edit.outlineSmooth} onClick={() => patch({ outlineSmooth: false })}>
+                  Follow shape
+                </button>
+              </div>
+            )}
           </>
         )}
 
