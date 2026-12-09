@@ -4,6 +4,7 @@ Checks the editor's cutout tool in a real browser, the AI subject finder include
     pnpm build:web && python3 e2e/cutout.py
 """
 import functools
+import re
 import http.server
 import socketserver
 import threading
@@ -57,12 +58,12 @@ with sync_playwright() as p:
     page.goto(url)
     page.get_by_test_id("files").set_input_files(str(sample))
     expect(page.locator(".grid .tile")).to_have_count(1)
-    page.wait_for_timeout(600)
-    page.locator(".grid .tile").first.click()
-    page.get_by_role("button", name="Edit sticker").click()
+    # Adding a picture offers the cutout straight away, and the offer opens the editor on that tool.
+    page.get_by_role("status").get_by_role("button", name="Cut out").click()
     expect(page.locator(".stage-picture canvas")).to_be_visible()
+    expect(page.get_by_label("Cutout", exact=True).and_(page.locator(".editor-panel"))).to_be_visible()
     page.wait_for_timeout(450)
-    page.get_by_role("button", name="Cutout", exact=True).click()
+    print("ok   adding a picture offers Cut out, which opens the cutout tool")
     alpha = lambda fx, fy: page.evaluate(ALPHA, [fx, fy])
     start_over = page.get_by_role("button", name="Start over")
 
@@ -124,6 +125,24 @@ with sync_playwright() as p:
     assert alpha(0.5, 0.45) > 200, "ball should stay"
     page.screenshot(path=shots / "cutout-subject.png")
     print("ok   AI cutout removes the backdrop and keeps the ball")
+
+    # --- the other models: each downloads once, then finds the subject
+    for model, note in [("Balanced", "ball"), ("Detailed", "ball")]:
+        start_over.click()
+        page.get_by_role("button", name=model, exact=True).click()
+        began = time.time()
+        page.get_by_role("button", name=re.compile("Download|Find the subject")).click()
+        expect(start_over).to_be_visible(timeout=240_000)
+        print(f"ok   {model} model found the subject in {time.time() - began:.1f}s")
+        assert alpha(0.03, 0.03) < 40 and alpha(0.5, 0.45) > 200, f"{model} should keep the ball and clear the backdrop"
+    page.screenshot(path=shots / "cutout-detailed.png")
+    # A second run of a model that is already kept needs no download.
+    start_over.click()
+    assert "Download" not in page.get_by_role("button", name=re.compile("Download|Find the subject")).inner_text()
+    print("ok   a kept model is not downloaded again")
+    page.get_by_role("button", name="Fast", exact=True).click()
+    page.get_by_role("button", name="Find the subject").click()
+    expect(start_over).to_be_visible(timeout=60_000)
 
     # --- the edge sliders, then the cutout reaches the other tools and the saved file
     page.get_by_label("Soften").fill("0.5")

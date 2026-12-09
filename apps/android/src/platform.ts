@@ -2,9 +2,9 @@ import { App as AndroidApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import type { Platform } from '@stickerkit/app/platform';
+import type { Platform, PlatformWhatsApp, WhatsAppManifest } from '@stickerkit/app/platform';
 import { watchIncoming } from './incoming';
-import { AppUpdate, ShareReceiver } from './native';
+import { AppUpdate, ShareReceiver, WhatsAppStickers } from './native';
 import { createAndroidUpdates } from './updater';
 
 /** Files are handed to the native side in pieces, so a large backup never exists as one huge string. */
@@ -58,6 +58,16 @@ const incomingSource = {
   discard: (dir: string) => Filesystem.rmdir({ path: dir, directory: Directory.Cache, recursive: true }),
 };
 
+/** Sticker packs for WhatsApp. The images are small (under 100 KB each), so each goes across in one piece. */
+const whatsapp: PlatformWhatsApp = {
+  installed: async () => (await WhatsAppStickers.installed()).installed,
+  list: async () => (await WhatsAppStickers.listPacks()).packs as WhatsAppManifest[],
+  writeFile: (id, name, bytes) => WhatsAppStickers.writeFile({ id, name, data: base64(bytes) }),
+  save: (manifest, keep) => WhatsAppStickers.savePack({ id: manifest.identifier, manifest, keep }),
+  remove: (id) => WhatsAppStickers.removePack({ id }),
+  add: (id, name) => WhatsAppStickers.addPack({ id, name }),
+};
+
 let backHandler: (() => boolean) | null = null;
 let listening = false;
 
@@ -76,6 +86,8 @@ export const androidPlatform: Platform = {
   onIncoming: (handler) => watchIncoming(incomingSource, handler),
 
   updates: createAndroidUpdates(AppUpdate),
+
+  whatsapp,
 
   onBack(handler) {
     backHandler = handler;

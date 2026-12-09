@@ -19,11 +19,22 @@ extension, and an Android app.
   **Edit sticker**. The result is saved as a new PNG, or in place of the original
   (you can undo). Edited animated stickers become still pictures.
 - Cut out the subject: in **Edit → Cutout**, choose a method. **Subject** finds the
-  subject with a small AI model that runs on your device; nothing is uploaded and
-  it works offline. **Edges** clears a plain backdrop, **Colour** removes whatever
+  subject with an AI model that runs on your device (nothing is uploaded); pick
+  **Fast**, **Balanced**, **Detailed** or **Drawing**, since some suit a picture
+  better than others. **Edges** clears a plain backdrop, **Colour** removes whatever
   you tap, and **Brush** erases or brings back by hand. Methods can be combined,
-  and **Trim edge** and **Soften** tidy the outline. The first cut loads about
-  20 MB of model and runtime, which are then kept.
+  and **Trim edge** and **Soften** tidy the outline. Fast ships with the app (about
+  20 MB with the runtime); the others download once, when first used, and are kept.
+  After adding a picture, the **Cut out** button on the message opens the tool.
+- Outlines come in five styles: **Sticker** (a solid die-cut border), **Line**
+  (a thin ring), **Double** (a border with an inner line), **Shadow** and **Glow**,
+  with thickness and colour, and an edge that is **Smooth** or **Follows the shape**.
+  Edges are drawn at full resolution, so they stay crisp.
+- On Android, send a collection to **WhatsApp** as a sticker pack: open the
+  collection and press **WhatsApp**. WhatsApp asks you to confirm. Add stickers
+  later and the collection shows **Update in WhatsApp**. Packs hold 3 to 30 still
+  stickers (a bigger collection is split into several packs), and each sticker
+  becomes a 512 × 512 WebP under 100 KB. Animated stickers are left out.
 - On phones the library sits in a tab bar at the bottom: Stickers, Favourites,
   Recent, Collections and More.
 - On Android, share images, GIFs and ZIP files from any app straight into Sticker Kit.
@@ -38,9 +49,14 @@ devices, and updating the Windows app without a visit to the download page.
 **Each install keeps its own library.** To move stickers between them, use
 **Back up library** on one and **Restore a backup** on the other.
 
-The subject finder uses [U²-Net-P](https://github.com/xuebinqin/U-2-Net) (Apache-2.0)
-through [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT). Both
-ship with the app. The model file is in `packages/app/src/cutout/models/`.
+The subject finder runs [U²-Net](https://github.com/xuebinqin/U-2-Net),
+[Silueta](https://github.com/danielgatis/rembg) and
+[IS-Net](https://github.com/xuebinqin/DIS) models (Apache-2.0 or MIT; see
+`packages/app/src/cutout/models/NOTICE.md`) through
+[ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT). The Fast model
+ships with the app. The larger ones live in `apps/web/public/models/`, are served from
+the web app's address, and are downloaded on first use, so on a fresh install they
+need the web app to be deployed and you to be online once.
 
 ## Get it
 
@@ -159,14 +175,15 @@ The in-app update check reads GitHub's latest **release**, so a new version
 needs one.
 
 ```sh
-pnpm set-version 0.2.0        # writes the version everywhere it lives
-git commit -am "Release 0.2.0"
-git tag v0.2.0
-git push origin main v0.2.0
+pnpm set-version 0.3.0        # writes the version everywhere it lives
+git commit -am "Release 0.3.0"
+git tag v0.3.0
+git push origin main v0.3.0
 ```
 
 Pushing the tag builds every platform and publishes the release with the
-downloads attached. The build stops if the tag and the app's version differ. A
+downloads attached. (If you made the release page by hand first, the build adds the
+files to it.) The build stops if the tag and the app's version differ. A
 version with a dash, such as `0.3.0-beta.1`, is a pre-release and nobody is
 offered it. Without the signing secrets above, the release has no
 `sticker-kit-android.apk` and Android installs can't update from it.

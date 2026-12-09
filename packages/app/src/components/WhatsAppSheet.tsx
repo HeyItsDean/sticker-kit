@@ -1,0 +1,167 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import type { Library } from '@stickerkit/core';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { PlatformWhatsApp } from '../platform';
+import { reason } from '../platform';
+import { packStamp, planPacks, writePack, type PackPlan } from '../whatsapp';
+import { Icon } from './Icon';
+import { Sheet } from './Sheet';
+
+const PUBLISHER_KEY = 'sticker-kit.publisher';
+const SENT_KEY = 'sticker-kit.whatsapp-sent';
+
+const read = <T,>(key: string, fallback: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? '') as T;
+  } catch {
+    return fallback;
+  }
+};
+const write = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Not kept this time. The pack still works.
+  }
+};
+
+// What was sent and who it is from live outside any one component, so the sheet and the notice always agree.
+const memory = { sent: read<Record<string, string>>(SENT_KEY, {}), publisher: read(PUBLISHER_KEY, 'Sticker Kit') };
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+const changed = () => listeners.forEach((listener) => listener());
+const getSent = () => memory.sent;
+const getPublisher = () => memory.publisher;
+
+interface Collection {
+  id: string;
+  name: string;
+}
+
+/** What the person has done with a collection's WhatsApp packs, and whether they have fallen behind it. */
+export function useWhatsApp(lib: Library, wa: PlatformWhatsApp, collection: Collection, notify: (message: string) => void) {
+  const members = useLiveQuery(() => lib.list({ view: { type: 'collection', id: collection.id } }), [lib, collection.id]);
+  const publisher = useSyncExternalStore(subscribe, getPublisher);
+  const sent = useSyncExternalStore(subscribe, getSent);
+  const [busy, setBusy] = useState('');
+  const [problem, setProblem] = useState('');
+
+  const plans = useMemo(() => planPacks(collection, members ?? []), [collection, members]);
+  const setPublisher = (value: string) => {
+    memory.publisher = value;
+    write(PUBLISHER_KEY, value);
+    changed();
+  };
+
+  /** 'new': not given to WhatsApp yet. 'current': WhatsApp has what is here. 'changed': the collection has moved on since. */
+  const status = (plan: PackPlan): 'new' | 'current' | 'changed' => {
+    const was = sent[plan.id];
+    if (!was) return 'new';
+    return was === packStamp(plan, publisher.trim() || 'Sticker Kit') ? 'current' : 'changed';
+  };
+
+  const send = useCallback(
+    async (plan: PackPlan) => {
+      if (busy) return;
+      setProblem('');
+      try {
+        const manifest = await writePack(wa, lib, plan, collection.id, publisher, (done, total) => setBusy(`Preparing ${Math.min(done + 1, total)} of ${total}`));
+        setBusy('Opening WhatsApp');
+        const result = await wa.add(plan.id, plan.name);
+        if (result.status === 'added') {
+          memory.sent = { ...memory.sent, [plan.id]: manifest.stamp };
+          write(SENT_KEY, memory.sent);
+          changed();
+          notify(`“${plan.name}” is in WhatsApp.`);
+        } else if (result.status === 'not-installed') {
+          setProblem('WhatsApp isn’t installed on this phone.');
+        } else if (result.status === 'error') {
+          setProblem(`WhatsApp couldn’t take the pack: ${result.error ?? 'unknown problem'}.`);
+        }
+      } catch (error) {
+        setProblem(`Couldn’t make the pack: ${reason(error)}.`);
+      } finally {
+        setBusy('');
+      }
+    },
+    [busy, wa, lib, collection.id, publisher, notify],
+  );
+
+  return { plans, publisher, setPublisher, status, send, busy, problem, ready: members !== undefined };
+}
+
+const STATUS_TEXT = { new: 'Not in WhatsApp yet', current: 'Up to date in WhatsApp', changed: 'Has changes WhatsApp doesn’t have' } as const;
+
+export function WhatsAppSheet({ lib, wa, collection, onClose, notify }: { lib: Library; wa: PlatformWhatsApp; collection: Collection; onClose(): void; notify(message: string): void }) {
+  const { plans, publisher, setPublisher, status, send, busy, problem, ready } = useWhatsApp(lib, wa, collection, notify);
+  const [installed, setInstalled] = useState(true);
+  useEffect(() => {
+    void wa.installed().then(setInstalled, () => setInstalled(true));
+  }, [wa]);
+
+  return (
+    <Sheet label="WhatsApp stickers" kind="panel" onClose={onClose}>
+      <h2 className="sheet-title">WhatsApp stickers</h2>
+      <p className="hint">Turns “{collection.name}” into a sticker pack in WhatsApp. When you add more stickers here, come back and update it.</p>
+
+      {!installed && <p className="hint wa-warning">WhatsApp isn’t installed on this phone.</p>}
+
+      <label className="wa-publisher">
+        <span>Shown as the pack’s author</span>
+        <input className="field" value={publisher} maxLength={60} onChange={(e) => setPublisher(e.target.value)} placeholder="Sticker Kit" />
+      </label>
+
+      {ready && plans.tooFew && <p className="hint">A pack needs at least 3 still stickers. Add a few more to this collection.</p>}
+
+      <ul className="wa-packs">
+        {plans.packs.map((plan) => {
+          const state = status(plan);
+          return (
+            <li key={plan.id}>
+              <div className="wa-pack">
+                <span className="label">{plan.name}</span>
+                <span className="hint">
+                  {plan.stickers.length} stickers · {STATUS_TEXT[state]}
+                </span>
+              </div>
+              <button type="button" className="button" disabled={!!busy || !installed} onClick={() => void send(plan)}>
+                <Icon name="share" />
+                <span>{busy || (state === 'new' ? 'Add' : state === 'changed' ? 'Update' : 'Add again')}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {plans.packs.length > 1 && <p className="hint">WhatsApp packs hold up to 30 stickers, so this collection is split into {plans.packs.length} packs.</p>}
+      {plans.animated > 0 && (
+        <p className="hint">
+          {plans.animated === 1 ? '1 animated sticker was' : `${plans.animated} animated stickers were`} left out. WhatsApp keeps animated and still packs apart, and Sticker Kit makes still ones.
+        </p>
+      )}
+      {problem && (
+        <p className="hint wa-warning" role="alert">
+          {problem}
+        </p>
+      )}
+    </Sheet>
+  );
+}
+
+/** A line under a collection's title when its WhatsApp pack has fallen behind the collection. */
+export function WhatsAppNotice({ lib, wa, collection, notify }: { lib: Library; wa: PlatformWhatsApp; collection: Collection; notify(message: string): void }) {
+  const { plans, status, send, busy } = useWhatsApp(lib, wa, collection, notify);
+  const behind = plans.packs.filter((plan) => status(plan) === 'changed');
+  if (!behind.length) return null;
+  return (
+    <section className="notice" aria-label="WhatsApp pack out of date">
+      <span className="grow">{behind.length === 1 ? `“${behind[0].name}” has changes WhatsApp doesn’t have yet.` : 'Some WhatsApp packs have changes WhatsApp doesn’t have yet.'}</span>
+      <button type="button" className="button" disabled={!!busy} onClick={() => void send(behind[0])}>
+        {busy || 'Update in WhatsApp'}
+      </button>
+    </section>
+  );
+}
