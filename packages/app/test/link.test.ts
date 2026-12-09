@@ -114,3 +114,36 @@ describe('roomTransport', () => {
     for (let i = 0; i < 5; i++) expect(await b.receive()).toEqual({ type: 'want', hashes: [String(i)] });
   });
 });
+
+import jsQR from 'jsqr';
+import { encode } from 'uqr';
+import { codeFromPayload, pairingPayload } from '../src/sync/code';
+import { qrImage } from '../src/sync/qr';
+
+describe('the pairing QR code', () => {
+  test('carries the code, and only our own codes are accepted', () => {
+    const code = makeCode().replace('-', '');
+    expect(codeFromPayload(pairingPayload(code))).toBe(code);
+    expect(codeFromPayload(code)).toBeNull();
+    expect(codeFromPayload('https://example.com')).toBeNull();
+    expect(codeFromPayload('stickerkit-pair:short')).toBeNull();
+  });
+
+  test('can be read back from a picture of it', () => {
+    const text = pairingPayload(makeCode().replace('-', ''));
+    const { data: modules, size } = encode(text, { ecc: 'M', border: 2 });
+    const scale = 6;
+    const width = size * scale;
+    const pixels = new Uint8ClampedArray(width * width * 4);
+    for (let y = 0; y < width; y++)
+      for (let x = 0; x < width; x++) {
+        const dark = modules[Math.floor(y / scale)][Math.floor(x / scale)];
+        pixels.set([dark ? 17 : 255, dark ? 17 : 255, dark ? 17 : 255, 255], (y * width + x) * 4);
+      }
+    expect(jsQR(pixels, width, width)?.data).toBe(text);
+  });
+
+  test('is shown as an image the page can display', () => {
+    expect(qrImage('hello')).toMatch(/^data:image\/svg\+xml/);
+  });
+});

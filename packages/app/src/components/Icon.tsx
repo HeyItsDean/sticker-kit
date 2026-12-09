@@ -7,6 +7,7 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   heart: 'M12 20S4 15.4 4 9.5A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 8 2.3C20 15.4 12 20 12 20z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  camera: 'M4 8h3l2-2h6l2 2h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   check: 'M5 13l4 4L19 7',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',

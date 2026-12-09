@@ -841,6 +841,24 @@ input,
   user-select: all;
 }
 
+.pair-qr {
+  display: block;
+  width: min(100%, 240px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: var(--r-sm);
+}
+
+/* The camera while looking for a pairing code. */
+.scanner {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  background: var(--sunken);
+}
+
 /* What an update looks like inside the About dialog. */
 
 .update {

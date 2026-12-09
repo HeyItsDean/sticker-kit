@@ -22,3 +22,15 @@ export async function roomName(plainCode: string): Promise<string> {
   const hash = await sha256Hex(new TextEncoder().encode(`sticker-kit pairing v1 ${plainCode}`));
   return hash.slice(0, 32);
 }
+
+const QR_PREFIX = 'stickerkit-pair:';
+
+/** What goes inside the QR code. The prefix lets the scanner ignore any other QR code it is pointed at. */
+export function pairingPayload(plainCode: string): string {
+  return `${QR_PREFIX}${plainCode}`;
+}
+
+/** The plain code from a scanned QR code, or null when it is not one of ours. */
+export function codeFromPayload(text: string): string | null {
+  return text.startsWith(QR_PREFIX) ? normalizeCode(text.slice(QR_PREFIX.length)) : null;
+}
