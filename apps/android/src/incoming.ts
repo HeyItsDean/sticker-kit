@@ -1,5 +1,6 @@
 import { safeFileName, type IncomingProblem } from '@stickerkit/app/platform';
 import type { IncomingBatch, ShareReceiverPlugin } from './native';
+import { isVideo, videoToGif } from './videoToGif';
 
 const EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
@@ -7,6 +8,10 @@ const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
+  // WhatsApp and others send GIFs as short videos. They are converted to GIFs on arrival.
+  'video/mp4': 'gif',
+  'video/webm': 'gif',
+  'video/3gpp': 'gif',
   'application/zip': 'zip',
   'application/x-zip-compressed': 'zip',
 };
@@ -37,13 +42,25 @@ export interface Delivery {
   skipped: IncomingProblem[];
 }
 
+/** Converts a shared video to a GIF. Replaceable so tests need no video decoder. */
+let convert: (video: Blob) => Promise<Blob> = videoToGif;
+export function setVideoConverter(fn: (video: Blob) => Promise<Blob>) {
+  convert = fn;
+}
+
 async function open(batch: IncomingBatch, source: IncomingSource): Promise<Delivery> {
   const files: File[] = [];
   const skipped = [...batch.skipped];
   for (const [index, item] of batch.files.entries()) {
     const name = incomingName(item.name, item.mime, index);
     try {
-      files.push(new File([await source.read(item.uri)], name, { type: item.mime }));
+      const bytes = await source.read(item.uri);
+      if (isVideo(item.mime)) {
+        const gif = await convert(bytes);
+        files.push(new File([gif], safeFileName(name.replace(/\.[^.]+$/, ''), 'gif'), { type: 'image/gif' }));
+      } else {
+        files.push(new File([bytes], name, { type: item.mime }));
+      }
     } catch {
       skipped.push({ name: item.name || name, reason: 'Couldn’t read it' });
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { incomingName, watchIncoming, type IncomingSource } from '../src/incoming';
+import { incomingName, setVideoConverter, watchIncoming, type IncomingSource } from '../src/incoming';
 import type { IncomingBatch } from '../src/native';
 
 describe('incomingName', () => {
@@ -164,5 +164,35 @@ describe('watchIncoming', () => {
     stop();
     await settle();
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('videos shared as GIFs', () => {
+  test('a WhatsApp video is delivered as a GIF', async () => {
+    const gifBytes = new Uint8Array([71, 73, 70, 56, 57, 97]);
+    setVideoConverter(async () => new Blob([gifBytes], { type: 'image/gif' }));
+    const { made } = source([
+      [batch({ files: [{ name: 'VID-2026.mp4', mime: 'video/mp4', uri: 'file:///v' }] })],
+    ]);
+    const handler = vi.fn();
+    watchIncoming(made, handler);
+    await new Promise((r) => setTimeout(r, 10));
+    const [files, skipped] = handler.mock.calls[0]!;
+    expect(files.map((f: File) => [f.name, f.type])).toEqual([['VID-2026.gif', 'image/gif']]);
+    expect(new Uint8Array(await files[0].arrayBuffer())).toEqual(gifBytes);
+    expect(skipped).toEqual([]);
+  });
+
+  test('a video that cannot be converted is reported, not lost silently', async () => {
+    setVideoConverter(async () => {
+      throw new Error('no');
+    });
+    const { made } = source([[batch({ files: [{ name: 'clip.mp4', mime: 'video/mp4', uri: 'file:///v' }] })]]);
+    const handler = vi.fn();
+    watchIncoming(made, handler);
+    await new Promise((r) => setTimeout(r, 10));
+    const [files, skipped] = handler.mock.calls[0]!;
+    expect(files).toEqual([]);
+    expect(skipped).toHaveLength(1);
   });
 });
