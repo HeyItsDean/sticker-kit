@@ -172,7 +172,12 @@ function canShareImages(): boolean {
   return typeof navigator.canShare === 'function' && navigator.canShare({ files: [probe] });
 }
 
-export function createWebPlatform(id: Platform['id'] = 'web'): Platform {
+export interface WebPlatformOptions {
+  /** An extension its browser's store keeps current, so it has no update check of its own. */
+  storeManaged?: boolean;
+}
+
+export function createWebPlatform(id: Platform['id'] = 'web', options: WebPlatformOptions = {}): Platform {
   return {
     id,
     actions: (meta) =>
@@ -186,8 +191,9 @@ export function createWebPlatform(id: Platform['id'] = 'web'): Platform {
       return downloadFile(file.fileName, file.bytes, file.mime);
     },
     saveFile: async (fileName, bytes, mime) => downloadFile(fileName, bytes, mime),
-    // A web page updates itself. An extension loaded from a folder or a zip does not, so it can only point to the new version.
-    ...(id === 'extension' && {
+    // A web page updates itself, and so does an extension from a store. One loaded from a folder or a zip does not,
+    // so it can only point to the new version.
+    ...(id === 'extension' && !options.storeManaged && {
       updates: {
         asset: null,
         open: async (url: string) => void window.open(url, '_blank', 'noopener'),
