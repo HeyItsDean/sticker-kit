@@ -107,6 +107,20 @@ export class Library {
     return result;
   }
 
+  /**
+   * Stores a file that arrived from a paired device, but only if its bytes really are the picture named by `hash`.
+   * Returns false for anything that does not check out.
+   */
+  async receiveFile(hash: string, bytes: Uint8Array): Promise<boolean> {
+    if (bytes.length > MAX_FILE_BYTES) return false;
+    const info = inspectMedia(bytes);
+    if (!info || (await sha256Hex(bytes)) !== hash) return false;
+    const copy = new Uint8Array(bytes);
+    if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes: copy });
+    await this.ensureThumbnail(hash, copy, info);
+    return true;
+  }
+
   private async saveThumbnail(hash: string, bytes: Uint8Array, info: MediaInfo) {
     try {
       const thumb = await this.makeThumbnail?.(bytes, info);
