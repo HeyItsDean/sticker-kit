@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Mime } from '@stickerkit/core';
 import { toBlob } from './platform';
 
@@ -30,4 +30,25 @@ export function useSeen(element: Element | null): boolean {
     return () => observer.disconnect();
   }, [element, seen]);
   return seen;
+}
+
+const LEAVE_MS = 180;
+
+/**
+ * Lets something play its exit before it goes. Returns whether it is leaving, and a function to start leaving;
+ * `done` runs once the exit has finished. People who ask for less motion get no wait.
+ */
+export function useLeave(done: () => void, ms = LEAVE_MS): readonly [boolean, () => void] {
+  const [leaving, setLeaving] = useState(false);
+  const latest = useRef(done);
+  latest.current = done;
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const start = useCallback(() => {
+    if (timer.current) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return latest.current();
+    setLeaving(true);
+    timer.current = setTimeout(() => latest.current(), ms);
+  }, [ms]);
+  return [leaving, start] as const;
 }

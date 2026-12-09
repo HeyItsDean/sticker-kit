@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { Library, Sticker } from '@stickerkit/core';
 import { useObjectUrl, useSeen } from '../hooks';
 import { safeFileName } from '../platform';
@@ -16,9 +16,11 @@ interface Props {
   onSend(): void;
   onNativeDrag?(): void;
   onDragged(): void;
+  /** Position in the grid, which sets how late its entrance starts. */
+  index?: number;
 }
 
-export function Tile({ lib, sticker, selecting, selected, current, onPress, onSend, onNativeDrag, onDragged }: Props) {
+export function Tile({ lib, sticker, selecting, selected, current, onPress, onSend, onNativeDrag, onDragged, index = 0 }: Props) {
   const [element, setElement] = useState<HTMLButtonElement | null>(null);
   const seen = useSeen(element);
   const [rest, setRest] = useState<{ bytes: Uint8Array; thumb: boolean }>();
@@ -52,6 +54,7 @@ export function Tile({ lib, sticker, selecting, selected, current, onPress, onSe
       ref={setElement}
       type="button"
       className="tile"
+      style={{ '--i': Math.min(index, 14) } as CSSProperties}
       aria-label={sticker.name}
       aria-pressed={selecting ? selected : undefined}
       aria-current={current || undefined}

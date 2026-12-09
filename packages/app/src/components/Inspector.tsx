@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Library } from '@stickerkit/core';
-import { useObjectUrl } from '../hooks';
+import { useLeave, useObjectUrl } from '../hooks';
 import { ACTION_LABELS, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
 import { DRAG_TYPE } from './Tile';
@@ -13,6 +13,7 @@ interface Props {
   collections: CollectionSummary[];
   onSend(file: StickerFile, action: SendAction): void;
   onDelete(): void;
+  onEdit(): void;
   onDragged(): void;
   onClose(): void;
 }
@@ -20,7 +21,8 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onDelete, onDragged, onClose }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onDelete, onEdit, onDragged, onClose }: Props) {
+  const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
   // Loaded ahead of any click, so copying and sharing happen straight away.
@@ -50,9 +52,11 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
   };
 
   return (
-    <aside className="inspector" aria-label={`Details for ${record.name}`}>
+    <>
+    <div className={leaving ? 'scrim leaving' : 'scrim'} onClick={leave} />
+    <aside className={leaving ? 'inspector leaving' : 'inspector'} aria-label={`Details for ${record.name}`}>
       <div className="grabber" aria-hidden="true" />
-      <button type="button" className="icon-button close" onClick={onClose} aria-label="Close details">
+      <button type="button" className="icon-button close" onClick={leave} aria-label="Close details">
         <Icon name="close" />
       </button>
 
@@ -92,6 +96,11 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
       {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
         <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
       )}
+
+      <button type="button" className="button edit-button" disabled={!file} onClick={onEdit}>
+        <Icon name="edit" />
+        <span>Edit sticker</span>
+      </button>
 
       <div className="row">
         <input
@@ -169,5 +178,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         <span>Delete sticker</span>
       </button>
     </aside>
+    </>
   );
 }
