@@ -21,7 +21,7 @@ export function AboutDialog({ updates, onClose }: Props) {
     <Dialog title="About Sticker Kit" onClose={onClose}>
       <p className="meta">Version {updates.version}</p>
 
-      {!supported && <p>This web app updates itself. Reload the page to get the newest version.</p>}
+      {!supported && <p>This copy updates itself. The web app gets the newest version when you reload the page, and your browser updates a store extension on its own.</p>}
 
       {supported && (
         <section className="update" aria-live="polite">

@@ -49,6 +49,13 @@ describe('createWebPlatform', () => {
     expect(createWebPlatform('web').actions(still)).toContain('share');
     expect(createWebPlatform('extension').actions(still)).toEqual(['copy', 'save']);
   });
+
+  test('an extension loaded by hand checks for updates; one from the store leaves that to the browser', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    expect(createWebPlatform('extension').updates).toBeDefined();
+    expect(createWebPlatform('extension', { storeManaged: true }).updates).toBeUndefined();
+    expect(createWebPlatform('web').updates).toBeUndefined();
+  });
 });
 
 test('reason gives a sentence fragment that can be followed by a full stop', () => {

@@ -136,17 +136,49 @@ Windows may warn you: choose **More info**, then **Run anyway**.
 macOS and Linux have no ready-made download; build them with
 `pnpm build:desktop`.
 
-### Chrome and other Chromium browsers
+### Chrome and other Chromium browsers (Edge, Brave)
+
+To try it now:
 
 1. Unzip `sticker-kit-chrome.zip` into a folder you will keep.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and pick the folder.
 
 The toolbar button opens the library in the side panel. Right-click any image and
-choose **Save to Sticker Kit**.
+choose **Save to Sticker Kit**. It is the same app as the web and Android versions:
+the same tabs, edits, collections, GIF settings and "make still", and holding a
+sticker copies it. A moving GIF can't be copied through a browser, so use
+**Save file** for those.
+
+A copy loaded from a folder never updates itself, because Chrome only updates
+extensions that come from its Web Store. So that copy checks GitHub once a day and
+tells you in **About and updates** when a new version is out. To update it, unzip the
+new zip over the same folder, then press the reload arrow on `chrome://extensions`.
+Your library is kept.
 
 The extension asks to read data on all websites. It needs this so that
 right-click saving can download the image from whichever site you are on.
+
+#### Auto-updating Chrome
+
+Put the extension in the Chrome Web Store as an **unlisted** item (only people with the
+link can find it) and Chrome will then update it by itself, a few hours after each
+release. Releases are sent to the store by the Builds workflow, once you have done this
+one-time setup:
+
+1. Register a [Chrome Web Store developer account](https://chrome.google.com/webstore/devconsole)
+   (a one-off US$5 fee).
+2. Choose **Add new item**, upload `sticker-kit-chrome.zip` from a release, fill in the
+   listing, and set **Visibility** to **Unlisted**. Submit it for review. Note the item's ID.
+3. Create Google API credentials for the store, following the
+   [chrome-webstore-upload guide](https://github.com/fregante/chrome-webstore-upload-keys):
+   a client ID, a client secret and a refresh token.
+4. In the repository, under **Settings → Secrets and variables → Actions**, add
+   `CHROME_EXTENSION_ID`, `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET` and `CHROME_REFRESH_TOKEN`.
+
+From then on each version tag (`v0.4.1` and so on) is sent to the store after the release is
+made. Pre-release tags are not. Until the secrets exist the step is skipped. An extension
+installed from the store does not run its own GitHub check, because the browser handles it.
 
 ### Firefox
 
@@ -211,14 +243,15 @@ version with a dash, such as `0.3.0-beta.1`, is a pre-release and nobody is
 offered it. Without the signing secrets above, the release has no
 `sticker-kit-android.apk` and Android installs can't update from it.
 
-Windows and the extension can't install themselves yet. That needs a signing key
-for the Tauri updater, which isn't set up.
+Windows can't install updates itself yet. That needs a signing key for the Tauri
+updater, which isn't set up. The Chrome extension updates itself only once it is in
+the Chrome Web Store (see above); the Firefox one has to be loaded again.
 
 ## Privacy
 
 There are no accounts, analytics or ads, and your library is stored on your
 device. The app goes online to fetch an image you asked the extension to save,
-and, in the Android, Windows and extension apps, to ask `api.github.com` for the
+and, in the Android, Windows and extension apps (an extension installed from the Chrome Web Store skips this), to ask `api.github.com` for the
 newest release once a day (GitHub sees your IP address, nothing else). Turn that
 off in **About and updates**. Updating on Android also downloads the APK from
 `github.com`. The web app never checks.
