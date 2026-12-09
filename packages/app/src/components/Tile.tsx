@@ -104,11 +104,11 @@ export function Tile({ lib, sticker, layout = 'grid', selecting, selected, curre
         <span className="tile-text">
           <span className="tile-name">{sticker.name}</span>
           <span className="tile-meta">
-            {[sticker.animated ? 'GIF' : sticker.ext.toUpperCase(), kilobytes(sticker.size), ...sticker.tags.slice(0, 3)].join(' · ')}
+            {[sticker.animated ? 'Moving' : sticker.ext.toUpperCase(), kilobytes(sticker.size), ...sticker.tags.slice(0, 3)].join(' · ')}
           </span>
         </span>
       )}
-      {sticker.animated && layout === 'grid' && <span className="badge">Moves</span>}
+      {sticker.animated && layout === 'grid' && <span className="badge">Moving</span>}
       {sticker.favorite && !selecting && (
         <span className="fav">
           <Icon name="heart" filled />

@@ -185,6 +185,24 @@ with sync_playwright() as p:
     assert changed[3] != after[3] and changed[:3] == after[:3] and changed[4] == after[4], (after, changed)
     print("ok   editing a sticker marks the pack out of date, and updating sends the edited picture")
 
+    # --- a moving sticker is left out, and can be made still so it joins the pack
+    page.get_by_test_id("files").set_input_files(str(out / "samples" / "Bouncing buddy.gif"))
+    expect(page.locator(".grid .tile")).to_have_count(6)
+    page.wait_for_timeout(500)
+    page.get_by_role("button", name="WhatsApp", exact=True).click()
+    sheet = page.get_by_role("dialog", name="WhatsApp stickers")
+    expect(sheet.get_by_text("1 moving sticker is left out")).to_be_visible()
+    expect(sheet.get_by_text("5 stickers ·")).to_be_visible()
+    sheet.get_by_role("button", name="Make it still and add it to the pack").click()
+    expect(sheet.get_by_text("6 stickers · Has changes WhatsApp doesn’t have")).to_be_visible(timeout=15000)
+    expect(sheet.get_by_text("moving sticker is left out")).to_have_count(0)
+    sheet.get_by_role("button", name="Update", exact=True).click()
+    expect(sheet.get_by_text("Up to date in WhatsApp")).to_be_visible(timeout=20000)
+    (pack,) = page.evaluate("window.__wa")["packs"].values()
+    assert len(pack["stickers"]) == 6, len(pack["stickers"])
+    print("ok   a moving sticker is made still from the WhatsApp sheet and joins the pack")
+    page.keyboard.press("Escape")
+
     # --- cancelled stays out of date
     page.get_by_role("button", name="WhatsApp", exact=True).click()
     sheet = page.get_by_role("dialog", name="WhatsApp stickers")

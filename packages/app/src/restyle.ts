@@ -40,14 +40,15 @@ export async function restyleOutline(
       try {
         const start = fromRecipe(sticker.recipe, previewSize(bitmap.width, bitmap.height));
         const next = { ...start, edit: { ...start.edit, ...choice } };
-        if (isPlain(next)) {
+        // A moving original with no edit left is still a still sticker, not the moving picture again.
+        if (isPlain(next) && !original.animated) {
           const undo = await lib.revert(id);
           if (undo) {
             undos.push(undo);
             changed++;
           }
         } else {
-          undos.push(await lib.applyEdit(id, { bytes: await toPngBytes(renderPicture(bitmap, next)), recipe: toRecipe(next) }));
+          undos.push(await lib.applyEdit(id, { bytes: await toPngBytes(renderPicture(bitmap, next)), recipe: toRecipe(next, original.animated) }));
           changed++;
         }
       } finally {

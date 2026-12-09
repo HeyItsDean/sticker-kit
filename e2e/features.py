@@ -5,6 +5,7 @@ holding a sticker to copy it, an outline for a whole collection, the list layout
     pnpm build:web && python3 e2e/make_samples.py && python3 e2e/features.py
 """
 import functools
+import re
 import http.server
 import socketserver
 import threading
@@ -200,12 +201,99 @@ with sync_playwright() as p:
     expect(panel.locator(".meta")).to_contain_text("repeats forever")
     print("ok   changing a GIF again starts from the original, and Reset puts it back")
 
-    panel.get_by_role("button", name="Make a still sticker").click()
+    panel.get_by_role("button", name="Keep it moving, add a still copy").click()
     expect(page.locator(".toast").get_by_text("Made a still sticker")).to_be_visible()
     page.get_by_role("button", name="Close details").click()
     tabs.get_by_role("button", name="Stickers").click()
     expect(page.get_by_role("button", name="Bouncing buddy still", exact=True)).to_be_visible()
     print("ok   a GIF can give a still sticker from its first frame")
+
+    # --- turning the moving sticker itself into a still one, and back
+    tabs.get_by_role("button", name="GIFs").click()
+    page.locator(".grid .tile").first.click()
+    panel = page.get_by_role("complementary", name="Details for Bouncing buddy")
+    expect(panel.get_by_text("This sticker moves")).to_be_visible()
+    panel.get_by_role("button", name="Make it a still sticker").click()
+    expect(page.locator(".toast").get_by_text("Made 1 sticker still")).to_be_visible()
+    expect(panel.get_by_text("Made still from a moving picture")).to_be_visible()
+    expect(panel.get_by_text("This sticker moves")).to_have_count(0)
+    assert "GIF settings" not in panel.inner_text()
+    expect(panel.locator(".meta")).to_contain_text("PNG")
+
+    # the still frame can be edited like any sticker, and clearing the edit leaves it still, never moving again
+    page.get_by_role("button", name="Close details").click()
+    tabs.get_by_role("button", name="Stickers").click()
+    page.get_by_role("button", name="Bouncing buddy", exact=True).click()
+    page.get_by_role("button", name="Edit sticker").click()
+    page.wait_for_timeout(600)
+    page.get_by_role("button", name="Turn", exact=True).click()
+    page.get_by_role("button", name="Turn right").click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".editor")).to_have_count(0)
+    page.get_by_role("button", name="Bouncing buddy", exact=True).click()
+    page.get_by_role("button", name="Edit sticker").click()
+    page.wait_for_timeout(600)
+    page.get_by_role("button", name="Reset to original").click()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".editor")).to_have_count(0)
+    page.get_by_role("button", name="Bouncing buddy", exact=True).click()
+    panel = page.get_by_role("complementary", name="Details for Bouncing buddy")
+    expect(panel.locator(".meta")).to_contain_text("PNG")
+    expect(panel.get_by_text("Made still from a moving picture")).to_be_visible()
+    expect(panel.get_by_text("This sticker moves")).to_have_count(0)
+    page.get_by_role("button", name="Close details").click()
+    tabs.get_by_role("button", name="GIFs").click()
+    expect(page.get_by_text("Nothing here yet")).to_be_visible()
+    tabs.get_by_role("button", name="Stickers").click()
+    page.get_by_role("button", name="Bouncing buddy", exact=True).click()
+    page.get_by_role("button", name="Bring the animation back").click()
+    expect(page.locator(".toast").get_by_text("back to the original")).to_be_visible()
+    page.get_by_role("button", name="Close details").click()
+    tabs.get_by_role("button", name="GIFs").click()
+    expect(page.locator(".grid .tile")).to_have_count(1)
+    print("ok   a moving sticker can be made still in place, and its animation brought back")
+
+    # --- moving stickers in a collection: tag, search, select, and the collection menu
+    tabs.get_by_role("button", name="Collections").click()
+    page.get_by_role("button", name="New").click()
+    page.locator("input[name=name]").fill("Mixed")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", name="Mixed")).to_be_visible()
+    page.get_by_test_id("files").set_input_files(
+        [str(samples / "Bouncing buddy.gif"), str(samples / "Mint mood.png"), str(samples / "Star struck.png")]
+    )
+    expect(page.locator(".grid .tile")).to_have_count(3)
+    page.wait_for_timeout(500)
+    expect(page.locator(".grid .badge")).to_have_text(["Moving"])
+    search = page.get_by_role("searchbox", name="Search stickers")
+    search.fill("moving")
+    expect(page.locator(".grid .tile")).to_have_count(1)
+    search.fill("")
+    expect(page.locator(".grid .tile")).to_have_count(3)
+    print("ok   a moving sticker is tagged Moving, and found by searching for it")
+
+    page.get_by_role("button", name="Select").click()
+    page.get_by_role("button", name="Mint mood", exact=True).click()
+    expect(page.get_by_role("button", name="Make still")).to_have_count(0)
+    page.get_by_role("button", name="Bouncing buddy", exact=True).click()
+    page.get_by_role("button", name="Make still").click()
+    expect(page.locator(".toast").get_by_text("Made 1 sticker still")).to_be_visible()
+    expect(page.locator(".grid .badge")).to_have_count(0)
+    page.get_by_role("button", name="Undo").click()
+    expect(page.locator(".grid .badge")).to_have_count(1)
+    print("ok   selected moving stickers are made still, and Undo brings the animation back")
+
+    page.get_by_role("button", name="Collection options").click()
+    page.get_by_role("button", name="Make 1 moving sticker still").click()
+    expect(page.locator(".grid .badge")).to_have_count(0, timeout=10_000)
+    page.get_by_role("button", name="Collection options").click()
+    expect(page.get_by_role("button", name=re.compile("Make .* still"))).to_have_count(0)
+    page.keyboard.press("Escape")
+    print("ok   a whole collection can be made still from its menu")
+
+    # undo it so the GIF checks below still have a GIF to work on
+    page.get_by_role("button", name="Undo").click()
+    page.wait_for_timeout(300)
 
     # --- GIFs cannot be copied by a browser, and say so
     tabs.get_by_role("button", name="GIFs").click()

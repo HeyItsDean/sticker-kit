@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { Library } from '@stickerkit/core';
+import type { Library, Undo } from '@stickerkit/core';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { PlatformWhatsApp } from '../platform';
 import { reason } from '../platform';
+import { describeStill, makeStill } from '../still';
 import { packStamp, planPacks, writePack, type PackPlan } from '../whatsapp';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
@@ -42,12 +43,27 @@ interface Collection {
 }
 
 /** What the person has done with a collection's WhatsApp packs, and whether they have fallen behind it. */
-export function useWhatsApp(lib: Library, wa: PlatformWhatsApp, collection: Collection, notify: (message: string) => void) {
+export function useWhatsApp(lib: Library, wa: PlatformWhatsApp, collection: Collection, notify: (message: string, undo?: Undo) => void) {
   const members = useLiveQuery(() => lib.list({ view: { type: 'collection', id: collection.id } }), [lib, collection.id]);
   const publisher = useSyncExternalStore(subscribe, getPublisher);
   const sent = useSyncExternalStore(subscribe, getSent);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
+  const moving = useMemo(() => (members ?? []).filter((s) => s.animated).map((s) => s.id), [members]);
+
+  /** Makes the collection's moving stickers still, so they can join the pack. The pack then shows as changed. */
+  const makeAllStill = async () => {
+    if (busy) return;
+    setBusy('Making still');
+    try {
+      const report = await makeStill(lib, moving, (done, total) => setBusy(`Making still ${Math.min(done + 1, total)} of ${total}`));
+      notify(describeStill(report), report.changed ? report.undo : undefined);
+    } catch (error) {
+      setProblem(`Couldn’t make them still: ${reason(error)}.`);
+    } finally {
+      setBusy('');
+    }
+  };
 
   const plans = useMemo(() => planPacks(collection, members ?? []), [collection, members]);
   const setPublisher = (value: string) => {
@@ -90,13 +106,13 @@ export function useWhatsApp(lib: Library, wa: PlatformWhatsApp, collection: Coll
     [busy, wa, lib, collection.id, publisher, notify],
   );
 
-  return { plans, publisher, setPublisher, status, send, busy, problem, ready: members !== undefined };
+  return { plans, publisher, setPublisher, status, send, busy, problem, ready: members !== undefined, moving, makeAllStill };
 }
 
 const STATUS_TEXT = { new: 'Not in WhatsApp yet', current: 'Up to date in WhatsApp', changed: 'Has changes WhatsApp doesn’t have' } as const;
 
-export function WhatsAppSheet({ lib, wa, collection, onClose, notify }: { lib: Library; wa: PlatformWhatsApp; collection: Collection; onClose(): void; notify(message: string): void }) {
-  const { plans, publisher, setPublisher, status, send, busy, problem, ready } = useWhatsApp(lib, wa, collection, notify);
+export function WhatsAppSheet({ lib, wa, collection, onClose, notify }: { lib: Library; wa: PlatformWhatsApp; collection: Collection; onClose(): void; notify(message: string, undo?: Undo): void }) {
+  const { plans, publisher, setPublisher, status, send, busy, problem, ready, moving, makeAllStill } = useWhatsApp(lib, wa, collection, notify);
   const [installed, setInstalled] = useState(true);
   useEffect(() => {
     void wa.installed().then(setInstalled, () => setInstalled(true));
@@ -138,9 +154,15 @@ export function WhatsAppSheet({ lib, wa, collection, onClose, notify }: { lib: L
 
       {plans.packs.length > 1 && <p className="hint">WhatsApp packs hold up to 30 stickers, so this collection is split into {plans.packs.length} packs.</p>}
       {plans.animated > 0 && (
-        <p className="hint">
-          {plans.animated === 1 ? '1 animated sticker was' : `${plans.animated} animated stickers were`} left out. WhatsApp keeps animated and still packs apart, and Sticker Kit makes still ones.
-        </p>
+        <>
+          <p className="hint">
+            {plans.animated === 1 ? '1 moving sticker is' : `${plans.animated} moving stickers are`} left out. WhatsApp keeps moving and still packs apart, and Sticker Kit makes still ones.
+          </p>
+          <button type="button" className="button" disabled={!!busy} onClick={() => void makeAllStill()}>
+            <Icon name="still" />
+            <span>Make {moving.length === 1 ? 'it' : `${moving.length} of them`} still and add {moving.length === 1 ? 'it' : 'them'} to the pack</span>
+          </button>
+        </>
       )}
       {problem && (
         <p className="hint wa-warning" role="alert">
@@ -152,7 +174,7 @@ export function WhatsAppSheet({ lib, wa, collection, onClose, notify }: { lib: L
 }
 
 /** A line under a collection's title when its WhatsApp pack has fallen behind the collection. */
-export function WhatsAppNotice({ lib, wa, collection, notify }: { lib: Library; wa: PlatformWhatsApp; collection: Collection; notify(message: string): void }) {
+export function WhatsAppNotice({ lib, wa, collection, notify }: { lib: Library; wa: PlatformWhatsApp; collection: Collection; notify(message: string, undo?: Undo): void }) {
   const { plans, status, send, busy } = useWhatsApp(lib, wa, collection, notify);
   const behind = plans.packs.filter((plan) => status(plan) === 'changed');
   if (!behind.length) return null;

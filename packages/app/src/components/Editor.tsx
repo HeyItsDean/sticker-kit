@@ -104,6 +104,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
   // What the editor opened with, to tell whether anything has changed since. The original's bytes are kept for "Save as copy".
   const started = useRef<PictureEdit | undefined>(undefined);
   const originalBytes = useRef<Uint8Array | undefined>(undefined);
+  // A sticker made still from a moving picture must stay still when its edits are cleared, so it never reverts to moving.
+  const originalMoves = useRef(false);
 
   // The original is opened, not the edited picture, so every change can be made again from the start.
   useEffect(() => {
@@ -116,6 +118,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
         const opened = fromRecipe(file.sticker.recipe, previewSize(bitmap.width, bitmap.height));
         started.current = opened;
         originalBytes.current = file.bytes;
+        originalMoves.current = file.animated;
         setEdit(opened.edit);
         setMask(opened.mask);
         setRefine(opened.refine);
@@ -303,7 +306,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
     setProblem('');
     try {
       const state = current();
-      if (!asCopy && isPlain(state)) {
+      if (!asCopy && isPlain(state) && !originalMoves.current) {
         // Nothing left of the edit: the sticker goes back to being its original.
         const undo = await lib.revert(id);
         onSaved(`“${record.name}” is back to the original.`, undo ?? undefined);
@@ -312,13 +315,13 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
       }
       const bytes = await toPngBytes(renderPicture(full, state));
       if (!asCopy) {
-        const undo = await lib.applyEdit(id, { bytes, recipe: toRecipe(state) });
+        const undo = await lib.applyEdit(id, { bytes, recipe: toRecipe(state, originalMoves.current) });
         onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
         const report = await lib.add([{ name: `${editedName(record.name)}.png`, bytes }]);
         const [newId] = [...report.added, ...report.existing];
         if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
-        if (report.added.length && originalBytes.current) await lib.attachSource(newId, originalBytes.current, toRecipe(state));
+        if (report.added.length && originalBytes.current) await lib.attachSource(newId, originalBytes.current, toRecipe(state, originalMoves.current));
         for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
         onSaved(`Saved “${editedName(record.name)}” as a new sticker.`);
       }

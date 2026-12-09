@@ -145,7 +145,8 @@ export class Library {
       if (m.deletedAt !== null || !name) continue;
       collectionNames.set(m.stickerId, [...(collectionNames.get(m.stickerId) ?? []), name]);
     }
-    return result.filter((s) => matches(text, [s.name, ...s.tags, ...(collectionNames.get(s.id) ?? [])]));
+    // A moving sticker can be found by searching for "moving".
+    return result.filter((s) => matches(text, [s.name, ...s.tags, ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(collectionNames.get(s.id) ?? [])]));
   }
 
   async file(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {
@@ -251,11 +252,13 @@ export class Library {
   // Edits. The original is kept, so an edit can always be opened and changed, or undone.
 
   /** The sticker's untouched original: its own file, or the file it was edited from. */
-  async originalOf(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {
+  /** The untouched picture behind a sticker, and whether that picture moves (the sticker itself may not). */
+  async originalOf(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array; animated: boolean } | null> {
     const sticker = await this.db.stickers.get(id);
     if (!sticker) return null;
     const blob = await this.db.blobs.get(sticker.source ?? sticker.hash);
-    return blob ? { sticker, bytes: blob.bytes } : null;
+    if (!blob) return null;
+    return { sticker, bytes: blob.bytes, animated: inspectMedia(blob.bytes)?.animated ?? sticker.animated };
   }
 
   /** Makes this sticker the edited picture `bytes`, keeping its name, tags and collections. Returns a way back. */

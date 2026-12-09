@@ -32,6 +32,7 @@ const PATHS = {
   outline: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8v8H8z',
   size: 'M4 14v6h6M20 10V4h-6M4 20 11 13M20 4l-7 7',
   stickers: 'M4 4h10l6 6v10H4zM14 4v6h6',
+  still: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01',
   collections: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3zM3 11h18l-1.6 7a2 2 0 0 1-2 1.6H6.6a2 2 0 0 1-2-1.6z',
 };
 

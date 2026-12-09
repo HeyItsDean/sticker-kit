@@ -43,6 +43,12 @@ extension, and an Android app.
   WhatsApp pack gets.
 - Hold a sticker or GIF to copy it, so you can paste it straight into a chat.
   (Browsers can only copy still pictures; the Android app copies GIFs too.)
+- Moving stickers are tagged **Moving** (and found by searching “moving”). To use one
+  where only still pictures work, such as a WhatsApp pack, open it and press
+  **Make it a still sticker**, or select several, or use **⋯ → Make … still** on a
+  collection. The first frame becomes the sticker, with its transparency, and the moving
+  original is kept, so **Bring the animation back** and Undo both work. In a WhatsApp
+  pack's sheet, **Make … still and add them to the pack** does it in one tap.
 - GIF settings: open a GIF to change its speed (0.5× to 2×) and how often it
   repeats, or to make a still sticker from its first frame. The original GIF is
   kept, so settings never pile up.

@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Library, Undo } from '@stickerkit/core';
 import { GIF_DEFAULTS, GIF_LOOPS, GIF_SPEEDS, applyGifSettings, firstFrame, gifInfo, isPlainGif, normaliseGifSettings, type GifSettings } from '../gif';
 import { useLeave, useObjectUrl } from '../hooks';
+import { describeStill, makeStill } from '../still';
 import { ACTION_LABELS, reason, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
 import { DRAG_TYPE } from './Tile';
@@ -70,10 +71,17 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
     }
   };
 
-  const makeStill = async () => {
+  /** Turns this sticker itself into a still one. Its moving original is kept. */
+  const stillHere = async () => {
+    const report = await makeStill(lib, [id]);
+    notify(describeStill(report), report.changed ? report.undo : undefined);
+  };
+
+  /** Leaves this one moving, and adds a still copy next to it. */
+  const stillCopy = async () => {
     if (!data) return;
     try {
-      const report = await lib.add([{ name: `${record.name} still.png`, bytes: await firstFrame(data) }]);
+      const report = await lib.add([{ name: `${record.name} still.png`, bytes: await firstFrame(data, record.mime) }]);
       const [stillId] = report.added;
       if (stillId) {
         await lib.setTags(stillId, record.tags);
@@ -145,7 +153,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
           </button>
           {record.source && (
             <p className="hint edited-note">
-              Edited. The original is kept, so you can change the edit again.{' '}
+              {record.recipe?.kind === 'still' ? 'Made still from a moving picture. The original is kept.' : 'Edited. The original is kept, so you can change the edit again.'}{' '}
               <button
                 type="button"
                 className="link"
@@ -154,11 +162,27 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
                   notify(`“${record.name}” is back to the original.`, undo ?? undefined);
                 }}
               >
-                Put the original back
+                {record.recipe?.kind === 'still' ? 'Bring the animation back' : 'Put the original back'}
               </button>
             </p>
           )}
         </>
+      )}
+
+      {record.animated && (
+        <section className="still-offer" aria-label="Make it still">
+          <h3>
+            <span className="moving-tag">Moving</span> This sticker moves
+          </h3>
+          <p className="hint">WhatsApp packs can’t mix moving and still stickers, and many apps only take still pictures. Make it still to use it there.</p>
+          <button type="button" className="button primary" disabled={!data} onClick={() => void stillHere()}>
+            <Icon name="still" />
+            <span>Make it a still sticker</span>
+          </button>
+          <button type="button" className="button quiet" disabled={!data} onClick={() => void stillCopy()}>
+            Keep it moving, add a still copy
+          </button>
+        </section>
       )}
 
       {isGif && (
@@ -179,9 +203,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
             ))}
           </div>
           <div className="tools-row">
-            <button type="button" className="button quiet" disabled={!data} onClick={() => void makeStill()}>
-              Make a still sticker
-            </button>
             {record.source && (
               <button type="button" className="button quiet" onClick={() => void changeGif(GIF_DEFAULTS)}>
                 Reset

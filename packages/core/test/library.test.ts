@@ -311,3 +311,32 @@ describe('edits that keep the original', () => {
     expect((await lib.file(dog))!.bytes).toEqual(fixture('still.png'));
   });
 });
+
+describe('moving stickers made still', () => {
+  test('a moving sticker is found by searching for "moving"', async () => {
+    await addThree();
+    expect(await names({ text: 'moving' })).toEqual(['Party Cat']);
+    expect(await names({ text: 'gif' })).toEqual(['Party Cat']);
+  });
+
+  test('making one still keeps its place and moves it to the stickers view, and the animation can come back', async () => {
+    const [cat] = await addThree();
+    const pack = await lib.createCollection('Pack');
+    await lib.addToCollection(pack.id, [cat]);
+    const original = (await lib.file(cat))!;
+
+    const undo = await lib.applyEdit(cat, { bytes: fixture('still.png'), recipe: { kind: 'still', edit: {} } });
+    const now = (await lib.file(cat))!.sticker;
+    expect(now).toMatchObject({ id: cat, name: 'Party Cat', animated: false, mime: 'image/png', source: original.sticker.hash, recipe: { kind: 'still' } });
+    expect(await names({ view: { type: 'gifs' } })).toEqual([]);
+    expect(await names({ view: { type: 'collection', id: pack.id } })).toEqual(['Party Cat']);
+    expect(await names({ text: 'moving' })).toEqual([]);
+    // The moving original is still there, and says it moves, even though the sticker no longer does.
+    expect((await lib.originalOf(cat))!).toMatchObject({ animated: true, bytes: original.bytes });
+
+    await lib.revert(cat);
+    expect((await lib.file(cat))!.sticker.animated).toBe(true);
+    await undo();
+    expect((await lib.file(cat))!.sticker.animated).toBe(true);
+  });
+});

@@ -15,7 +15,7 @@ export interface StoredMask {
  * the app decides what `edit` and `refine` hold, and tells pictures from GIFs by `kind`.
  */
 export interface Recipe {
-  kind: 'picture' | 'gif';
+  kind: 'picture' | 'gif' | 'still';
   edit: unknown;
   mask?: StoredMask;
   refine?: unknown;

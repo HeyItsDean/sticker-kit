@@ -62,9 +62,10 @@ export interface PictureEdit {
   refine: Refine;
 }
 
-export function toRecipe({ edit, mask, maskSize, refine }: PictureEdit): Recipe {
+/** `fromMoving`: the original moves, so the sticker is a still made from it. That is recorded, so it is never turned back into the moving picture by accident. */
+export function toRecipe({ edit, mask, maskSize, refine }: PictureEdit, fromMoving = false): Recipe {
   return {
-    kind: 'picture',
+    kind: fromMoving ? 'still' : 'picture',
     edit,
     refine,
     ...(mask && { mask: { width: maskSize[0], height: maskSize[1], runs: encodeMask(mask) } }),
@@ -85,7 +86,7 @@ export function resampleMask(mask: Mask, from: [number, number], to: [number, nu
 /** Reads a stored recipe. A recipe that is not for a picture, or is damaged, gives the plain defaults. */
 export function fromRecipe(recipe: Recipe | undefined, previewAt: [number, number]): PictureEdit {
   const plain: PictureEdit = { edit: NEUTRAL_EDIT, mask: null, maskSize: previewAt, refine: NO_REFINE };
-  if (!recipe || recipe.kind !== 'picture') return plain;
+  if (!recipe || (recipe.kind !== 'picture' && recipe.kind !== 'still')) return plain;
   let mask: Mask | null = null;
   try {
     if (recipe.mask) {

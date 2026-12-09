@@ -23,6 +23,7 @@ import {
   type SendAction,
   type StickerFile,
 } from './platform';
+import { describeStill, makeStill } from './still';
 import { useUpdates } from './updates';
 
 interface Toast {
@@ -295,6 +296,20 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
   };
 
+  /** Turns the moving ones among these stickers into still ones. */
+  const stillify = async (ids: string[]) => {
+    setProgress('Making still');
+    try {
+      const report = await makeStill(lib, ids, (done, count) => setProgress(count > 1 ? `Making still ${Math.min(done + 1, count)} of ${count}` : 'Making still'));
+      setSelected(null);
+      notify(describeStill(report), report.changed ? report.undo : undefined);
+    } catch (error) {
+      notify(`Couldn’t make them still: ${reason(error)}.`);
+    } finally {
+      setProgress('');
+    }
+  };
+
   const remove = async (ids: string[]) => {
     const undo = await lib.remove(ids);
     setOpenId(null);
@@ -346,6 +361,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const byId = useMemo(() => new Map((stickers ?? []).map((sticker) => [sticker.id, sticker])), [stickers]);
   const shown = reordering && canReorder ? sorter.order.flatMap((id) => byId.get(id) ?? []) : (stickers ?? []);
   const chosen = selected ? [...selected] : [];
+  const movingChosen = chosen.filter((id) => stickers?.find((s) => s.id === id)?.animated);
+  const movingInCollection = (collectionStickers ?? []).filter((s) => s.animated).map((s) => s.id);
   const canPickFolders = matchMedia('(pointer: fine)').matches;
   const pending = updates.pending;
   const hasStickers = (stickers?.length ?? 0) > 0;
@@ -415,6 +432,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             >
               <Icon name="folderPlus" />
             </button>
+            {movingChosen.length > 0 && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Make still"
+                title="Make the moving ones still"
+                onClick={() => void stillify(movingChosen)}
+              >
+                <Icon name="still" />
+              </button>
+            )}
             <button
               type="button"
               className="icon-button"
@@ -536,6 +564,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="edit" />
             Rename
           </button>
+          {movingInCollection.length > 0 && (
+            <button type="button" onClick={() => void stillify(movingInCollection)}>
+              <Icon name="still" />
+              Make {movingInCollection.length === 1 ? '1 moving sticker' : `${movingInCollection.length} moving stickers`} still
+            </button>
+          )}
           {collections.length > 1 && (
             <button type="button" onClick={() => setDialog('merge')}>
               <Icon name="folderPlus" />

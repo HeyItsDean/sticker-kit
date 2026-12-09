@@ -158,4 +158,18 @@ describe('plain ZIP of images', () => {
     const memes = (await restored.collections()).find((c) => c.name === 'Memes')!;
     expect((await restored.list({ view: { type: 'collection', id: memes.id } })).map((s) => s.name)).toEqual(['cat', 'dog']);
   });
+
+  test('a moving sticker made still comes back still, with its moving original behind it', async () => {
+    const lib = newLibrary();
+    const { added } = await lib.add([{ name: 'Party.gif', bytes: fixture('anim.gif') }]);
+    await lib.applyEdit(added[0], { bytes: fixture('still.png'), recipe: { kind: 'still', edit: {} } });
+
+    const restored = newLibrary();
+    await importArchive(restored, await exportBackup(lib));
+    const [back] = await restored.list();
+    expect(back).toMatchObject({ name: 'Party', animated: false, recipe: { kind: 'still' } });
+    expect((await restored.originalOf(back.id))).toMatchObject({ animated: true, bytes: fixture('anim.gif') });
+    await restored.revert(back.id);
+    expect((await restored.file(back.id))!.sticker.animated).toBe(true);
+  });
 });

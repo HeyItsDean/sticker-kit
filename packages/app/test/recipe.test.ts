@@ -81,3 +81,15 @@ describe('masks', () => {
     expect(previewSize(300, 200)).toEqual([300, 200]);
   });
 });
+
+describe('a still made from a moving picture', () => {
+  it('is recorded as such, and reads back like any picture recipe', () => {
+    const state = fromRecipe(undefined, [100, 100]);
+    const recipe = toRecipe(state, true);
+    expect(recipe.kind).toBe('still');
+    expect(toRecipe(state).kind).toBe('picture');
+    expect(fromRecipe(recipe, [100, 100]).edit).toEqual(state.edit);
+    // The bare recipe made when a sticker is first made still also reads as plain defaults.
+    expect(fromRecipe({ kind: 'still', edit: {} }, [100, 100]).edit).toEqual(state.edit);
+  });
+});
