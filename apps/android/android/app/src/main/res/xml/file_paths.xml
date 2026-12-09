@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Other apps can only be given files from the folder shared stickers are written to. -->
+<!-- Other apps can only be given files from these folders: shared stickers, and a downloaded update for the installer. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="outbox" path="outbox/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

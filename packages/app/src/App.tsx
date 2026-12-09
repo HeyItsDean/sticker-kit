@@ -1,12 +1,22 @@
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
+import { AboutDialog } from './components/AboutDialog';
 import { Dialog } from './components/Dialog';
-import { Icon } from './components/Icon';
+import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
 import { DRAG_TYPE, Tile } from './components/Tile';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
-import { failureMessage, reason, safeFileName, type Platform, type SendAction, type StickerFile } from './platform';
+import {
+  failureMessage,
+  reason,
+  safeFileName,
+  type IncomingProblem,
+  type Platform,
+  type SendAction,
+  type StickerFile,
+} from './platform';
+import { useUpdates } from './updates';
 
 interface Toast {
   key: number;
@@ -14,13 +24,13 @@ interface Toast {
   undo?: Undo;
 }
 
-type OpenDialog = 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | null;
+type OpenDialog = 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | null;
 
 const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip';
-const FIXED_VIEWS = [
-  { view: { type: 'all' } as View, label: 'All stickers' },
-  { view: { type: 'favorites' } as View, label: 'Favourites' },
-  { view: { type: 'recent' } as View, label: 'Recent' },
+const FIXED_VIEWS: { view: View; label: string; icon: IconName }[] = [
+  { view: { type: 'all' }, label: 'All stickers', icon: 'grid' },
+  { view: { type: 'favorites' }, label: 'Favourites', icon: 'heart' },
+  { view: { type: 'recent' }, label: 'Recent', icon: 'clock' },
 ];
 
 const EMPTY_HINTS: Record<View['type'], string> = {
@@ -41,6 +51,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [toast, setToast] = useState<Toast | null>(null);
   const [progress, setProgress] = useState('');
   const [dropping, setDropping] = useState(false);
+  const updates = useUpdates(platform);
   const searchRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -66,18 +77,42 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     setSelected(null);
   };
 
-  const add = useCallback(
-    async (picked: Picked[]) => {
-      const options = view.type === 'collection' ? { collectionId: view.id } : {};
+  const addPicked = useCallback(
+    async (picked: Picked[], collectionId?: string, unreadable: IncomingProblem[] = []) => {
+      const options = collectionId ? { collectionId } : {};
       const report = await importPicked(lib, picked, options, (done, count) =>
         setProgress(count > 1 ? `Adding ${done + 1} of ${count}` : 'Adding'),
       );
+      report.skipped.push(...unreadable);
       setProgress('');
       notify(summarize(report));
       // Ask the browser not to clear the library when the disk runs low.
       if (report.added.length) void navigator.storage?.persist?.();
     },
-    [lib, view, notify],
+    [lib, notify],
+  );
+
+  // Files dropped or picked while a collection is open go into that collection.
+  const add = useCallback(
+    (picked: Picked[]) => addPicked(picked, view.type === 'collection' ? view.id : undefined),
+    [addPicked, view],
+  );
+
+  // Files other apps send in. They always land in the library itself, and the grid shows them.
+  const addPickedRef = useRef(addPicked);
+  useEffect(() => {
+    addPickedRef.current = addPicked;
+  }, [addPicked]);
+  useEffect(
+    () =>
+      platform.onIncoming?.((files, skipped) => {
+        setView({ type: 'all' });
+        setText('');
+        setOpenId(null);
+        setSelected(null);
+        void addPickedRef.current(fromFiles(files), undefined, skipped);
+      }),
+    [platform],
   );
 
   useEffect(() => {
@@ -220,16 +255,19 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const title = collection?.name ?? FIXED_VIEWS.find((f) => f.view.type === view.type)?.label ?? 'All stickers';
   const chosen = selected ? [...selected] : [];
   const canPickFolders = matchMedia('(pointer: fine)').matches;
+  const pending = updates.pending;
+  const hasStickers = (stickers?.length ?? 0) > 0;
 
   return (
     <div className={openId ? 'app inspecting' : 'app'}>
       <nav className="sidebar" aria-label="Library">
         <h1 className="wordmark">Sticker Kit</h1>
         <ul>
-          {FIXED_VIEWS.map(({ view: item, label }) => (
+          {FIXED_VIEWS.map(({ view: item, label, icon }) => (
             <li key={item.type}>
               <button type="button" aria-current={view.type === item.type || undefined} onClick={() => show(item)}>
-                {label}
+                <Icon name={icon} />
+                <span className="label">{label}</span>
               </button>
             </li>
           ))}
@@ -248,7 +286,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 aria-current={collection?.id === item.id || undefined}
                 onClick={() => show({ type: 'collection', id: item.id })}
               >
-                <span>{item.name}</span>
+                <Icon name="folder" />
+                <span className="label">{item.name}</span>
                 <span className="count">{item.count}</span>
               </button>
             </li>
@@ -256,83 +295,181 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </ul>
       </nav>
 
-      <header className="topbar">
-        <label className="search">
-          <Icon name="search" />
-          <input
-            ref={searchRef}
-            type="search"
-            placeholder="Search stickers"
-            aria-label="Search stickers"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              // Type, press Enter, done: sends the first match.
-              if (e.key === 'Enter') void sendFirstMatch(e.currentTarget.value);
-              if (e.key === 'Escape') setText('');
-            }}
-          />
-        </label>
-        <button type="button" className="button primary" aria-label="Add" onClick={() => filesRef.current?.click()}>
-          <Icon name="plus" />
-          <span>Add</span>
-        </button>
-        <div className="menu-anchor">
-          <button type="button" className="icon-button" aria-label="More" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-            <Icon name="more" />
+      {selected ? (
+        <header className="topbar selecting" role="toolbar" aria-label="Selected stickers">
+          <button type="button" className="icon-button" aria-label="Done selecting" onClick={() => setSelected(null)}>
+            <Icon name="close" />
           </button>
-          {menu && (
-            <>
-              <div className="menu-scrim" onClick={() => setMenu(false)} />
-              <div className="menu" onClick={() => setMenu(false)}>
-                {canPickFolders && (
-                  <button type="button" onClick={() => folderRef.current?.click()}>
-                    Add a folder
+          <strong className="selection-count">
+            <span className="sr-only">{selected.size} selected</span>
+            <span aria-hidden="true">
+              {selected.size}
+              <span className="wide-only"> selected</span>
+            </span>
+          </strong>
+          <div className="selection-actions">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Add to collection"
+              title="Add to collection"
+              disabled={!selected.size}
+              onClick={() => setDialog('add-to')}
+            >
+              <Icon name="folderPlus" />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Favourite"
+              title="Favourite"
+              disabled={!selected.size}
+              onClick={async () => {
+                await lib.setFavorite(chosen, true);
+                notify('Added to favourites.');
+                setSelected(null);
+              }}
+            >
+              <Icon name="heart" />
+            </button>
+            {collection && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Remove from collection"
+                title="Remove from collection"
+                disabled={!selected.size}
+                onClick={async () => {
+                  const undo = await lib.removeFromCollection(collection.id, chosen);
+                  setSelected(null);
+                  notify(`Removed from “${collection.name}”.`, undo);
+                }}
+              >
+                <Icon name="folderMinus" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button danger"
+              aria-label="Delete"
+              title="Delete"
+              disabled={!selected.size}
+              onClick={() => void remove(chosen)}
+            >
+              <Icon name="trash" />
+            </button>
+          </div>
+        </header>
+      ) : (
+        <header className="topbar">
+          <label className="search">
+            <Icon name="search" />
+            <input
+              ref={searchRef}
+              type="search"
+              placeholder="Search stickers"
+              aria-label="Search stickers"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // Type, press Enter, done: sends the first match.
+                if (e.key === 'Enter') void sendFirstMatch(e.currentTarget.value);
+                if (e.key === 'Escape') setText('');
+              }}
+            />
+          </label>
+          <button type="button" className="button primary add" aria-label="Add" onClick={() => filesRef.current?.click()}>
+            <Icon name="plus" />
+            <span>Add</span>
+          </button>
+          <div className="menu-anchor">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={pending ? 'More, update available' : 'More'}
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
+            >
+              <Icon name="more" />
+              {pending && <span className="dot" />}
+            </button>
+            {menu && (
+              <>
+                <div className="menu-scrim" onClick={() => setMenu(false)} />
+                <div className="menu" onClick={() => setMenu(false)}>
+                  {canPickFolders && (
+                    <button type="button" onClick={() => folderRef.current?.click()}>
+                      <Icon name="folder" />
+                      Add a folder
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setDialog('new-collection')}>
+                    <Icon name="folderPlus" />
+                    New collection
                   </button>
-                )}
-                <button type="button" onClick={() => void backUp()}>
-                  Back up library
-                </button>
-                <button type="button" onClick={() => filesRef.current?.click()}>
-                  Restore a backup
-                </button>
-                <button type="button" onClick={() => setDialog('new-collection')}>
-                  New collection
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-        <input
-          ref={filesRef}
-          type="file"
-          multiple
-          accept={ACCEPT}
-          hidden
-          data-testid="files"
-          onChange={(e) => {
-            const picked = fromFiles(e.target.files ?? []);
-            e.target.value = '';
-            if (picked.length) void add(picked);
-          }}
-        />
-        <input
-          ref={(node) => {
-            folderRef.current = node;
-            node?.setAttribute('webkitdirectory', '');
-          }}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            const picked = fromFiles(e.target.files ?? []).filter((p) => !p.file.name.startsWith('.'));
-            e.target.value = '';
-            if (picked.length) void add(picked);
-          }}
-        />
-      </header>
+                  <hr />
+                  <button type="button" onClick={() => void backUp()}>
+                    <Icon name="download" />
+                    Back up library
+                  </button>
+                  <button type="button" onClick={() => filesRef.current?.click()}>
+                    <Icon name="upload" />
+                    Restore a backup
+                  </button>
+                  <hr />
+                  <button type="button" onClick={() => setDialog('about')}>
+                    <Icon name="info" />
+                    About and updates
+                    {pending && <span className="dot inline" />}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </header>
+      )}
+
+      <input
+        ref={filesRef}
+        type="file"
+        multiple
+        accept={ACCEPT}
+        hidden
+        data-testid="files"
+        onChange={(e) => {
+          const picked = fromFiles(e.target.files ?? []);
+          e.target.value = '';
+          if (picked.length) void add(picked);
+        }}
+      />
+      <input
+        ref={(node) => {
+          folderRef.current = node;
+          node?.setAttribute('webkitdirectory', '');
+        }}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const picked = fromFiles(e.target.files ?? []).filter((p) => !p.file.name.startsWith('.'));
+          e.target.value = '';
+          if (picked.length) void add(picked);
+        }}
+      />
 
       <main className="main">
+        {pending && (
+          <section className="notice" aria-label="Update available">
+            <span className="grow">Version {pending.version} is out.</span>
+            <button type="button" className="button quiet" onClick={updates.dismiss}>
+              Later
+            </button>
+            <button type="button" className="button" onClick={() => setDialog('about')}>
+              What’s new
+            </button>
+          </section>
+        )}
+
         <div className="view-header">
           <h2>{title}</h2>
           <div className="row">
@@ -359,12 +496,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 </button>
               </>
             )}
-            {!!stickers?.length && (
-              <button type="button" className="button quiet" onClick={() => {
-                setOpenId(null);
-                setSelected(selected ? null : new Set());
-              }}>
-                {selected ? 'Done' : 'Select'}
+            {hasStickers && !selected && (
+              <button
+                type="button"
+                className="button quiet"
+                onClick={() => {
+                  setOpenId(null);
+                  setSelected(new Set());
+                }}
+              >
+                Select
               </button>
             )}
           </div>
@@ -381,6 +522,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               </>
             ) : (
               <>
+                <StickerMark />
                 <p className="empty-title">{total === 0 ? 'Start your collection' : 'Nothing here yet'}</p>
                 <p>{EMPTY_HINTS[view.type]}</p>
                 {(view.type === 'all' || view.type === 'collection') && (
@@ -411,36 +553,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             />
           ))}
         </div>
-
-        {selected && (
-          <div className="selection-bar" role="toolbar" aria-label="Selected stickers">
-            <strong>{selected.size} selected</strong>
-            <button type="button" className="button" disabled={!selected.size} onClick={() => setDialog('add-to')}>
-              Add to collection
-            </button>
-            <button type="button" className="button" disabled={!selected.size} onClick={async () => {
-              await lib.setFavorite(chosen, true);
-              notify('Added to favourites.');
-              setSelected(null);
-            }}>
-              Favourite
-            </button>
-            {collection && (
-              <button type="button" className="button" disabled={!selected.size} onClick={async () => {
-                const undo = await lib.removeFromCollection(collection.id, chosen);
-                setSelected(null);
-                notify(`Removed from “${collection.name}”.`, undo);
-              }}>
-                Remove from collection
-              </button>
-            )}
-            <button type="button" className="button danger" disabled={!selected.size} onClick={() => void remove(chosen)}>
-              Delete
-            </button>
-          </div>
-        )}
       </main>
 
+      {hasStickers && !selected && !openId && (
+        <button type="button" className="fab" aria-label="Add" onClick={() => filesRef.current?.click()}>
+          <Icon name="plus" />
+        </button>
+      )}
+
+      {openId && <div className="scrim" onClick={() => setOpenId(null)} />}
       {openId && (
         <Inspector
           lib={lib}
@@ -523,6 +644,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <input className="field" name="name" aria-label="New collection name" placeholder="Or name a new collection" />
         </Dialog>
       )}
+
+      {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
       {dropping && <div className="drop-overlay">Drop to add</div>}
 

@@ -51,6 +51,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
 
   return (
     <aside className="inspector" aria-label={`Details for ${record.name}`}>
+      <div className="grabber" aria-hidden="true" />
       <button type="button" className="icon-button close" onClick={onClose} aria-label="Close details">
         <Icon name="close" />
       </button>
@@ -163,8 +164,9 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
       <p className="meta">
         {record.width} × {record.height} {record.ext.toUpperCase()}, {kilobytes(record.size)}
       </p>
-      <button type="button" className="button danger" onClick={onDelete}>
-        Delete sticker
+      <button type="button" className="button quiet danger" onClick={onDelete}>
+        <Icon name="trash" />
+        <span>Delete sticker</span>
       </button>
     </aside>
   );

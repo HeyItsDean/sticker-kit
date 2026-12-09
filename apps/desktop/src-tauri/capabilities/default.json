@@ -1,11 +1,21 @@
 {
   "identifier": "default",
   "description": "What the Sticker Kit window is allowed to do",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "dialog:allow-save",
     "fs:allow-write-file",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://github.com/HeyItsDean/sticker-kit/**"
+        }
+      ]
+    },
     "drag:default",
     "allow-stage-file",
     "allow-copy-file",

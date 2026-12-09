@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface Props {
   title: string;
-  submitLabel: string;
+  /** Leave out for a dialog that only informs: it then has a single Done button. */
+  submitLabel?: string;
   children: ReactNode;
   /** Return normally to close; throw to keep the dialog open and show why. */
-  onSubmit(data: FormData): Promise<void>;
+  onSubmit?(data: FormData): Promise<void>;
   onClose(): void;
 }
 
@@ -19,10 +20,18 @@ export function Dialog({ title, submitLabel, children, onSubmit, onClose }: Prop
   }, []);
 
   return (
-    <dialog ref={ref} className="dialog" onClose={onClose} aria-label={title}>
+    <dialog
+      ref={ref}
+      className="dialog"
+      onClose={onClose}
+      aria-label={title}
+      // A press on the dimmed area around the box closes it.
+      onClick={(event) => event.target === ref.current && onClose()}
+    >
       <form
         onSubmit={async (event) => {
           event.preventDefault();
+          if (!onSubmit) return onClose();
           try {
             await onSubmit(new FormData(event.currentTarget));
             onClose();
@@ -39,11 +48,13 @@ export function Dialog({ title, submitLabel, children, onSubmit, onClose }: Prop
           </p>
         )}
         <div className="row end">
-          <button type="button" className="button" onClick={onClose}>
-            Cancel
-          </button>
+          {submitLabel && (
+            <button type="button" className="button" onClick={onClose}>
+              Cancel
+            </button>
+          )}
           <button type="submit" className="button primary">
-            {submitLabel}
+            {submitLabel ?? 'Done'}
           </button>
         </div>
       </form>

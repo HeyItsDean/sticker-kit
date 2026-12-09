@@ -1,14 +1,16 @@
 name: Builds
 
 # Every push to main builds each platform and attaches the downloads to the run.
-# A public release page is only made when someone runs this by hand and ticks "publish".
+# Pushing a tag such as v0.2.0 also publishes a real release, which is what the app's built-in
+# update check looks for. Running this by hand and ticking "publish" makes a "latest-build" pre-release.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       publish:
-        description: Also publish these builds as a public "latest-build" release
+        description: Also publish these builds as a public "latest-build" pre-release
         type: boolean
         default: false
 
@@ -16,12 +18,30 @@ permissions:
   contents: read
 
 concurrency:
-  group: builds
-  cancel-in-progress: true
+  group: builds-${{ github.ref }}
+  # A newer push replaces a running build, but never a release in progress.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   checks:
     uses: ./.github/workflows/ci.yml
+
+  # A tag has to say what the files inside say, or the app would offer an "update" to the version it already is.
+  tag-matches-version:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          want="${GITHUB_REF_NAME#v}"
+          have="$(node -p "require('./packages/app/package.json').version")"
+          if [ "$want" != "$have" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but the app is at $have. Run: node scripts/set-version.mjs $want, commit, and tag again."
+            exit 1
+          fi
 
   web-and-extension:
     needs: checks
@@ -119,6 +139,31 @@ jobs:
           name: windows
           path: out/*
 
+  # A tagged release is what the built-in update check finds: GitHub's "latest" release.
+  release:
+    needs: [tag-matches-version, web-and-extension, android, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Warn when the Android update file is missing
+        run: |
+          if [ ! -f out/sticker-kit-android.apk ]; then
+            echo "::warning::No signed Android build in this release (the ANDROID_KEYSTORE_* secrets are not set), so Android installs cannot update themselves from it."
+          fi
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes --title "Sticker Kit ${GITHUB_REF_NAME#v}" $pre
+
   publish:
     needs: [web-and-extension, android, windows]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
@@ -135,13 +180,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete latest-build --yes --cleanup-tag 2>/dev/null || true
+          # A pre-release, so the app's update check never mistakes it for a version.
           gh release create latest-build out/* \
-            --target "$GITHUB_SHA" --latest --title "Latest build" \
-            --notes "Built from ${GITHUB_SHA:0:7}. See the README for how to install each download."
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Latest build" \
+            --notes "Built from ${GITHUB_SHA:0:7}. A test build, not a version. See the README for how to install each download."
 
   # Publishes the web app only once GitHub Pages has been turned on for the repository.
   pages:
     needs: web-and-extension
+    # The Pages environment only accepts deployments from branches.
+    if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     environment: github-pages
     permissions:

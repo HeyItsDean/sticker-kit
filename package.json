@@ -9,6 +9,7 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "test": "vitest run",
+    "set-version": "node scripts/set-version.mjs",
     "typecheck": "pnpm -r --if-present run typecheck",
     "dev": "pnpm --filter @stickerkit/web dev",
     "build:web": "pnpm --filter @stickerkit/web build",
