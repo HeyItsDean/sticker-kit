@@ -3,8 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
 import { Dialog } from './components/Dialog';
+import { Editor } from './components/Editor';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
+import { Sheet } from './components/Sheet';
 import { DRAG_TYPE, Tile } from './components/Tile';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
 import {
@@ -48,6 +50,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [menu, setMenu] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const editorBack = useRef<(() => void) | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [progress, setProgress] = useState('');
   const [dropping, setDropping] = useState(false);
@@ -72,6 +77,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   }, [toast]);
 
   const show = (next: View) => {
+    setPicker(false);
     setView(next);
     setOpenId(null);
     setSelected(null);
@@ -156,14 +162,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
   // Closes the top-most layer. Used by Escape and the Android back button.
   const back = useCallback(() => {
-    if (dialog) setDialog(null);
+    if (editId) {
+      if (editorBack.current) editorBack.current();
+      else setEditId(null);
+    } else if (dialog) setDialog(null);
+    else if (picker) setPicker(false);
     else if (menu) setMenu(false);
     else if (openId) setOpenId(null);
     else if (selected) setSelected(null);
     else if (view.type !== 'all') setView({ type: 'all' });
     else return false;
     return true;
-  }, [dialog, menu, openId, selected, view]);
+  }, [dialog, editId, menu, openId, picker, selected, view]);
 
   useEffect(() => platform.onBack?.(back), [platform, back]);
 
@@ -174,7 +184,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         event.preventDefault();
         searchRef.current?.focus();
       }
-      if (event.key === 'Escape' && !dialog && !typing) back();
+      if (event.key === 'Escape' && !dialog && !typing && !editId && !menu && !picker) back();
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
@@ -259,7 +269,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const hasStickers = (stickers?.length ?? 0) > 0;
 
   return (
-    <div className={openId ? 'app inspecting' : 'app'}>
+    <div className={[openId && 'inspecting', (menu || picker) && 'sheeting', 'app'].filter(Boolean).join(' ')}>
       <nav className="sidebar" aria-label="Library">
         <h1 className="wordmark">Sticker Kit</h1>
         <ul>
@@ -382,51 +392,73 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="plus" />
             <span>Add</span>
           </button>
-          <div className="menu-anchor">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={pending ? 'More, update available' : 'More'}
-              aria-expanded={menu}
-              onClick={() => setMenu(!menu)}
-            >
-              <Icon name="more" />
-              {pending && <span className="dot" />}
-            </button>
-            {menu && (
-              <>
-                <div className="menu-scrim" onClick={() => setMenu(false)} />
-                <div className="menu" onClick={() => setMenu(false)}>
-                  {canPickFolders && (
-                    <button type="button" onClick={() => folderRef.current?.click()}>
-                      <Icon name="folder" />
-                      Add a folder
-                    </button>
-                  )}
-                  <button type="button" onClick={() => setDialog('new-collection')}>
-                    <Icon name="folderPlus" />
-                    New collection
-                  </button>
-                  <hr />
-                  <button type="button" onClick={() => void backUp()}>
-                    <Icon name="download" />
-                    Back up library
-                  </button>
-                  <button type="button" onClick={() => filesRef.current?.click()}>
-                    <Icon name="upload" />
-                    Restore a backup
-                  </button>
-                  <hr />
-                  <button type="button" onClick={() => setDialog('about')}>
-                    <Icon name="info" />
-                    About and updates
-                    {pending && <span className="dot inline" />}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          <button
+            type="button"
+            className="icon-button more"
+            aria-label={pending ? 'More, update available' : 'More'}
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Icon name="more" />
+            {pending && <span className="dot" />}
+          </button>
         </header>
+      )}
+
+      {menu && (
+        <Sheet label="More" kind="menu" closeOnPress onClose={() => setMenu(false)}>
+          {canPickFolders && (
+            <button type="button" onClick={() => folderRef.current?.click()}>
+              <Icon name="folder" />
+              Add a folder
+            </button>
+          )}
+          <button type="button" onClick={() => setDialog('new-collection')}>
+            <Icon name="folderPlus" />
+            New collection
+          </button>
+          <hr />
+          <button type="button" onClick={() => void backUp()}>
+            <Icon name="download" />
+            Back up library
+          </button>
+          <button type="button" onClick={() => filesRef.current?.click()}>
+            <Icon name="upload" />
+            Restore a backup
+          </button>
+          <hr />
+          <button type="button" onClick={() => setDialog('about')}>
+            <Icon name="info" />
+            About and updates
+            {pending && <span className="dot inline" />}
+          </button>
+        </Sheet>
+      )}
+
+      {picker && (
+        <Sheet label="Collections" kind="panel" closeOnPress onClose={() => setPicker(false)}>
+          <h2 className="sheet-title">Collections</h2>
+          <ul className="sheet-list">
+            {collections.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-current={collection?.id === item.id || undefined}
+                  onClick={() => show({ type: 'collection', id: item.id })}
+                >
+                  <Icon name="folder" />
+                  <span className="label">{item.name}</span>
+                  <span className="count">{item.count}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {collections.length === 0 && <p className="hint sheet-empty">Collections group your stickers. Make one to start.</p>}
+          <button type="button" className="button sheet-new" onClick={() => setDialog('new-collection')}>
+            <Icon name="folderPlus" />
+            <span>New collection</span>
+          </button>
+        </Sheet>
       )}
 
       <input
@@ -535,10 +567,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           </div>
         )}
 
-        <div className="grid">
-          {stickers?.map((sticker) => (
+        <div className="grid" key={view.type === 'collection' ? view.id : view.type}>
+          {stickers?.map((sticker, index) => (
             <Tile
               key={sticker.id}
+              index={index}
               lib={lib}
               sticker={sticker}
               selecting={selected !== null}
@@ -561,7 +594,6 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </button>
       )}
 
-      {openId && <div className="scrim" onClick={() => setOpenId(null)} />}
       {openId && (
         <Inspector
           lib={lib}
@@ -570,6 +602,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           collections={collections}
           onSend={(file, action) => void send(openId, file, action)}
           onDelete={() => void remove([openId])}
+          onEdit={() => setEditId(openId)}
           onDragged={() => void lib.markUsed(openId)}
           onClose={() => setOpenId(null)}
         />
@@ -646,6 +679,48 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       )}
 
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
+
+      <nav className="tabbar" aria-label="Library">
+        {FIXED_VIEWS.map(({ view: item, label, icon }) => (
+          <button
+            key={item.type}
+            type="button"
+            aria-current={view.type === item.type || undefined}
+            onClick={() => show(item)}
+          >
+            <span className="tab-icon">
+              <Icon name={icon === 'grid' ? 'stickers' : icon} />
+            </span>
+            <span className="tab-label">{label === 'All stickers' ? 'Stickers' : label}</span>
+          </button>
+        ))}
+        <button type="button" aria-current={view.type === 'collection' || undefined} onClick={() => setPicker(true)}>
+          <span className="tab-icon">
+            <Icon name="collections" />
+          </span>
+          <span className="tab-label">Collections</span>
+        </button>
+        <button type="button" aria-expanded={menu} aria-label={pending ? 'More, update available' : 'More'} onClick={() => setMenu(true)}>
+          <span className="tab-icon">
+            <Icon name="more" />
+            {pending && <span className="dot" />}
+          </span>
+          <span className="tab-label">More</span>
+        </button>
+      </nav>
+
+      {editId && (
+        <Editor
+          lib={lib}
+          id={editId}
+          backRef={editorBack}
+          onSaved={(message, undo) => {
+            setOpenId(null);
+            notify(message, undo);
+          }}
+          onClose={() => setEditId(null)}
+        />
+      )}
 
       {dropping && <div className="drop-overlay">Drop to add</div>}
 

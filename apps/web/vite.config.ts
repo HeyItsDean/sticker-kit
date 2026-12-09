@@ -24,7 +24,11 @@ export default defineConfig({
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,svg}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,woff2,png,svg}'],
+        // The cutout model and its runtime are large and rarely needed, so they are kept after first use instead of being downloaded with the app.
+        runtimeCaching: [{ urlPattern: /\.(?:wasm|onnx)$/, handler: 'CacheFirst', options: { cacheName: 'cutout-model', expiration: { maxEntries: 4 } } }],
+      },
     }),
   ],
 });

@@ -1,0 +1,269 @@
+// What a sticker editor does to a picture. The maths here has no screen in it, so it is tested on its own.
+// Everything is kept as fractions of the picture, so the same edit fits a preview and the full-size file.
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+
+export interface TextLayer {
+  value: string;
+  color: string;
+  /** Height of one line as a fraction of the picture's height. */
+  size: number;
+  /** Centre of the text, as fractions of the finished picture. */
+  x: number;
+  y: number;
+}
+
+export interface Edit {
+  /** Quarter turns, clockwise. */
+  turns: 0 | 1 | 2 | 3;
+  flipH: boolean;
+  flipV: boolean;
+  /** The part kept, as fractions of the turned and flipped picture. */
+  crop: Rect;
+  /** Thickness of the die-cut border as a fraction of the shorter side. 0 for none. */
+  outline: number;
+  outlineColor: string;
+  text: TextLayer;
+  /** Longest side of the result in pixels, or null to keep the size. */
+  maxSide: number | null;
+}
+
+export const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
+
+export const NEUTRAL_EDIT: Edit = {
+  turns: 0,
+  flipH: false,
+  flipV: false,
+  crop: FULL,
+  outline: 0,
+  outlineColor: '#ffffff',
+  text: { value: '', color: '#ffffff', size: 0.16, x: 0.5, y: 0.82 },
+  maxSide: null,
+};
+
+export const OUTLINES = [
+  { label: 'None', value: 0 },
+  { label: 'Thin', value: 0.02 },
+  { label: 'Medium', value: 0.04 },
+  { label: 'Thick', value: 0.07 },
+] as const;
+
+export const SIZES = [
+  { label: 'Original', value: null },
+  { label: '512 px', value: 512 },
+  { label: '256 px', value: 256 },
+] as const;
+
+export const ASPECTS = [
+  { label: 'Free', ratio: null },
+  { label: 'Square', ratio: 1 },
+  { label: '4:3', ratio: 4 / 3 },
+  { label: '3:4', ratio: 3 / 4 },
+  { label: '16:9', ratio: 16 / 9 },
+] as const;
+
+const MIN = 0.06;
+
+const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+
+export function isNeutral(edit: Edit): boolean {
+  const { crop } = edit;
+  return (
+    edit.turns === 0 &&
+    !edit.flipH &&
+    !edit.flipV &&
+    crop.x === 0 &&
+    crop.y === 0 &&
+    crop.w === 1 &&
+    crop.h === 1 &&
+    edit.outline === 0 &&
+    edit.text.value.trim() === '' &&
+    edit.maxSide === null
+  );
+}
+
+/** Size of the picture after turning, in pixels. */
+export function turnedSize(width: number, height: number, turns: number): [number, number] {
+  return turns % 2 === 1 ? [height, width] : [width, height];
+}
+
+/** The largest rectangle with this shape (width over height, in pixels) that fits the picture, centred. */
+export function largestRect(ratio: number | null, width: number, height: number): Rect {
+  if (ratio === null) return FULL;
+  let w = 1;
+  let h = (width / ratio) / height;
+  if (h > 1) {
+    h = 1;
+    w = (height * ratio) / width;
+  }
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+}
+
+/** Slides the crop without resizing it, and keeps it inside the picture. */
+export function moveRect(rect: Rect, dx: number, dy: number): Rect {
+  return {
+    ...rect,
+    x: clamp(rect.x + dx, 0, 1 - rect.w),
+    y: clamp(rect.y + dy, 0, 1 - rect.h),
+  };
+}
+
+/**
+ * Drags one corner of the crop to a point. The opposite corner stays put. With a ratio the shape is kept;
+ * without one the corner goes wherever the finger goes. Always stays inside the picture.
+ */
+export function dragCorner(rect: Rect, corner: Corner, to: { x: number; y: number }, width: number, height: number, ratio: number | null): Rect {
+  const anchorX = corner.endsWith('w') ? rect.x + rect.w : rect.x;
+  const anchorY = corner.startsWith('n') ? rect.y + rect.h : rect.y;
+  const towardsRight = corner.endsWith('w') ? false : true;
+  const towardsDown = corner.startsWith('n') ? false : true;
+  const roomX = towardsRight ? 1 - anchorX : anchorX;
+  const roomY = towardsDown ? 1 - anchorY : anchorY;
+
+  let w = clamp(Math.abs(to.x - anchorX), 0, roomX);
+  let h = clamp(Math.abs(to.y - anchorY), 0, roomY);
+
+  if (ratio !== null) {
+    // Fraction of width per fraction of height that keeps the shape.
+    const k = (ratio * height) / width;
+    h = w / k;
+    if (h > roomY) {
+      h = roomY;
+      w = h * k;
+    }
+    // Too small to hold: grow from the minimum.
+    const minH = Math.max(MIN, MIN / k);
+    if (h < minH) {
+      h = Math.min(minH, roomY);
+      w = h * k;
+    }
+    if (w > roomX) {
+      w = roomX;
+      h = w / k;
+    }
+  } else {
+    w = Math.max(w, Math.min(MIN, roomX));
+    h = Math.max(h, Math.min(MIN, roomY));
+  }
+
+  return { x: towardsRight ? anchorX : anchorX - w, y: towardsDown ? anchorY : anchorY - h, w, h };
+}
+
+/** Result size when the longest side is limited. Never makes a picture bigger. */
+export function fitSize(width: number, height: number, maxSide: number | null): [number, number] {
+  if (!maxSide || Math.max(width, height) <= maxSide) return [width, height];
+  const scale = maxSide / Math.max(width, height);
+  return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
+}
+
+/** Padding the outline adds on every side, in pixels. */
+export function outlinePadding(width: number, height: number, outline: number): number {
+  return outline > 0 ? Math.max(2, Math.round(Math.min(width, height) * outline)) : 0;
+}
+
+/** Black or white, whichever reads better over this colour. */
+export function contrastOf(hex: string): '#000000' | '#ffffff' {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#000000' : '#ffffff';
+}
+
+/** Name for the edited copy: "Cat" becomes "Cat edited", and editing that again keeps it so. */
+export function editedName(name: string): string {
+  return /\sedited$/.test(name) ? name : `${name} edited`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawing. Needs a browser or WebView.
+
+export type Source = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+const FONT = "'Bricolage Grotesque Variable', system-ui, sans-serif";
+
+function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return [canvas, canvas.getContext('2d')!];
+}
+
+/** The picture turned and flipped, whole. This is what the crop is measured against. */
+export function turned(source: Source, edit: Pick<Edit, 'turns' | 'flipH' | 'flipV'>): HTMLCanvasElement {
+  const [w, h] = turnedSize(source.width, source.height, edit.turns);
+  const [canvas, ctx] = canvasOf(w, h);
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate((edit.turns * Math.PI) / 2);
+  ctx.scale(edit.flipH ? -1 : 1, edit.flipV ? -1 : 1);
+  ctx.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
+
+function drawText(ctx: CanvasRenderingContext2D, layer: TextLayer, width: number, height: number) {
+  const lines = layer.value.split('\n').filter((line) => line.trim() !== '');
+  if (!lines.length) return;
+  const size = Math.max(8, layer.size * height);
+  ctx.font = `800 ${size}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = size * 0.2;
+  ctx.strokeStyle = contrastOf(layer.color);
+  ctx.fillStyle = layer.color;
+  const lineHeight = size * 1.1;
+  const top = layer.y * height - ((lines.length - 1) * lineHeight) / 2;
+  lines.forEach((line, i) => {
+    const y = top + i * lineHeight;
+    ctx.strokeText(line, layer.x * width, y);
+    ctx.fillText(line, layer.x * width, y);
+  });
+}
+
+/** The finished picture: turned, cropped, outlined, lettered, and limited in size. */
+export function render(source: Source, edit: Edit): HTMLCanvasElement {
+  const base = turned(source, edit);
+  const sx = Math.round(edit.crop.x * base.width);
+  const sy = Math.round(edit.crop.y * base.height);
+  const sw = Math.max(1, Math.round(edit.crop.w * base.width));
+  const sh = Math.max(1, Math.round(edit.crop.h * base.height));
+  const pad = outlinePadding(sw, sh, edit.outline);
+  const [canvas, ctx] = canvasOf(sw + pad * 2, sh + pad * 2);
+
+  if (pad > 0) {
+    // The picture's own shape, painted in one colour, stamped all the way round.
+    const [shape, shapeCtx] = canvasOf(sw, sh);
+    shapeCtx.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
+    shapeCtx.globalCompositeOperation = 'source-in';
+    shapeCtx.fillStyle = edit.outlineColor;
+    shapeCtx.fillRect(0, 0, sw, sh);
+    for (const radius of [pad, pad * 0.66, pad * 0.33]) {
+      const steps = 32;
+      for (let i = 0; i < steps; i++) {
+        const angle = (i / steps) * Math.PI * 2;
+        ctx.drawImage(shape, pad + Math.cos(angle) * radius, pad + Math.sin(angle) * radius);
+      }
+    }
+  }
+  ctx.drawImage(base, sx, sy, sw, sh, pad, pad, sw, sh);
+  drawText(ctx, edit.text, canvas.width, canvas.height);
+
+  const [w, h] = fitSize(canvas.width, canvas.height, edit.maxSide);
+  if (w === canvas.width && h === canvas.height) return canvas;
+  const [small, smallCtx] = canvasOf(w, h);
+  smallCtx.imageSmoothingQuality = 'high';
+  smallCtx.drawImage(canvas, 0, 0, w, h);
+  return small;
+}
+
+export const toPngBytes = (canvas: HTMLCanvasElement) =>
+  new Promise<Uint8Array>((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? void blob.arrayBuffer().then((buffer) => resolve(new Uint8Array(buffer))) : reject(new Error('Couldn’t save the picture'))),
+      'image/png',
+    ),
+  );

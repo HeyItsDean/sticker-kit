@@ -18,6 +18,16 @@ const PATHS = {
   upload: 'M12 16V5M7 9l5-5 5 5M5 20h14',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5h.01',
   refresh: 'M20 11a8 8 0 0 0-14.9-3M4 5v4h4M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4',
+  edit: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4',
+  cutout: 'M4 20 14 10M14 3.5l1.4 2.6 2.6 1.4-2.6 1.4L14 11.5l-1.4-2.6L10 7.5l2.6-1.4zM19 14l.8 1.4 1.4.8-1.4.8L19 18.4l-.8-1.4-1.4-.8 1.4-.8z',
+  crop: 'M7 3v14h14M3 7h14v14',
+  rotate: 'M20 5v5h-5M20 10a8 8 0 1 0 1 5',
+  flip: 'M12 3v18M8 7 3 12l5 5zM16 7l5 5-5 5z',
+  text: 'M5 6V4h14v2M12 4v16M9 20h6',
+  outline: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8v8H8z',
+  size: 'M4 14v6h6M20 10V4h-6M4 20 11 13M20 4l-7 7',
+  stickers: 'M4 4h10l6 6v10H4zM14 4v6h6',
+  collections: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3zM3 11h18l-1.6 7a2 2 0 0 1-2 1.6H6.6a2 2 0 0 1-2-1.6z',
 };
 
 export type IconName = keyof typeof PATHS;
