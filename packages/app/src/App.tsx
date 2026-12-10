@@ -36,7 +36,7 @@ interface Toast {
   action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'appearance' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -68,6 +68,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [sendIds, setSendIds] = useState<string[]>([]);
   const [menu, setMenu] = useState(false);
   const [options, setOptions] = useState(false);
   const [styling, setStyling] = useState(false);
@@ -569,6 +570,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               Share collections
             </button>
           )}
+          <button type="button" onClick={() => setDialog('receive')}>
+            <Icon name="download" />
+            Receive collections
+          </button>
           <button type="button" onClick={() => setDialog('sync')}>
             <Icon name="refresh" />
             Sync with another device
@@ -924,15 +929,30 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             await shareCollections(picked);
           }}
         >
-          <p>Saves a ZIP that another Sticker Kit can import with “Import a backup or collections”.</p>
+          <p>Save a ZIP to import in another Sticker Kit, or send them straight to a device nearby.</p>
           {collections.map((c) => (
             <label key={c.id} className="check">
               <input type="checkbox" name="share" value={c.id} defaultChecked={collection?.id === c.id} />
               {c.name} <span className="count">{c.count}</span>
             </label>
           ))}
+          <button
+            type="button"
+            className="button"
+            onClick={(event) => {
+              const picked = new FormData(event.currentTarget.form!).getAll('share').map(String);
+              if (!picked.length) return;
+              setSendIds(picked);
+              setDialog('send');
+            }}
+          >
+            Send directly…
+          </button>
         </Dialog>
       )}
+
+      {dialog === 'send' && <SyncDialog lib={lib} mode={{ type: 'send', ids: sendIds }} onClose={() => setDialog(null)} />}
+      {dialog === 'receive' && <SyncDialog lib={lib} mode={{ type: 'receive' }} onClose={() => setDialog(null)} />}
 
       {dialog === 'add-to' && (
         <Dialog
