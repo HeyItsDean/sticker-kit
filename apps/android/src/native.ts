@@ -41,7 +41,27 @@ export interface FileClipboardPlugin {
   copyFile(options: { uri: string; label?: string }): Promise<void>;
 }
 
+export interface KeepAwakePlugin {
+  set(options: { on: boolean }): Promise<void>;
+}
+
+/** Bluetooth Low Energy packets, for syncing when the internet route cannot connect (see sync/ble.ts in the app). */
+export interface StickerBlePlugin {
+  capabilities(): Promise<{ supported: boolean; enabled: boolean }>;
+  /** Waits to be found by another device. Resolves when one has connected. */
+  host(): Promise<{ maxPacket: number }>;
+  /** Looks for a device that is waiting. Resolves when connected. */
+  join(): Promise<{ maxPacket: number }>;
+  /** One packet, base64. Resolves when it has gone out. */
+  write(options: { value: string }): Promise<void>;
+  close(): Promise<void>;
+  addListener(event: 'packet', listener: (event: { value: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'closed', listener: () => void): Promise<PluginListenerHandle>;
+}
+
 export const ShareReceiver = registerPlugin<ShareReceiverPlugin>('ShareReceiver');
 export const AppUpdate = registerPlugin<AppUpdatePlugin>('AppUpdate');
 export const WhatsAppStickers = registerPlugin<WhatsAppStickersPlugin>('WhatsAppStickers');
 export const FileClipboard = registerPlugin<FileClipboardPlugin>('FileClipboard');
+export const KeepAwake = registerPlugin<KeepAwakePlugin>('KeepAwake');
+export const StickerBle = registerPlugin<StickerBlePlugin>('StickerBle');

@@ -3,16 +3,25 @@ import { receiveCollections, runSync, sendCollections, type Library, type Offer,
 import { makeCode, normalizeCode, pairingPayload } from '../sync/code';
 import { qrImage } from '../sync/qr';
 import { LINGER_MS, openLink, type Link } from '../sync/link';
+import { openBleLink, type BleAdapter } from '../sync/ble';
+import { webBluetooth, webBluetoothAvailable } from '../sync/webBluetooth';
+import { runWithResume, MAX_RESUMES } from '../sync/resume';
+import { keepAwake } from '../sync/awake';
+import { SpeedMeter, formatBytes, formatEta, formatSpeed } from '../sync/speed';
+import type { Platform } from '../platform';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 import { QrScanner } from './QrScanner';
 
 interface Props {
   lib: Library;
+  platform: Platform;
   /** Whole-library sync (the default), sending some collections once, or receiving them. */
   mode?: { type: 'sync' } | { type: 'send'; ids: string[] } | { type: 'receive' };
   onClose(): void;
 }
+
+type Via = 'internet' | 'bluetooth';
 
 type Phase =
   | { step: 'choose' }
@@ -22,7 +31,7 @@ type Phase =
   | { step: 'offer'; offer: Offer }
   | { step: 'done'; report: SyncReport }
   | { step: 'sent'; message: string }
-  | { step: 'error'; message: string; code: string; host: boolean };
+  | { step: 'error'; message: string; code: string; host: boolean; via: Via };
 
 interface LogLine {
   at: number;
@@ -33,7 +42,7 @@ interface LogLine {
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** What is happening and what has happened, so a stuck sync can be told apart from a slow one. */
-function Progress({ now, progress, lines, running }: { now: LogLine | undefined; progress: SyncProgress | null; lines: LogLine[]; running: boolean }) {
+function Progress({ now, progress, lines, running, meter, note }: { now: LogLine | undefined; progress: SyncProgress | null; lines: LogLine[]; running: boolean; meter: SpeedMeter; note: string }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!running) return;
@@ -42,13 +51,29 @@ function Progress({ now, progress, lines, running }: { now: LogLine | undefined;
   }, [running]);
   void tick;
   const quiet = running && now ? Math.round((Date.now() - now.at) / 1000) : 0;
-  const total = progress?.total;
+  const bytesTotal = progress?.bytesTotal;
+  const bytesDone = progress?.bytesDone ?? 0;
+  // With picture sizes known, the bar follows bytes, which stays smooth when one file is big.
+  const total = bytesTotal || progress?.total;
+  const done = bytesTotal ? bytesDone : (progress?.done ?? 0);
+  const speed = meter.speed();
+  const eta = bytesTotal ? meter.eta(bytesTotal) : null;
   return (
     <>
-      {progress && <p className="update-status">{progress.text}…</p>}
-      {total ? <progress className="bar" aria-label={progress?.text} value={progress?.done ?? 0} max={total} /> : running ? <progress className="bar" aria-label="Working" /> : null}
-      {total ? <p className="hint">{progress?.done ?? 0} of {total}</p> : null}
-      {running && quiet >= 10 && <p className="hint">Nothing new for {quiet}s. Slow connection, or the other device is busy.</p>}
+      {note && <p className="update-status">{note}</p>}
+      {progress && !note && <p className="update-status">{progress.text}…</p>}
+      {total ? <progress className="bar" aria-label={progress?.text} value={done} max={total} /> : running ? <progress className="bar" aria-label="Working" /> : null}
+      {bytesTotal ? (
+        <p className="hint">
+          {formatBytes(bytesDone)} of {formatBytes(bytesTotal)}
+          {speed ? ` · ${formatSpeed(speed)}` : ''}
+          {eta !== null ? ` · ${formatEta(eta)}` : ''}
+        </p>
+      ) : total ? (
+        <p className="hint">{progress?.done ?? 0} of {total}</p>
+      ) : null}
+      {running && quiet >= 10 && !note && <p className="hint">Nothing new for {quiet}s. Slow connection, or the other device is busy.</p>}
+      {running && <p className="hint">Keep Sticker Kit open. The screen stays on while this runs.</p>}
       <LogView lines={lines} />
     </>
   );
@@ -81,134 +106,246 @@ function LogView({ lines }: { lines: LogLine[] }) {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function summary({ stickers, collections, merged, filesReceived, filesSent }: SyncReport) {
-  const changed = stickers + collections + merged + filesReceived + filesSent;
+function summary({ stickers, collections, merged, filesReceived, filesSent, filesFailed }: SyncReport) {
+  const changed = stickers + collections + merged + filesReceived + filesSent + filesFailed;
   if (!changed) return 'Both devices already match.';
   const parts = [];
   if (filesReceived) parts.push(`received ${plural(filesReceived, 'picture')}`);
   if (filesSent) parts.push(`sent ${plural(filesSent, 'picture')}`);
   if (merged) parts.push(`joined ${plural(merged, 'duplicate')} into one`);
-  return `Done: ${parts.join(', ') || 'updated your library'}.`;
+  const left = filesFailed ? ` ${plural(filesFailed, 'picture')} did not arrive intact. Sync again to fetch them.` : '';
+  return `Done: ${parts.join(', ') || 'updated your library'}.${left}`;
 }
 
+interface ChooseProps {
+  via: Via;
+  adapter: BleAdapter | null;
+  mode: NonNullable<Props['mode']>;
+  typed: string;
+  setTyped(text: string): void;
+  onShow(): void;
+  onScan(): void;
+  onConnect(): void;
+  onVia(via: Via): void;
+}
+
+/** First screen: show a code, or scan or type one. Over Bluetooth only the roles this device can play are offered. */
+function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect, onVia }: ChooseProps) {
+  const bluetooth = via === 'bluetooth' && adapter;
+  const canShow = mode.type !== 'receive' && (!bluetooth || adapter.roles.host);
+  const canJoin = mode.type === 'send' ? false : !bluetooth || adapter.roles.join;
+  const hint = bluetooth
+    ? canShow && canJoin
+      ? 'Bluetooth, no internet needed. Keep the two devices close. Show a code on one, and scan or type it on the other.'
+      : canShow
+        ? 'Bluetooth, no internet needed. Keep the two devices close. Show the code here, then open Sync on the other device, choose Bluetooth and type it there.'
+        : 'Bluetooth, no internet needed. Keep the two devices close. Show the code on your phone (Sync, then Bluetooth), then type it here.'
+    : mode.type === 'send'
+      ? 'Sent straight to the other device, once. They choose whether to accept.'
+      : mode.type === 'receive'
+        ? 'Ask the other person to choose Send directly, then scan or type their code.'
+        : 'Open this on both devices. Show a code on one, and type it on the other. Your stickers go straight between the two devices.';
+  return (
+    <>
+      <p className="hint">{hint}</p>
+      <div className="row">
+        {canShow && (
+          <button type="button" className="button primary" onClick={onShow}>
+            <Icon name="refresh" />
+            <span>Show a code</span>
+          </button>
+        )}
+        {canJoin && (
+          <button type="button" className={canShow ? 'button' : 'button primary'} onClick={onScan}>
+            <Icon name="camera" />
+            <span>Scan a code</span>
+          </button>
+        )}
+      </div>
+      {canJoin && (
+        <>
+          <input
+            className="field"
+            aria-label="Code from the other device"
+            placeholder="Or type a code from the other device"
+            autoCapitalize="characters"
+            autoComplete="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <div className="row">
+            <button type="button" className="button" disabled={!normalizeCode(typed)} onClick={onConnect}>
+              {bluetooth ? 'Connect over Bluetooth' : 'Connect'}
+            </button>
+          </div>
+        </>
+      )}
+      {adapter && (
+        <div className="row">
+          <button type="button" className="button quiet" onClick={() => onVia(via === 'bluetooth' ? 'internet' : 'bluetooth')}>
+            {via === 'bluetooth' ? 'Use the internet instead' : 'No luck connecting? Use Bluetooth'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Whether an error is the kind another road (Bluetooth) could get round. */
+const connectionTrouble = (message: string) => /direct connection|No other device joined|introduction servers|disconnected|Nothing has arrived|Could not reach/i.test(message);
+
 /** Pairs with another device by a short code and brings both libraries to the same state. */
-export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
+export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>({ step: 'choose' });
   const [typed, setTyped] = useState('');
+  const [via, setVia] = useState<Via>('internet');
   const abort = useRef<AbortController | null>(null);
   const link = useRef<Link | null>(null);
   const answer = useRef<((accept: boolean) => void) | null>(null);
+  const release = useRef<(() => void) | null>(null);
+  const meter = useRef(new SpeedMeter());
   const send = mode.type === 'send';
   const [lines, setLines] = useState<LogLine[]>([]);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
+  const [note, setNote] = useState('');
   const log = (text: string, level: LogLine['level'] = 'info') => setLines((all) => [...all, { at: Date.now(), text, level }]);
+
+  // The browser's own Bluetooth can only look for devices; the Android app can also wait to be found.
+  const adapter: BleAdapter | null = platform.bluetooth ?? (webBluetoothAvailable() ? webBluetooth : null);
 
   useEffect(
     () => () => {
       abort.current?.abort();
+      release.current?.();
       void link.current?.close();
     },
     [],
   );
 
-  async function start(code: string, host = false) {
+  async function start(code: string, host = false, how: Via = via) {
     abort.current = new AbortController();
+    setVia(how);
+    const signal = abort.current.signal;
     setLines([]);
     setProgress(null);
+    setNote('');
+    meter.current.reset();
     log(host ? 'Showing a code, waiting for the other device' : 'Connecting with the code');
+    if (how === 'bluetooth') log('Using Bluetooth');
     setPhase({ step: 'waiting', code, host });
+    // A phone that dozes off mid-transfer drops the connection, so the screen is held on until this ends.
+    release.current?.();
+    release.current = keepAwake({ native: platform.keepAwake });
+    const open = (waitMs: number | undefined, attempt: number) =>
+      how === 'bluetooth' && adapter
+        ? openBleLink({ adapter, role: host ? 'host' : 'join', code, signal, log, timeoutMs: waitMs, reuse: attempt > 0 })
+        : openLink(code, { signal, log, timeoutMs: waitMs });
     let finished = false;
     try {
-      link.current = await openLink(code, { signal: abort.current.signal, log });
-      setPhase({ step: 'syncing' });
-      log('Sync started');
+      const onConnected = (l: Link) => {
+        link.current = l;
+        setNote('');
+        setPhase({ step: 'syncing' });
+        log('Sync started');
+      };
       if (mode.type === 'send') {
-        const result = await sendCollections(lib, link.current.transport, mode.ids);
-        setPhase({ step: 'sent', message: result.accepted ? 'Sent.' : 'The other device said no thanks.' });
+        // A one-time send is all-or-nothing, so a dropped connection ends it rather than starting it over.
+        const l = await open(undefined, 0);
+        onConnected(l);
+        try {
+          const result = await sendCollections(lib, l.transport, mode.ids);
+          setPhase({ step: 'sent', message: result.accepted ? 'Sent.' : 'The other device said no thanks.' });
+          finished = true;
+        } finally {
+          await l.close(finished ? LINGER_MS : 0);
+        }
       } else if (mode.type === 'receive') {
-        const got = await receiveCollections(lib, link.current.transport, (offer) => {
-          setPhase({ step: 'offer', offer });
-          return new Promise<boolean>((resolve) => (answer.current = resolve));
-        });
-        const added = got?.report.added.length ?? 0;
-        setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
+        const l = await open(undefined, 0);
+        onConnected(l);
+        try {
+          const got = await receiveCollections(lib, l.transport, (offer) => {
+            setPhase({ step: 'offer', offer });
+            return new Promise<boolean>((resolve) => (answer.current = resolve));
+          });
+          const added = got?.report.added.length ?? 0;
+          setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
+          finished = true;
+        } finally {
+          await l.close(finished ? LINGER_MS : 0);
+        }
       } else {
         let last = '';
-        const report = await runSync(lib, link.current.transport, Date.now, (p) => {
-          setProgress(p);
-          // The log gets each new step once, not every file.
-          if (p.text !== last) log(p.text + (p.total ? ` (${p.total})` : ''));
-          last = p.text;
+        const report = await runWithResume({
+          open,
+          signal,
+          log,
+          lingerMs: LINGER_MS,
+          onResume: (attempt) => {
+            meter.current.reset();
+            setProgress(null);
+            setPhase({ step: 'syncing' });
+            setNote(`Connection lost. Picking up where it left off (try ${attempt} of ${MAX_RESUMES})…`);
+          },
+          run: async (l) => {
+            onConnected(l);
+            const result = await runSync(lib, l.transport, Date.now, (p) => {
+              setProgress(p);
+              if (p.bytesTotal) meter.current.add(p.bytesDone ?? 0, Date.now());
+              // The log gets each new step once, not every file.
+              if (p.text !== last) log(p.text + (p.total ? ` (${p.total})` : ''));
+              last = p.text;
+            });
+            log(`Finished: received ${result.filesReceived}, sent ${result.filesSent} pictures`);
+            return result;
+          },
         });
-        log(`Finished: received ${report.filesReceived}, sent ${report.filesSent} pictures`);
         setPhase({ step: 'done', report });
+        finished = true;
       }
-      finished = true;
     } catch (problem) {
-      if (abort.current.signal.aborted) return;
+      if (signal.aborted) return;
       log((problem as Error).message, 'error');
-      setPhase({ step: 'error', message: (problem as Error).message, code, host });
+      setPhase({ step: 'error', message: (problem as Error).message, code, host, via: how });
     } finally {
-      await link.current?.close(finished ? LINGER_MS : 0);
       link.current = null;
+      release.current?.();
+      release.current = null;
     }
+    void finished;
   }
 
   function startOver() {
     abort.current?.abort();
+    release.current?.();
+    release.current = null;
     setPhase({ step: 'choose' });
+  }
+
+  /** Moves to Bluetooth. The same code is used, so if this device can take its side of it, it starts at once. */
+  function useBluetooth(code?: string, host = false) {
+    abort.current?.abort();
+    setVia('bluetooth');
+    const role = host ? 'host' : 'join';
+    if (code && adapter?.roles[role]) void start(code, host, 'bluetooth');
+    else setPhase({ step: 'choose' });
   }
 
   return (
     <Dialog title={send ? 'Send collections' : mode.type === 'receive' ? 'Receive collections' : 'Sync with another device'} onClose={onClose}>
       <div className="update" aria-live="polite">
-        {phase.step === 'choose' && send && (
-          <>
-            <p className="hint">Sent straight to the other device, once. They choose whether to accept.</p>
-            <div className="row">
-              <button type="button" className="button primary" onClick={() => void start(makeCode(), true)}>
-                <Icon name="refresh" />
-                <span>Show a code</span>
-              </button>
-            </div>
-          </>
-        )}
-
-        {phase.step === 'choose' && !send && (
-          <>
-            <p className="hint">
-              {mode.type === 'receive'
-                ? 'Ask the other person to choose Send directly, then scan or type their code.'
-                : 'Open this on both devices. Show a code on one, and type it on the other. Your stickers go straight between the two devices.'}
-            </p>
-            <div className="row">
-              {mode.type !== 'receive' && (
-                <button type="button" className="button primary" onClick={() => void start(makeCode(), true)}>
-                  <Icon name="refresh" />
-                  <span>Show a code</span>
-                </button>
-              )}
-              <button type="button" className={mode.type === 'receive' ? 'button primary' : 'button'} onClick={() => setPhase({ step: 'scanning' })}>
-                <Icon name="camera" />
-                <span>Scan a code</span>
-              </button>
-            </div>
-            <input
-              className="field"
-              aria-label="Code from the other device"
-              placeholder="Or type a code from the other device"
-              autoCapitalize="characters"
-              autoComplete="off"
-              spellCheck={false}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-            />
-            <div className="row">
-              <button type="button" className="button" disabled={!normalizeCode(typed)} onClick={() => void start(typed)}>
-                Connect
-              </button>
-            </div>
-          </>
+        {phase.step === 'choose' && (
+          <Choose
+            via={via}
+            adapter={adapter}
+            mode={mode}
+            typed={typed}
+            setTyped={setTyped}
+            onShow={() => void start(makeCode(), true)}
+            onScan={() => setPhase({ step: 'scanning' })}
+            onConnect={() => void start(typed, false)}
+            onVia={(next) => setVia(next)}
+          />
         )}
 
         {phase.step === 'waiting' && phase.host && (
@@ -216,7 +353,11 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
             <p className="update-status">On the other device, scan this or type the code:</p>
             <img className="pair-qr" src={qrImage(pairingPayload(phase.code.replace('-', '')))} alt="QR code to scan from the other device" />
             <p className="pair-code" aria-label={`Code ${phase.code.split('').join(' ')}`}>{phase.code}</p>
-            <p className="hint">Waiting for the other device. This stops after two minutes.</p>
+            <p className="hint">
+              {via === 'bluetooth'
+                ? 'Waiting for the other device. On it, open Sync, choose Bluetooth, and type or scan this code. Keep the two devices close. This stops after two minutes.'
+                : 'Waiting for the other device. This stops after two minutes.'}
+            </p>
             <LogView lines={lines} />
             <div className="row">
               <button type="button" className="button" onClick={startOver}>
@@ -230,7 +371,11 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
           <>
             <p className="update-status">Connecting to the other device…</p>
             <progress className="bar" aria-label="Connecting" />
-            <p className="hint">Keep Sticker Kit open on both devices. This stops after two minutes.</p>
+            <p className="hint">
+              {via === 'bluetooth'
+                ? 'If a list of Bluetooth devices appears, choose the other device. Keep Sticker Kit open on both devices and the two close together.'
+                : 'Keep Sticker Kit open on both devices. This stops after two minutes.'}
+            </p>
             <LogView lines={lines} />
             <div className="row">
               <button type="button" className="button" onClick={startOver}>
@@ -243,7 +388,15 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
         {phase.step === 'scanning' && (
           <>
             <p className="update-status">Point the camera at the code on the other device.</p>
-            <QrScanner onCode={(code) => void start(code)} />
+            <QrScanner
+              onCode={(code) => {
+                // The browser only opens its Bluetooth picker from a tap, so a scanned code waits for one.
+                if (via === 'bluetooth') {
+                  setTyped(code);
+                  setPhase({ step: 'choose' });
+                } else void start(code);
+              }}
+            />
             <div className="row">
               <button type="button" className="button" onClick={startOver}>
                 Type it instead
@@ -254,8 +407,8 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
 
         {phase.step === 'syncing' && (
           <>
-            {!progress && <p className="update-status">Syncing…</p>}
-            <Progress now={lines[lines.length - 1]} progress={progress} lines={lines} running />
+            {!progress && !note && <p className="update-status">Syncing…</p>}
+            <Progress now={lines[lines.length - 1]} progress={progress} lines={lines} running meter={meter.current} note={note} />
           </>
         )}
 
@@ -293,8 +446,20 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
             <p className="update-status">
               <span className="error">{phase.message}</span>
             </p>
+            {phase.via === 'internet' && adapter && connectionTrouble(phase.message) && (
+              <p className="hint">
+                The internet route could not get through. Bluetooth works without Wi-Fi, but only when the two devices are close together and slower.
+                {!adapter.roles[phase.host ? 'host' : 'join'] && (phase.host ? ' This device cannot wait for Bluetooth, so you will show the code on your phone and type it here.' : ' This device cannot be found over Bluetooth, so show the code on your phone and type it here.')}
+              </p>
+            )}
             <div className="row">
-              <button type="button" className="button primary" onClick={() => void start(phase.code, phase.host)}>
+              {phase.via === 'internet' && adapter && connectionTrouble(phase.message) && (
+                <button type="button" className="button primary" onClick={() => useBluetooth(phase.code, phase.host)}>
+                  <Icon name="bluetooth" />
+                  <span>Try Bluetooth</span>
+                </button>
+              )}
+              <button type="button" className={phase.via === 'internet' && adapter && connectionTrouble(phase.message) ? 'button' : 'button primary'} onClick={() => void start(phase.code, phase.host, phase.via)}>
                 Retry
               </button>
               <button type="button" className="button" onClick={startOver}>

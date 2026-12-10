@@ -973,8 +973,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Dialog>
       )}
 
-      {dialog === 'send' && <SyncDialog lib={lib} mode={{ type: 'send', ids: sendIds }} onClose={() => setDialog(null)} />}
-      {dialog === 'receive' && <SyncDialog lib={lib} mode={{ type: 'receive' }} onClose={() => setDialog(null)} />}
+      {dialog === 'send' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'send', ids: sendIds }} onClose={() => setDialog(null)} />}
+      {dialog === 'receive' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'receive' }} onClose={() => setDialog(null)} />}
 
       {dialog === 'add-to' && (
         <Dialog
@@ -1012,7 +1012,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         />
       )}
 
-      {dialog === 'sync' && <SyncDialog lib={lib} onClose={() => setDialog(null)} />}
+      {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onClose={() => setDialog(null)} />}
 
       {dialog === 'appearance' && <AppearanceSheet choice={themeChoice} onChange={changeTheme} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}

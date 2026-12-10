@@ -393,6 +393,18 @@ input,
   transition: background var(--quick) var(--ease), transform var(--quick) var(--ease);
 }
 
+.button.quiet {
+  background: none;
+  border-color: transparent;
+  font-weight: 500;
+  color: var(--muted, inherit);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding-inline: var(--s1, 4px);
+  white-space: normal;
+  text-align: center;
+}
+
 .button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--panel) 92%, var(--ink));
 }

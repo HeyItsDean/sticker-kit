@@ -31,10 +31,12 @@ export interface Records {
 }
 
 export type Message =
-  | { type: 'hello'; protocol: 1; now: number }
+  | { type: 'hello'; protocol: number; now: number }
   | { type: 'summary'; summary: Summary }
   | { type: 'records'; records: Records }
   | { type: 'want'; hashes: string[] }
+  /** Sent before the files: how many are coming and how many bytes, so the other side can show speed and time left. */
+  | { type: 'plan'; files: number; size: number }
   | { type: 'file'; hash: string; bytes: Uint8Array }
   | { type: 'done' }
   // One-time send of whole collections (see share.ts).
@@ -57,9 +59,14 @@ export interface SyncReport {
   merged: number;
   filesReceived: number;
   filesSent: number;
+  /** Pictures that were asked for but did not arrive intact. Another sync fetches them. */
+  filesFailed: number;
 }
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
+
+/** How many files are handed to the transport before the first is confirmed sent. */
+export const FILE_WINDOW = 4;
 
 /** What a sync is busy with right now, for showing the person. `done` and `total` are set when counting things. */
 export interface SyncProgress {
@@ -68,6 +75,9 @@ export interface SyncProgress {
   text: string;
   done?: number;
   total?: number;
+  /** Bytes of pictures moved so far and expected in all, both directions together. Only while pictures move. */
+  bytesDone?: number;
+  bytesTotal?: number;
 }
 
 const membershipKey = (m: { collectionId: string; stickerId: string }) => `${m.collectionId}|${m.stickerId}`;
@@ -289,7 +299,7 @@ export async function missingHashes(lib: Library): Promise<string[]> {
  * same time. Safe to run again after an interruption: it only ever moves what is still different.
  */
 export async function runSync(lib: Library, transport: Transport, now: () => number = Date.now, onProgress: (progress: SyncProgress) => void = () => undefined): Promise<SyncReport> {
-  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0 };
+  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0, filesFailed: 0 };
   const expect = async <T extends Message['type']>(type: T): Promise<Extract<Message, { type: T }>> => {
     const message = await transport.receive();
     if (message.type !== type) throw new Error(`Sync out of step: expected ${type}, got ${message.type}`);
@@ -328,29 +338,66 @@ export async function runSync(lib: Library, transport: Transport, now: () => num
   await transport.send({ type: 'want', hashes: missing });
   const requested = (await expect('want')).hashes;
   const asked = new Set(missing);
-  let sent = 0;
 
-  for (const hash of requested) {
-    onProgress({ phase: 'files-out', text: `Sending pictures to the other device`, done: sent, total: requested.length });
-    sent++;
-    if (typeof hash !== 'string' || !HASH.test(hash)) continue;
-    const blob = await lib.db.blobs.get(hash);
-    if (!blob || blob.bytes.length > MAX_FILE_BYTES) continue;
-    await transport.send({ type: 'file', hash, bytes: blob.bytes });
-    report.filesSent++;
-  }
-  await transport.send({ type: 'done' });
+  // Both directions run at once. A device that only listened after it finished sending would let the other's files
+  // pile up in memory, and a slow link would stall both at the same moment.
+  const traffic = { inFiles: 0, outFiles: 0, inBytes: 0, outBytes: 0, inTotal: 0, outTotal: 0 };
+  const files = () => ({ bytesDone: traffic.inBytes + traffic.outBytes, bytesTotal: traffic.inTotal + traffic.outTotal });
 
-  let got = 0;
-  for (;;) {
-    onProgress({ phase: 'files-in', text: missing.length ? 'Receiving pictures from the other device' : 'Waiting for the other device to finish', done: got, total: missing.length });
-    const message = await transport.receive();
-    if (message.type === 'done') break;
-    got++;
-    if (message.type !== 'file') throw new Error(`Sync out of step: got ${message.type} while receiving files`);
-    // Only files we asked for, and only if the bytes really are what the hash says.
-    if (asked.has(message.hash) && (await lib.receiveFile(message.hash, message.bytes))) report.filesReceived++;
-  }
+  const sendFiles = async () => {
+    const wanted = Array.isArray(requested) ? requested.filter((h): h is string => typeof h === 'string' && HASH.test(h)) : [];
+    // Sizes are read first so the other side can show how much is coming.
+    const sendable: { hash: string; size: number }[] = [];
+    for (const hash of wanted) {
+      const blob = await lib.db.blobs.get(hash);
+      if (blob && blob.bytes.length <= MAX_FILE_BYTES) sendable.push({ hash, size: blob.bytes.length });
+    }
+    traffic.outTotal = sendable.reduce((n, f) => n + f.size, 0);
+    await transport.send({ type: 'plan', files: sendable.length, size: traffic.outTotal });
+    // A few files are in flight at once so the link is never idle while the next one is read from the database.
+    const queue = [...sendable];
+    const lane = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const blob = await lib.db.blobs.get(next.hash);
+        if (!blob) continue;
+        onProgress({ phase: 'files-out', text: 'Sending pictures to the other device', done: traffic.outFiles, total: sendable.length, ...files() });
+        await transport.send({ type: 'file', hash: next.hash, bytes: blob.bytes });
+        traffic.outFiles++;
+        traffic.outBytes += next.size;
+        report.filesSent++;
+        onProgress({ phase: 'files-out', text: 'Sending pictures to the other device', done: traffic.outFiles, total: sendable.length, ...files() });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FILE_WINDOW, sendable.length) }, lane));
+    await transport.send({ type: 'done' });
+  };
+
+  const receiveFiles = async () => {
+    let expected = missing.length;
+    let handled = 0;
+    for (;;) {
+      onProgress({ phase: 'files-in', text: missing.length ? 'Receiving pictures from the other device' : 'Waiting for the other device to finish', done: handled, total: expected, ...files() });
+      const message = await transport.receive();
+      if (message.type === 'done') break;
+      if (message.type === 'plan') {
+        if (typeof message.files === 'number' && typeof message.size === 'number') {
+          expected = message.files;
+          traffic.inTotal = message.size;
+        }
+        continue;
+      }
+      if (message.type !== 'file') throw new Error(`Sync out of step: got ${message.type} while receiving files`);
+      handled++;
+      // Only files we asked for, and only if the bytes really are what the hash says. A damaged one is skipped, not
+      // fatal: the next sync asks for it again.
+      if (asked.has(message.hash) && (await lib.receiveFile(message.hash, message.bytes))) report.filesReceived++;
+      else report.filesFailed++;
+      traffic.inFiles++;
+      traffic.inBytes += message.bytes.length;
+    }
+  };
+
+  await Promise.all([sendFiles(), receiveFiles()]);
   onProgress({ phase: 'finishing', text: 'All done' });
   return report;
 }
