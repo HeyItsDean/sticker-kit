@@ -108,6 +108,7 @@ export const isSupported = (spec: Spec): boolean => spec.supported !== false;
 
 /** Writes a byte limit the way the platforms do: whole thousands of bytes as KB, a million as MB. */
 export function limitLabel(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
   if (bytes >= 1_000_000 && bytes % 1_000_000 === 0) return `${bytes / 1_000_000} MB`;
   if (bytes >= 1_000_000) return `${Math.round(bytes / 100_000) / 10} MB`;
   return `${Math.round(bytes / 1000)} KB`;

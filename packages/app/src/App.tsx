@@ -44,7 +44,7 @@ type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
 
-const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip';
+const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip,video/webm,.webm,.tgs,.lottie,.json,application/json';
 const TABS: { screen: Screen; label: string; icon: IconName }[] = [
   { screen: { type: 'stickers' }, label: 'Stickers', icon: 'stickers' },
   { screen: { type: 'gifs' }, label: 'GIFs', icon: 'gif' },

@@ -3,11 +3,13 @@
 
 import { GifReader } from 'omggif';
 import { parseWebp } from '../compress/webp';
+import { readWebm } from '../compress/webm';
+import { readTgs } from '../lottie/tgs';
 import type { FileFormat } from './profiles';
 
 export interface Probe {
   /** What the bytes really are, whatever the file is called. */
-  format: Extract<FileFormat, 'png' | 'apng' | 'webp' | 'gif' | 'jpeg'>;
+  format: Extract<FileFormat, 'png' | 'apng' | 'webp' | 'gif' | 'jpeg' | 'webm' | 'tgs'>;
   width: number;
   height: number;
   bytes: number;
@@ -21,6 +23,12 @@ export interface Probe {
   plays: number | null;
   /** True when the file has a see-through channel or colour. */
   hasAlpha: boolean;
+  /** Video: the codec name as the file states it (V_VP9). */
+  codec?: string;
+  /** Video: true when the file carries a sound track. */
+  audio?: boolean;
+  /** Vector (.tgs): what in it the platform can't play, in words. */
+  unsupported?: string[];
 }
 
 const be32 = (b: Uint8Array, at: number) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
@@ -143,8 +151,49 @@ function jpeg(b: Uint8Array): Probe | null {
   return null;
 }
 
-/** What a sticker file really is, or null when it is not a complete PNG, APNG, GIF, WebP or JPEG. */
+function webm(b: Uint8Array): Probe | null {
+  const file = readWebm(b);
+  if (!file) return null;
+  const video = file.tracks.find((t) => t.type === 1)!;
+  const gaps = file.frames.slice(1).map((f, i) => f.timeMs - file.frames[i].timeMs).filter((g) => g > 0);
+  return {
+    format: 'webm',
+    width: video.width,
+    height: video.height,
+    bytes: b.length,
+    animated: file.frames.length > 1,
+    frames: file.frames.length,
+    durationMs: file.durationMs,
+    minFrameMs: Math.round(gaps.length ? Math.min(...gaps) : 0),
+    plays: 0,
+    // Claimed and really there: the track says so and every picture carries its alpha picture.
+    hasAlpha: video.alphaMode && file.frames.every((f) => f.alpha),
+    codec: video.codec,
+    audio: file.tracks.some((t) => t.type === 2),
+  };
+}
+
+function tgs(b: Uint8Array): Probe | null {
+  const file = readTgs(b);
+  if (!file) return null;
+  const { facts } = file;
+  return {
+    format: 'tgs',
+    width: Math.round(facts.width),
+    height: Math.round(facts.height),
+    bytes: b.length,
+    animated: true,
+    frames: facts.frames,
+    durationMs: facts.durationMs,
+    minFrameMs: Math.round(1000 / facts.fps),
+    plays: 0,
+    hasAlpha: true,
+    unsupported: file.features,
+  };
+}
+
+/** What a sticker file really is, or null when it is not a complete PNG, APNG, GIF, WebP, JPEG, WebM video or TGS. */
 export function probe(bytes: Uint8Array): Probe | null {
-  const found = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes);
+  const found = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes) ?? webm(bytes) ?? tgs(bytes);
   return found && found.width > 0 && found.height > 0 ? found : null;
 }

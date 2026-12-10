@@ -6,7 +6,7 @@ import { probe, type Probe } from './probe';
 export type Level = 'pass' | 'warn' | 'fail';
 
 export interface Check {
-  id: 'format' | 'size' | 'dimensions' | 'duration' | 'fps' | 'frames' | 'loop' | 'alpha' | 'audio';
+  id: 'format' | 'size' | 'dimensions' | 'duration' | 'fps' | 'frames' | 'loop' | 'alpha' | 'audio' | 'features';
   level: Level;
   /** What was found, in a few words. */
   found: string;
@@ -81,6 +81,20 @@ export function validate(bytes: Uint8Array, spec: Spec, declared?: string, expec
   }
   if (facts.animated && expectAnimated === false) {
     checks.push({ id: 'frames', level: 'fail', found: `Moving, ${facts.frames} frames`, fix: 'Use a still picture' });
+  }
+
+  // Video: the codec and sound, which a platform may forbid.
+  if (facts.format === 'webm') {
+    if (facts.codec && facts.codec !== 'V_VP9') checks.push({ id: 'format', level: 'fail', found: `WebM, but ${facts.codec.replace('V_', '')} video`, fix: 'Encode the video with VP9' });
+    if (spec.audio === false && facts.audio) checks.push({ id: 'audio', level: 'fail', found: 'Has a sound track', fix: 'Remove the sound' });
+  }
+  // Vector: what the platform can't play.
+  if (facts.format === 'tgs' && facts.unsupported?.length) {
+    checks.push({ id: 'features', level: 'fail', found: facts.unsupported.join(', '), fix: `Telegram can’t play ${facts.unsupported.join(', ').toLowerCase()}. Take them out in your animation tool` });
+  }
+  if (facts.format === 'tgs' && spec.recFps) {
+    const fps = facts.durationMs ? (facts.frames * 1000) / facts.durationMs : 0;
+    if (Math.abs(fps - spec.recFps) > 0.5) checks.push({ id: 'fps', level: 'warn', found: `${Math.round(fps)} fps`, fix: `Telegram asks for ${spec.recFps} frames a second` });
   }
 
   checks.push(sizeCheck(facts, spec));

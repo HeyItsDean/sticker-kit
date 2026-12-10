@@ -61,7 +61,7 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     // Images are already compressed, so store them as they are.
     files[`files/${hash}.${ext}`] = [stored.bytes, { level: 0 }];
     // An edit's original goes in too, or restoring it elsewhere would lose the ability to change the edit.
-    const original = sticker.source && recipe ? await lib.originalOf(id) : null;
+    const original = sticker.source && recipe && recipe.kind !== 'lottie' ? await lib.originalOf(id) : null;
     const info = original && inspectMedia(original.bytes);
     if (original && info && sticker.source && recipe) {
       files[`originals/${sticker.source}.${info.ext}`] = [original.bytes, { level: 0 }];

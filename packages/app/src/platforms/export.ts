@@ -3,9 +3,12 @@
 
 import { zipSync } from 'fflate';
 import { DEFAULT_CHOICES, type Outcome } from '../shrink/engine';
-import { exportTargets, movingFormatFor, presetTarget, type MovingFormat, type Target } from '../shrink/presets';
+import { exportTargets, movingFormatFor, presetTarget, videoTarget, type MovingFormat, type Target } from '../shrink/presets';
 import type { Choices } from '../shrink/engine';
-import { isSupported, specFor, type Platform, type Spec } from './profiles';
+import { isSupported, platformById, specFor, type Platform, type Spec } from './profiles';
+import { vp9Support, type Vp9Support } from '../compress/vp9';
+import { LottieError, readLottie } from '../lottie/lottie';
+import { makeTgs } from '../lottie/tgs';
 import { probe, type Probe } from './probe';
 import { summary, validate, type Level, type Report } from './validate';
 
@@ -15,6 +18,8 @@ export interface Source {
   animated: boolean;
   /** The sticker's own type, for catching a mislabelled file. */
   mime?: string;
+  /** The Lottie animation this sticker was made from, when it was. Lets Telegram get a crisp vector sticker. */
+  lottie?: Uint8Array;
 }
 
 export interface Made {
@@ -29,6 +34,8 @@ export interface Made {
   note: string;
   /** True when the original already met the rules and was left alone. */
   untouched: boolean;
+  /** A second line worth showing: what was changed or why a better kind wasn't possible. */
+  info?: string;
 }
 
 /** Runs the engine. Passed in so the work can happen in a worker. */
@@ -40,9 +47,11 @@ const EXT: Record<Probe['format'], { ext: string; mime: string }> = {
   webp: { ext: 'webp', mime: 'image/webp' },
   gif: { ext: 'gif', mime: 'image/gif' },
   jpeg: { ext: 'jpg', mime: 'image/jpeg' },
+  webm: { ext: 'webm', mime: 'video/webm' },
+  tgs: { ext: 'tgs', mime: 'application/x-tgsticker' },
 };
 
-const ownFormat = (facts: Probe | null): MovingFormat | null => (facts?.animated && facts.format !== 'jpeg' && facts.format !== 'png' ? facts.format : null);
+const ownFormat = (facts: Probe | null): MovingFormat | null => (facts?.animated && (facts.format === 'gif' || facts.format === 'webp' || facts.format === 'apng') ? facts.format : null);
 
 function skip(platform: Platform, note: string): Made {
   return { platform, level: 'skip', bytes: null, mime: '', ext: '', report: null, note, untouched: false };
@@ -54,12 +63,40 @@ function made(platform: Platform, spec: Spec, bytes: Uint8Array, animated: boole
   return { platform, level: report.level, bytes, mime: kind.mime, ext: kind.ext, report, note: summary(report), untouched };
 }
 
-/** Why a sticker can't go to a platform at all, or null when it can. */
-export function whyNot(platform: Platform, animated: boolean): string | null {
+/** What this device can do that the platforms need. Found once, by asking the browser. */
+export interface Abilities {
+  video: Vp9Support;
+}
+
+let asked: Promise<Abilities> | null = null;
+export const abilities = (): Promise<Abilities> => (asked ??= vp9Support().then((video) => ({ video })));
+
+/**
+ * Why a sticker can't go to a platform at all, or null when it can. `can` is what the device is able to do (once known);
+ * `vector` is true for a sticker made from a Lottie animation, which Telegram can take as a .tgs without any video.
+ */
+export function whyNot(platform: Platform, animated: boolean, can?: Abilities | null, vector = false): string | null {
   const spec = specFor(platform, animated);
   if (!spec) return animated ? 'Doesn’t take moving stickers' : 'Takes moving stickers only';
   if (!isSupported(spec)) return spec.unsupportedReason ?? 'Not supported yet';
+  if (animated && spec.formats.includes('webm') && can && !can.video.ok && !(vector && platform.id === 'telegram')) return can.video.why;
   return null;
+}
+
+/** A Lottie sticker as a Telegram .tgs, checked. Says why not when it can't be one. */
+function tryTgs(source: Source): { made: Made | null; why: string } {
+  const platform = platformById('telegram-tgs');
+  const spec = platform && specFor(platform, true);
+  if (!source.lottie || !platform || !spec) return { made: null, why: '' };
+  try {
+    const result = makeTgs(readLottie(source.lottie).json);
+    if (!result.bytes) return { made: null, why: result.problems.join('. ') };
+    const found = made(platform, spec, result.bytes, true, false);
+    if (found.level !== 'pass') return { made: null, why: summary(found.report!) };
+    return { made: { ...found, info: ['Vector sticker, sharp at any size', ...result.changes].join('. ') }, why: '' };
+  } catch (error) {
+    return { made: null, why: error instanceof LottieError ? error.message : '' };
+  }
 }
 
 /**
@@ -67,14 +104,24 @@ export function whyNot(platform: Platform, animated: boolean): string | null {
  * otherwise it is converted and squeezed from the file given, and the result is checked again.
  */
 export async function makeFor(source: Source, platform: Platform, run: Run): Promise<Made> {
-  const blocked = whyNot(platform, source.animated);
-  if (blocked) return skip(platform, blocked);
-  const spec = specFor(platform, source.animated)!;
+  const rule = specFor(platform, source.animated);
+  // Telegram takes a vector .tgs for a Lottie sticker, which is smaller and sharper than video, when it is allowed.
+  let noVector = '';
+  if (platform.id === 'telegram' && source.animated && source.lottie) {
+    const vector = tryTgs(source);
+    if (vector.made) return { ...vector.made, platform };
+    noVector = vector.why;
+  }
+  const can = source.animated && rule?.formats.includes('webm') ? await abilities() : null;
+  const blocked = whyNot(platform, source.animated, can);
+  if (blocked) return skip(platform, noVector ? `${blocked} (No vector .tgs either: ${noVector})` : blocked);
+  const spec = rule!;
 
   const original = validate(source.bytes, spec, undefined, source.animated);
   if (original.level === 'pass') return made(platform, spec, source.bytes, source.animated, true);
 
   const facts = probe(source.bytes);
+  const video = source.animated ? videoTarget(spec, facts?.width ?? 512, facts?.height ?? 512) : null;
   const width = facts?.width ?? 512;
   const height = facts?.height ?? 512;
   // A moving picture goes to the platform's format, or stays in its own where the platform takes that too.
@@ -84,7 +131,7 @@ export async function makeFor(source: Source, platform: Platform, run: Run): Pro
 
   let best: Made | null = null;
   let lastError = '';
-  for (const target of exportTargets(spec, width, height)) {
+  for (const target of video ? [video] : exportTargets(spec, width, height)) {
     let outcome: Outcome;
     try {
       outcome = await run(source.bytes, source.animated, target, choices);
@@ -102,6 +149,7 @@ export async function makeFor(source: Source, platform: Platform, run: Run): Pro
     if (!best || rank(attempt.level) < rank(best.level) || (attempt.level === best.level && bytes.length < best.bytes!.length)) best = attempt;
     if (attempt.level !== 'fail') break;
   }
+  if (best && noVector) best = { ...best, info: `No vector .tgs: ${noVector}` };
   // The engine couldn't do anything (a format it can't read): the original is the honest answer, with what is wrong with it.
   if (!best) {
     if (original.facts && original.level !== 'fail') return made(platform, spec, source.bytes, source.animated, true);

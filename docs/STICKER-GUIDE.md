@@ -14,7 +14,7 @@ These are guides, not guarantees: platforms change limits without notice, so a "
 | --- | --- | --- | --- |
 | WhatsApp stickers | WebP, exactly 512 × 512, up to 100 KB. See-through background, 8 px white outline suggested | Animated WebP, 512 × 512, up to 500 KB, at most 10 s, each frame at least 8 ms | [WhatsApp/stickers](https://github.com/WhatsApp/stickers) |
 | WhatsApp tray icon | WebP or PNG, exactly 96 × 96, up to 50 KB | none | same |
-| Telegram stickers | WebP or PNG, one side exactly 512, up to 512 KB | Video: **WebM VP9**, 512 on the long side, up to 256 KB, 3 s, 30 fps, no audio. **Not made by Sticker Kit yet** (Phase 3). Vector `.tgs`: Lottie, 512 × 512, 64 KB, 3 s, 60 fps (also later) | [Telegram stickers](https://core.telegram.org/stickers), [import](https://core.telegram.org/import-stickers), [WebM/VP9](https://core.telegram.org/stickers/webm-vp9-encoding) |
+| Telegram stickers | WebP or PNG, one side exactly 512, up to 512 KB | Video: **WebM VP9** with see-through, one side exactly 512, up to 256 KB, 3 s, 30 fps, no audio. Sticker Kit makes it where the browser has a VP9 encoder (see "Video and Lottie stickers"). Vector `.tgs`: Lottie, 512 × 512, 64 KB, 3 s, 60 fps, made from a Lottie sticker | [Telegram stickers](https://core.telegram.org/stickers), [import](https://core.telegram.org/import-stickers), [WebM/VP9](https://core.telegram.org/stickers/webm-vp9-encoding) |
 | Telegram emoji | PNG or WebP, exactly 100 × 100, up to 128 KB (our working limit) | none | same |
 | Signal | PNG or WebP, up to 512 × 512 on a square canvas, up to 300 KB, 16 px margin suggested | APNG (not GIF or WebP), up to 3 s, 30 or 60 fps, loops cleanly, up to 300 KB | [Signal help](https://support.signal.org/hc/en-us/articles/360031836512-Stickers) |
 | Discord stickers | PNG, exactly 320 × 320, up to 512 KB | APNG or GIF, 320 × 320, up to 512 KB, at most 5 s. Needs a boosted server | [Discord blog](https://discord.com/blog/how-to-create-upload-your-own-stickers-on-discord), [API](https://discord.com/developers/docs/resources/sticker) |
@@ -55,8 +55,8 @@ phones), and make the loop seamless.
 | **GIF** | 256 colours per picture, edges are on or off | Biggest | Everything, including Slides and old apps | Use when somewhere only takes GIF. |
 | **APNG** | Full colour, soft edges | Between GIF and WebP | Discord stickers, Signal, iMessage, browsers | Not accepted by WhatsApp or Slack. |
 | **PNG** | Full colour, soft edges | Large for photos, tiny for flat art | Everywhere | A palette PNG (pngquant-style) is often 60 to 70% smaller. |
-| **WebM VP9 / AV1** | Video | Smallest for long clips | Telegram video stickers, browsers | See "What is feasible" below. |
-| **Lottie / TGS** | Vector, tiny | 64 KB cap on Telegram | Telegram only (and Discord's Lottie) | Made in an animation tool, not converted from a picture. |
+| **WebM VP9** | Video, with see-through as a second stream | A few dozen KB for a 3 s sticker | Telegram video stickers, browsers | Made by the browser's own encoder. See "Video and Lottie stickers". |
+| **Lottie / TGS** | Vector, tiny | 64 KB cap on Telegram | Telegram only (and Discord's Lottie) | Made in an animation tool, not converted from a picture. Sticker Kit opens, plays and exports it. |
 
 ## How files get small
 
@@ -141,6 +141,7 @@ What the numbers say:
 | GIF, APNG, PNG writers (plain JavaScript) | Yes | Yes | Yes |
 | Decoding an animated WebP | Yes, frame by frame ourselves. The browser's `ImageDecoder` has only [limited availability](https://developer.mozilla.org/en-US/docs/Web/API/ImageDecoder), so we do not rely on it | Yes | Yes |
 | Off the main thread | Web Worker | Web Worker | Web Worker |
+| VP9 video through WebCodecs (`VideoEncoder`) | Yes in Chrome and Edge, in a worker. Nothing to download. Tested in Chromium here | Same engine, same answer | Android's Chromium WebView has WebCodecs; **not tested** on a device here |
 | ffmpeg.wasm for WebM | Possible but heavy (its WebAssembly core is large in our experience, and it is marked experimental in its [README](https://github.com/ffmpegwasm/ffmpeg.wasm); multi-thread needs cross-origin isolation) | Same, and larger extension | Same on a phone: slow and memory hungry |
 | WebM through `MediaRecorder` | VP8/VP9 yes, but real-time only, so slow, no size control, no alpha | Same | Same |
 | gifsicle / gifski WASM | Possible, adds a second toolchain | Same | Same |
@@ -150,9 +151,45 @@ What the numbers say:
 
 That is why Sticker Kit writes GIF, APNG and PNG itself and uses libwebp for WebP: two small WebAssembly files (the encoder is about
 280 to 350 KB, the decoder about 130 KB) works the same on every target. Two more are loaded only when needed: the PNG optimiser (0.16 MB)
-and the AVIF encoder (3.5 MB). The main app does not load either until a PNG is saved or an AVIF is asked for. **WebM (Telegram video stickers) and AV1 are not
-included.** Telegram's own limit (VP9, 256 KB, 3 s) needs a real two-pass encoder; the honest route is a desktop (Tauri)
-build that ships ffmpeg, which is a separate piece of work.
+and the AVIF encoder (3.5 MB). The main app does not load either until a PNG is saved or an AVIF is asked for. **AV1 is not included.** Telegram's VP9 video stickers
+are made with the browser's own encoder instead of shipping one (see below), so they cost the app no download at all.
+
+## Video and Lottie stickers
+
+**Telegram video (WebM).** Export for Telegram turns a GIF or animated WebP into a VP9 `.webm` with the long side exactly 512,
+at most 3 s and 30 fps, no sound, aiming under 256 KB. VP9 has no alpha of its own, so the see-through channel is stored the
+way ffmpeg's `yuva420p` and browsers do it: a second VP9 picture (the alpha as brightness) rides in every block, and the track
+is flagged `AlphaMode=1`. The encoder is `VideoEncoder` from WebCodecs; the container is a small writer of our own
+(`compress/webm.ts`). A size can't be asked of VP9, so the bitrate is searched (usually 2 or 3 tries), then the frame rate drops
+(30, 24, 20, 15, 12) if even the lowest is too big. The file is checked by reading it back: codec, size, time, frame count,
+sound, and whether every frame really carries its alpha picture. The test suite decodes a real file with ffmpeg's libvpx and
+counts see-through pixels.
+
+Who can make it (it is asked of the browser itself, so the answer is exact on each device):
+
+| | Can make video stickers? |
+| --- | --- |
+| Chrome, Edge, Brave (desktop) and the web app in them | Yes. Tested in Chromium |
+| Chrome extension | Yes (same engine). Not run as an installed extension here |
+| Android app (Chromium WebView) | Expected yes. **Not tested on a device** |
+| Firefox, Safari, Tauri on macOS or Linux | Depends on the browser having a VP9 `VideoEncoder`; where it hasn't, Export says "This browser can't make video stickers" and a Lottie sticker still goes as `.tgs` |
+
+Opening a WebM sticker (import) uses `VideoDecoder` the same way, VP8 or VP9, with its alpha, and stores it as an animated WebP.
+
+**Lottie.** `.json`, `.tgs` (gzipped JSON) and `.lottie` (a zip) are accepted by the importer, next to pictures. The animation is
+drawn by lottie-web's light canvas build (no expression engine), loaded only when one is opened (about 200 KB, 55 KB gzipped),
+and stored as an ordinary animated WebP, so the library, viewer, sharing and sync need nothing new. The Lottie file itself is
+kept behind the sticker. Reading is bounded: 8 MB unpacked (the gzip is unpacked in small pieces and stopped at the ceiling),
+60 levels of nesting, 1500 layers, 3600 frames, 4096 px, no more than 30 s drawn. Expressions are removed, and any picture that
+isn't embedded in the file is dropped, so an animation can't make the app fetch an address.
+
+**TGS.** Telegram's guide says an animated sticker must be 512 × 512, at most 3 s, 60 fps, looped, up to 64 KB, and must not use:
+auto-bezier keys, expressions, masks, layer effects, images, solids, text, 3D layers, merge paths, star shapes, gradient strokes,
+repeaters, time stretching, time remapping or auto-oriented layers. Sticker Kit reads the file for all of those it can see
+(auto-bezier is not a flag in the file, so it can't be seen). A `.tgs` is written (`gzip -n -9`, no name or date, names and
+bookkeeping dropped, numbers rounded to 3 places) only when nothing on that list is in the way and it ends up under 64 KB; a
+different canvas is fitted onto 512 × 512 and anything past 3 s is cut. Telegram asks for 60 fps; an animation at another rate is
+still written, with a warning. When it can't be a `.tgs`, Export falls back to video and says why.
 
 ## Plain-language advice
 
@@ -171,11 +208,12 @@ end up a little smaller than the platform's exact size if that is what it takes.
 wants an exact size (WhatsApp, Discord, iMessage, Telegram) the picture is never shrunk below it, the play time is cut to the
 platform's limit, frames a second and frame count are capped, and the loop count is set (forever for Signal and GIPHY, twice for LINE).
 Then the result is checked. A file that already passes is left exactly as it is. The moving format is picked for you (WhatsApp
-WebP, Signal and LINE APNG, Discord APNG or GIF, Slack and X GIF). Telegram's WebM and Lottie rows are the only ones the app
-cannot produce yet; Export says so instead of guessing.
+WebP, Signal and LINE APNG, Discord APNG or GIF, Slack and X GIF). Telegram's moving stickers are video (WebM) or, for a sticker
+made from a Lottie animation, a vector `.tgs`. Where this device can't make video, Export says so instead of guessing.
 
 ## Where it lives in the code
 
+* Video and Lottie: `compress/webm.ts` (WebM reader and writer), `compress/vp9.ts` (WebCodecs encode and decode), `shrink/webm.ts` (the size search), `lottie/lottie.ts` (safe reading), `lottie/tgs.ts` (the Telegram checks and the writer), `lottie/render.ts` (drawing), `importSpecial.ts` (the importer).
 * `packages/app/src/compress/` has the encoders (`gifout.ts`, `png.ts`, `webpout.ts`, `webp.ts` for the container, `palette.ts`), the frame tools (`frames.ts`), the size search (`encode.ts`, `still.ts`), what a picture is made of (`analyze.ts`), the quality score (`measure.ts`, `verify.ts`), the lazy codecs (`avifCodec.ts`, `pngOptimize.ts`, `webpCodec.ts`), which file to squeeze from (`master.ts`) and the worker (`worker.ts`, `client.ts`).
 * The editors' Compress tab is `components/CompressPanel.tsx`. Bulk is `components/ShrinkSheet.tsx` with `shrink/`.
 * Platform limits are in `platforms/profiles.json` (typed by `platforms/profiles.ts`). `shrink/presets.ts` derives Make smaller's presets from it.

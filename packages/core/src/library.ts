@@ -1,6 +1,6 @@
 import { StickerDb } from './db';
 import { sha256Hex } from './hash';
-import { inspectMedia, type MediaInfo } from './media';
+import { inspectMedia, looksLikeVector, type MediaInfo } from './media';
 import { fold, matches, normalizeTags } from './search';
 import type {
   Collection,
@@ -116,6 +116,11 @@ export class Library {
   async receiveFile(hash: string, bytes: Uint8Array): Promise<boolean> {
     if (bytes.length > MAX_FILE_BYTES) return false;
     const info = inspectMedia(bytes);
+    // A sticker may also have a Lottie animation behind it. It is only kept, never drawn without being checked first.
+    if (!info && looksLikeVector(bytes) && (await sha256Hex(bytes)) === hash) {
+      if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes: new Uint8Array(bytes) });
+      return true;
+    }
     if (!info || (await sha256Hex(bytes)) !== hash) return false;
     const copy = new Uint8Array(bytes);
     if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes: copy });
@@ -272,7 +277,8 @@ export class Library {
   async originalOf(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array; animated: boolean } | null> {
     const sticker = await this.db.stickers.get(id);
     if (!sticker) return null;
-    const blob = await this.db.blobs.get(sticker.source ?? sticker.hash);
+    // A Lottie animation kept behind a sticker is not a picture to edit from: the sticker's own file is the original here.
+    const blob = await this.db.blobs.get(sticker.recipe?.kind === 'lottie' ? sticker.hash : (sticker.source ?? sticker.hash));
     if (!blob) return null;
     return { sticker, bytes: blob.bytes, animated: inspectMedia(blob.bytes)?.animated ?? sticker.animated };
   }
@@ -285,7 +291,8 @@ export class Library {
     if (!info) throw new Error('The edited picture could not be read');
     const bytes = new Uint8Array(edited.bytes);
     const hash = await sha256Hex(bytes);
-    const source = before.source ?? before.hash;
+    // Editing a sticker drawn from a Lottie animation starts from the picture it shows; the link to the animation ends here.
+    const source = before.recipe?.kind === 'lottie' ? before.hash : (before.source ?? before.hash);
     await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
       if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });
       await this.db.stickers.update(id, { ...info, hash, size: bytes.length, source, recipe: edited.recipe, updatedAt: this.now() });
@@ -297,7 +304,7 @@ export class Library {
   /** Puts the original back as the sticker's picture and forgets the edit. Null if it was never edited. */
   async revert(id: string): Promise<Undo | null> {
     const before = await this.db.stickers.get(id);
-    if (!before?.source) return null;
+    if (!before?.source || before.recipe?.kind === 'lottie') return null;
     const original = await this.db.blobs.get(before.source);
     const info = original && inspectMedia(original.bytes);
     if (!original || !info) throw new Error('The original is no longer available.');
@@ -324,6 +331,30 @@ export class Library {
       if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });
       await this.db.stickers.update(id, { source: hash, recipe, updatedAt: this.now() });
     });
+  }
+
+  /**
+   * Keeps the Lottie animation a sticker was drawn from, behind it. The sticker itself stays an ordinary moving picture
+   * (so every screen, share and sync works), and the animation lets Telegram get a vector .tgs from it later.
+   */
+  async attachVector(id: string, animation: Uint8Array): Promise<boolean> {
+    const sticker = await this.db.stickers.get(id);
+    if (!sticker || !looksLikeVector(animation) || animation.length > MAX_FILE_BYTES) return false;
+    const bytes = new Uint8Array(animation);
+    const hash = await sha256Hex(bytes);
+    await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
+      if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });
+      await this.db.stickers.update(id, { source: hash, recipe: { kind: 'lottie', edit: {} }, updatedAt: this.now() });
+    });
+    return true;
+  }
+
+  /** The Lottie animation behind a sticker, or null when it was never made from one (or the file isn't here). */
+  async vectorOf(id: string): Promise<Uint8Array | null> {
+    const sticker = await this.db.stickers.get(id);
+    if (sticker?.recipe?.kind !== 'lottie' || !sticker.source) return null;
+    const blob = await this.db.blobs.get(sticker.source);
+    return blob && !inspectMedia(blob.bytes) ? blob.bytes : null;
   }
 
   /** Brings back what an edit changed. Only the picture's own fields, so later renames and tags stay. */

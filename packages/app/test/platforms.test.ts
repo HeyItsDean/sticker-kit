@@ -51,7 +51,8 @@ describe('platform profiles', () => {
     expect(spec('whatsapp', true)).toMatchObject({ maxBytes: 500_000, maxDurationMs: 10_000 });
     expect(spec('whatsapp-tray', false)).toMatchObject({ maxBytes: 50_000 });
     expect(spec('telegram', false)).toMatchObject({ maxBytes: 512_000 });
-    expect(spec('telegram', true)).toMatchObject({ formats: ['webm'], maxBytes: 256_000, maxFps: 30, supported: false });
+    expect(spec('telegram', true)).toMatchObject({ formats: ['webm'], maxBytes: 256_000, maxFps: 30 });
+    expect(spec('telegram', true).supported).not.toBe(false);
     expect(spec('discord', true)).toMatchObject({ maxBytes: 512_000, maxDurationMs: 5000 });
     expect(spec('imessage', false).size).toEqual({ kind: 'exact', sizes: [618, 408, 300] });
     expect(spec('line', true)).toMatchObject({ formats: ['apng'], minFrames: 5, maxFrames: 20, maxDurationMs: 4000 });
@@ -224,7 +225,8 @@ describe('exporting for a platform', () => {
   it('says why it can’t, instead of failing', async () => {
     const telegram = await makeFor(source(gif(64, 1), true), platformById('telegram')!, run);
     expect(telegram).toMatchObject({ level: 'skip', bytes: null });
-    expect(telegram.note).toMatch(/WebM/);
+    // Under node there is no video encoder, so Telegram's moving stickers say so instead of guessing.
+    expect(telegram.note).toMatch(/video/);
     expect(whyNot(platformById('whatsapp-tray')!, true)).toMatch(/moving/);
     expect(whyNot(platformById('giphy')!, false)).toMatch(/moving/);
     expect(whyNot(platformById('signal')!, true)).toBeNull();
