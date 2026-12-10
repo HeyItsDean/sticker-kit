@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
@@ -14,6 +14,8 @@ import { Sheet } from './components/Sheet';
 import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
+import { ACCENT_IDS, ACCENT_KEY, MODES, MODE_KEY, applyTheme, type Accent, type Mode } from './theme';
+import { AppearanceSheet } from './components/AppearanceSheet';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
 import {
   failureMessage,
@@ -34,7 +36,7 @@ interface Toast {
   action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'appearance' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -71,6 +73,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [styling, setStyling] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [layout, setLayout] = usePersistent<Layout>('sticker-kit.layout', 'grid', ['grid', 'list']);
+  const [mode, setMode] = usePersistent<Mode>(MODE_KEY, 'system', MODES);
+  const [accent, setAccent] = usePersistent<Accent>(ACCENT_KEY, 'magenta', ACCENT_IDS);
+  // Moving pictures on the GIFs page play on their own, or only when pointed at.
+  const [gifLive, setGifLive] = usePersistent<'on' | 'off'>('sticker-kit.gif-live', 'off', ['on', 'off']);
+  useLayoutEffect(() => applyTheme(mode, accent), [mode, accent]);
   const [editId, setEditId] = useState<string | null>(null);
   // Set when the editor was opened from the "Cut out" offer after adding a picture.
   const [fromAdd, setFromAdd] = useState(false);
@@ -335,6 +342,20 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
   };
 
+  const shareCollections = async (ids: string[]) => {
+    setProgress('Preparing');
+    try {
+      const names = collections.filter((c) => ids.includes(c.id)).map((c) => c.name);
+      const label = names.length === 1 ? names[0].replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'collection' : 'collections';
+      const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportBackup(lib, { collectionIds: ids }), 'application/zip');
+      if (message) notify(message);
+    } catch (error) {
+      notify(`Couldn’t export: ${reason(error)}.`);
+    } finally {
+      setProgress('');
+    }
+  };
+
   const press = (sticker: Sticker) => {
     if (!selected) {
       setOpenId(sticker.id);
@@ -540,13 +561,23 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           </button>
           <button type="button" onClick={() => filesRef.current?.click()}>
             <Icon name="upload" />
-            Restore a backup
+            Import a backup or collections
           </button>
+          {collections.length > 0 && (
+            <button type="button" onClick={() => setDialog('share')}>
+              <Icon name="upload" />
+              Share collections
+            </button>
+          )}
           <button type="button" onClick={() => setDialog('sync')}>
             <Icon name="refresh" />
             Sync with another device
           </button>
           <hr />
+          <button type="button" onClick={() => setDialog('appearance')}>
+            <Icon name="palette" />
+            Appearance
+          </button>
           <button type="button" onClick={() => setDialog('about')}>
             <Icon name="info" />
             About and updates
@@ -575,6 +606,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               Make {movingInCollection.length === 1 ? '1 moving sticker' : `${movingInCollection.length} moving stickers`} still
             </button>
           )}
+          <button type="button" onClick={() => void shareCollections([collection.id])}>
+            <Icon name="download" />
+            Share as a ZIP
+          </button>
           {collections.length > 1 && (
             <button type="button" onClick={() => setDialog('merge')}>
               <Icon name="folderPlus" />
@@ -658,6 +693,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             {collection && platform.whatsapp && (
               <button type="button" className="button quiet" onClick={() => setDialog('whatsapp')}>
                 WhatsApp
+              </button>
+            )}
+            {view.type === 'gifs' && hasStickers && (
+              <button
+                type="button"
+                className="button quiet live-toggle"
+                aria-pressed={gifLive === 'on'}
+                title="Play every GIF in the list"
+                onClick={() => setGifLive(gifLive === 'on' ? 'off' : 'on')}
+              >
+                <Icon name="gif" />
+                <span>Live</span>
               </button>
             )}
             {canReorder && !selected && (
@@ -773,6 +820,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                   lib={lib}
                   sticker={sticker}
                   layout={layout}
+                  live={gifLive === 'on'}
                   selecting={selected !== null}
                   selected={selected?.has(sticker.id) ?? false}
                   current={openId === sticker.id}
@@ -865,6 +913,27 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Dialog>
       )}
 
+      {dialog === 'share' && (
+        <Dialog
+          title="Share collections"
+          submitLabel="Export ZIP"
+          onClose={() => setDialog(null)}
+          onSubmit={async (data) => {
+            const picked = data.getAll('share').map(String);
+            if (!picked.length) throw new Error('Choose at least one collection');
+            await shareCollections(picked);
+          }}
+        >
+          <p>Saves a ZIP that another Sticker Kit can import with “Import a backup or collections”.</p>
+          {collections.map((c) => (
+            <label key={c.id} className="check">
+              <input type="checkbox" name="share" value={c.id} defaultChecked={collection?.id === c.id} />
+              {c.name} <span className="count">{c.count}</span>
+            </label>
+          ))}
+        </Dialog>
+      )}
+
       {dialog === 'add-to' && (
         <Dialog
           title="Add to collection"
@@ -891,6 +960,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
       {dialog === 'sync' && <SyncDialog lib={lib} onClose={() => setDialog(null)} />}
 
+      {dialog === 'appearance' && <AppearanceSheet mode={mode} accent={accent} onMode={setMode} onAccent={setAccent} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
       <nav className="tabbar" aria-label="Library">

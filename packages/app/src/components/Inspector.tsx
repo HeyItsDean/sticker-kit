@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Library, Undo } from '@stickerkit/core';
-import { GIF_DEFAULTS, GIF_LOOPS, GIF_SPEEDS, applyGifSettings, firstFrame, gifInfo, isPlainGif, normaliseGifSettings, type GifSettings } from '../gif';
+import { GIF_DEFAULTS, GIF_LOOPS, GIF_SPEEDS, applyGifSettings, gifInfo, isPlainGif, normaliseGifSettings, type GifSettings } from '../gif';
 import { useLeave, useObjectUrl } from '../hooks';
-import { describeStill, makeStill } from '../still';
 import { ACTION_LABELS, reason, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
 import { DRAG_TYPE } from './Tile';
@@ -68,28 +67,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
       await lib.applyEdit(id, { bytes, recipe: { kind: 'gif', edit: next } });
     } catch (error) {
       notify(`Couldn’t change the GIF: ${reason(error)}.`);
-    }
-  };
-
-  /** Turns this sticker itself into a still one. Its moving original is kept. */
-  const stillHere = async () => {
-    const report = await makeStill(lib, [id]);
-    notify(describeStill(report), report.changed ? report.undo : undefined);
-  };
-
-  /** Leaves this one moving, and adds a still copy next to it. */
-  const stillCopy = async () => {
-    if (!data) return;
-    try {
-      const report = await lib.add([{ name: `${record.name} still.png`, bytes: await firstFrame(data, record.mime) }]);
-      const [stillId] = report.added;
-      if (stillId) {
-        await lib.setTags(stillId, record.tags);
-        for (const collection of memberOf) await lib.addToCollection(collection, [stillId]);
-      }
-      notify(stillId ? `Made a still sticker from “${record.name}”. Find it under Stickers.` : 'You already have that still picture.');
-    } catch (error) {
-      notify(`Couldn’t make a still: ${reason(error)}.`);
     }
   };
 
@@ -160,32 +137,20 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
             {ACTION_LABELS[action]}
           </button>
         ))}
-        {!record.animated && (
-          <button type="button" className="icon-button edit-button" aria-label="Edit sticker" title="Edit sticker" disabled={!file} onClick={onEdit}>
-            <Icon name="edit" />
-          </button>
-        )}
+        <button
+          type="button"
+          className="icon-button edit-button"
+          aria-label={record.animated ? 'Edit or make still' : 'Edit sticker'}
+          title={record.animated ? 'Edit or make still' : 'Edit sticker'}
+          disabled={!file}
+          onClick={onEdit}
+        >
+          <Icon name="edit" />
+        </button>
       </div>
       {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
         <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
       )}
-
-      {record.animated && (
-        <section className="still-offer" aria-label="Make it still">
-          <h3>
-            <span className="moving-tag">Moving</span> This sticker moves
-          </h3>
-          <p className="hint">WhatsApp packs can’t mix moving and still stickers, and many apps only take still pictures. Make it still to use it there.</p>
-          <button type="button" className="button primary" disabled={!data} onClick={() => void stillHere()}>
-            <Icon name="still" />
-            <span>Make it a still sticker</span>
-          </button>
-          <button type="button" className="button quiet" disabled={!data} onClick={() => void stillCopy()}>
-            Keep it moving, add a still copy
-          </button>
-        </section>
-      )}
-
 
       <details className="more">
         <summary>

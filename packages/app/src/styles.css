@@ -67,7 +67,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --sheet: #1b1e29;
     --panel: #252938;
     --sunken: #1f2230;
@@ -81,6 +81,48 @@
     --scrim: rgb(0 0 0 / 0.55);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.04);
   }
+}
+
+/* Chosen in More, Appearance. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --sheet: #1b1e29;
+  --panel: #252938;
+  --sunken: #1f2230;
+  --ink: #f1f2f7;
+  --muted: #aab1c5;
+  --line: #373c50;
+  --cut: #ff62ad;
+  --on-cut: #23101a;
+  --danger: #ff8a80;
+  --lift: rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.55);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+/* Accent colours. Each has a deeper shade for light and a lighter one for dark; light-dark() follows color-scheme. */
+:root[data-accent='blue'] {
+  --cut: light-dark(#1d5fd1, #7fb0ff);
+  --on-cut: light-dark(#ffffff, #0e1830);
+}
+
+:root[data-accent='green'] {
+  --cut: light-dark(#17784a, #5fd493);
+  --on-cut: light-dark(#ffffff, #0b2016);
+}
+
+:root[data-accent='orange'] {
+  --cut: light-dark(#b4510a, #ffa05c);
+  --on-cut: light-dark(#ffffff, #2a1503);
+}
+
+:root[data-accent='violet'] {
+  --cut: light-dark(#6a3fd6, #b99cff);
+  --on-cut: light-dark(#ffffff, #1a1033);
 }
 
 @media (pointer: coarse) {
@@ -2395,4 +2437,45 @@ input,
   min-height: 32px;
   padding: 0 var(--s3);
   font-size: var(--text-sm);
+}
+
+/* Appearance sheet. */
+.appearance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s2) var(--s4) var(--s4);
+}
+
+.appearance h3 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.swatch {
+  width: var(--hit);
+  height: var(--hit);
+  border-radius: var(--r-pill);
+  border: 2px solid transparent;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 2px var(--panel);
+  cursor: pointer;
+}
+
+.swatch[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+
+/* GIFs page: live preview switch. */
+.live-toggle[aria-pressed='true'] {
+  color: var(--cut);
+  background: color-mix(in srgb, var(--cut) 12%, transparent);
 }
