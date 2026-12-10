@@ -5,17 +5,44 @@ on 10 Dec 2026 against the sources linked in each row; platforms change them, so
 
 ## Limits by platform
 
-| Where | Picture | Size limit | Moving pictures | Source |
-| --- | --- | --- | --- | --- |
-| WhatsApp stickers | Exactly 512 × 512, WebP, see-through background, 8 px white outline suggested | 100 KB still, 500 KB moving, 50 KB tray icon (96 × 96) | Animated WebP, at most 10 s, each frame at least 8 ms | [WhatsApp/stickers](https://github.com/WhatsApp/stickers/blob/master/Android/README.md) |
-| Telegram stickers | PNG or WebP, one side exactly 512 px, the other 512 or less | No file limit stated for stills | Video: WebM VP9, no audio, up to 30 fps, at most 3 s, **256 KB**. Animated: Lottie `.tgs`, 512 × 512, at most 3 s, **64 KB**, 60 fps | [Telegram stickers](https://core.telegram.org/stickers), [WebM/VP9 encoding](https://core.telegram.org/stickers/webm-vp9-encoding) |
-| Telegram emoji | Exactly 100 × 100 | Same as stickers | Same as stickers | same |
-| Discord stickers | Exactly 320 × 320, PNG or APNG | 512 KB, up to 60 fps. Needs a boosted server | APNG (not GIF) | [Discord help](https://support.discord.com/hc/articles/4402687377815) |
-| Discord emoji | 128 × 128 shown | 256 KiB. JPEG, PNG, GIF, WebP and AVIF are accepted | GIF or animated WebP | [Discord developers](https://docs.discord.com/developers/resources/emoji.md) |
-| Slack emoji | Square, transparent background works best | Under 128 KB. JPG, PNG, GIF | Animated GIF, up to 50 frames | [Slack help](https://slack.com/help/articles/206870177-Create-custom-emoji) |
-| Signal stickers | Resized to 512 × 512, PNG or WebP, 16 px margin suggested | 300 KB each | APNG (not GIF), at most 3 s, 30 or 60 fps, loop cleanly | [Signal help](https://support.signal.org/hc/en-us/articles/360031836512-Stickers) |
-| iMessage stickers | Formats and dimensions not restated in the source; check Apple's current Messages docs | Under 500 KB for the whole file, for an animated PNG too (a 2016 Apple staff answer, so recheck) | The 500 KB applies to the whole animation | [Apple forums](https://developer.apple.com/forums/thread/50394) |
-| Google Slides | Insert > Image, or Insert > Image > GIFs and stickers | No limit published | GIF plays in Slides. Animated WebP is not something Slides is documented to play, so convert to GIF first | [Workspace Updates](https://workspaceupdates.googleblog.com/2023/11/add-gifs-and-stickers-in-google-slides.html) |
+Every number below lives in one file, `packages/app/src/platforms/profiles.json` (version 1.0.0, checked 10 Dec 2026).
+Make smaller, **Export for…**, the checker and this table all read it, so changing a limit there changes it everywhere.
+Where a source says "KB" we use 1 KB = 1000 bytes, the safer reading: a file that fits that way fits either way.
+These are guides, not guarantees: platforms change limits without notice, so a "pass" means "meets the published rules".
+
+| Where | Still | Moving | Source |
+| --- | --- | --- | --- |
+| WhatsApp stickers | WebP, exactly 512 × 512, up to 100 KB. See-through background, 8 px white outline suggested | Animated WebP, 512 × 512, up to 500 KB, at most 10 s, each frame at least 8 ms | [WhatsApp/stickers](https://github.com/WhatsApp/stickers) |
+| WhatsApp tray icon | WebP or PNG, exactly 96 × 96, up to 50 KB | none | same |
+| Telegram stickers | WebP or PNG, one side exactly 512, up to 512 KB | Video: **WebM VP9**, 512 on the long side, up to 256 KB, 3 s, 30 fps, no audio. **Not made by Sticker Kit yet** (Phase 3). Vector `.tgs`: Lottie, 512 × 512, 64 KB, 3 s, 60 fps (also later) | [Telegram stickers](https://core.telegram.org/stickers), [import](https://core.telegram.org/import-stickers), [WebM/VP9](https://core.telegram.org/stickers/webm-vp9-encoding) |
+| Telegram emoji | PNG or WebP, exactly 100 × 100, up to 128 KB (our working limit) | none | same |
+| Signal | PNG or WebP, up to 512 × 512 on a square canvas, up to 300 KB, 16 px margin suggested | APNG (not GIF or WebP), up to 3 s, 30 or 60 fps, loops cleanly, up to 300 KB | [Signal help](https://support.signal.org/hc/en-us/articles/360031836512-Stickers) |
+| Discord stickers | PNG, exactly 320 × 320, up to 512 KB | APNG or GIF, 320 × 320, up to 512 KB, at most 5 s. Needs a boosted server | [Discord blog](https://discord.com/blog/how-to-create-upload-your-own-stickers-on-discord), [API](https://discord.com/developers/docs/resources/sticker) |
+| Discord emoji | JPEG, PNG or WebP, shown at 128 px, up to 256 KiB | GIF or animated WebP | [Discord developers](https://docs.discord.com/developers/resources/emoji.md) |
+| Slack emoji | PNG, JPG or WebP, square, 128 × 128, up to 128 KB | Animated GIF, up to 50 frames | [Slack help](https://slack.com/help/articles/206870177-Create-custom-emoji) |
+| iMessage | PNG or JPEG, square, 300, 408 or 618 px, under 500 KB | APNG or GIF, same sizes, under 500 KB | [Apple Messages](https://developer.apple.com/documentation/messages/adding-your-sticker-packs-to-messages) |
+| LINE | PNG, up to 370 × 320, up to 1 MB. Main image 240 × 240, tab image 96 × 74 | APNG, up to 320 × 270, up to 1 MB, at most 4 s, 5 to 20 frames, loops 1 to 4 times | [static](https://creator.line.me/en/guideline/sticker/), [animated](https://creator.line.me/en/guideline/animationsticker/) |
+| X / Twitter | PNG or JPEG, up to 5 MB | GIF, 15 MB on web but 5 MB on mobile, so 5 MB | [X help](https://help.x.com/en/using-x/posting-gifs-and-pictures) |
+| GIPHY | none (needs a moving GIF) | GIF, up to 100 MB, at most 15 s, best at 6 s or less, loops forever, at least 2 frames, see-through first frame | [best practices](https://support.giphy.com/hc/en-us/articles/360019683472-Sticker-Best-Practices), [approval](https://support.giphy.com/hc/en-us/articles/360029960931-Requirements-for-Sticker-Approval) |
+| Google Slides | Insert > Image, or Insert > Image > GIFs and stickers. No limit published | GIF plays in Slides. Animated WebP is not documented to play, so convert to GIF first | [Workspace Updates](https://workspaceupdates.googleblog.com/2023/11/add-gifs-and-stickers-in-google-slides.html) |
+
+Not in Sticker Kit's export list: Facebook Messenger, Instagram, Snapchat, TikTok and similar. They have native sticker
+tools and no public rules for importing a third-party pack, so there is nothing safe to check against. Send them a GIF or PNG.
+
+### Where the sources disagree
+
+- **Telegram still file size.** The main stickers page states no limit; the import page says 512 KB. We use 512 KB.
+- **Discord sticker formats.** The blog names PNG and APNG; the API also lists GIF and Lottie. We make PNG and APNG, and accept a GIF.
+- **iMessage.** Apple's current page lists the three square sizes and the 500 KB budget; the 500 KB figure also comes from an older Apple answer, so recheck it before relying on it.
+- **Kilobytes.** Most sources write "KB" without saying 1000 or 1024. Discord emoji says KiB, so that one is 262,144 bytes.
+
+### The checker
+
+Export checks every file it makes (and every file that already fits) against the same profile: the real file format from
+its bytes, size in pixels, file size, play time, frames a second, frame count, loop count and whether it has a
+see-through channel. Each check comes out **Ready**, **Check** (works, but not what the platform recommends) or **Misses a rule**,
+with what to change. It reads the file's own headers, so a PNG that is named `.webp` is caught. "See-through" means the file has an
+alpha channel or a transparent colour, not that any pixel is actually clear.
 
 Two habits that show up in every row: make the first frame say it all (WhatsApp and Signal show it as a still on older
 phones), and make the loop seamless.
@@ -78,14 +105,19 @@ build that ships ffmpeg, which is a separate piece of work.
 6. **Trim the loop.** Cut dead frames at the start and end, and make the last frame lead into the first.
 7. **Keep the original.** Sticker Kit always keeps it behind an edit, so you can squeeze again later from the best copy, never from an already squeezed one.
 
-## Presets in Make smaller
+## Presets in Make smaller, and Export for…
 
-WhatsApp, WhatsApp tray icon, Telegram, Telegram emoji, Discord sticker, Discord emoji, Slack emoji, Signal and iMessage match the
-table above, and the moving-picture format is picked for you (WhatsApp WebP, Discord stickers and Signal APNG, Discord
-emoji and Slack GIF). Telegram's WebM and Lottie rows are the only ones the app cannot produce.
+Both read the profile file, so they always match the table above. **Make smaller** aims for a file size and may let a picture
+end up a little smaller than the platform's exact size if that is what it takes. **Export for…** is strict: where a platform
+wants an exact size (WhatsApp, Discord, iMessage, Telegram) the picture is never shrunk below it, the play time is cut to the
+platform's limit, frames a second and frame count are capped, and the loop count is set (forever for Signal and GIPHY, twice for LINE).
+Then the result is checked. A file that already passes is left exactly as it is. The moving format is picked for you (WhatsApp
+WebP, Signal and LINE APNG, Discord APNG or GIF, Slack and X GIF). Telegram's WebM and Lottie rows are the only ones the app
+cannot produce yet; Export says so instead of guessing.
 
 ## Where it lives in the code
 
 * `packages/app/src/compress/` has the encoders (`gifout.ts`, `png.ts`, `webpout.ts`, `webp.ts` for the container, `palette.ts`), the frame tools (`frames.ts`), the size search (`encode.ts`, `still.ts`) and the worker (`worker.ts`, `client.ts`).
 * The editors' Compress tab is `components/CompressPanel.tsx`. Bulk is `components/ShrinkSheet.tsx` with `shrink/`.
-* Platform limits for the bulk presets are in `shrink/presets.ts`.
+* Platform limits are in `platforms/profiles.json` (typed by `platforms/profiles.ts`). `shrink/presets.ts` derives Make smaller's presets from it.
+* The checker is `platforms/validate.ts` (reads headers with `platforms/probe.ts`). Making a file for a platform is `platforms/export.ts`; its screen is `components/ExportSheet.tsx`. Play-time, frame-rate, frame-count and loop limits are in `shrink/limits.ts`.

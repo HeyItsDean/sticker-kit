@@ -2796,3 +2796,56 @@ input,
   width: 100%;
   margin-top: var(--s2);
 }
+
+/* Export for… */
+.export-details section {
+  margin: var(--s2) 0;
+}
+
+.export-details a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.export-results {
+  max-height: 44dvh;
+  overflow-y: auto;
+  margin: var(--s2) 0;
+}
+
+.export-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.export-group {
+  margin: var(--s3) 0 var(--s1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.export-badge {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--s1);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.export-badge .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
+.export-badge.warn {
+  color: var(--ink);
+}
+
+.export-badge.fail,
+.export-badge.skip {
+  color: var(--danger);
+}

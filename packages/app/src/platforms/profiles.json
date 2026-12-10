@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "verified": "2026-12-10",
+  "notes": "Sizes are in bytes. Where a source says KB the decimal 1000-byte KB is used, which is the safer reading. Numbers are a guide: platforms change them without notice.",
+  "platforms": [
+    {
+      "id": "whatsapp",
+      "label": "WhatsApp",
+      "group": "chat",
+      "note": "512 × 512 WebP. Up to 100 KB still, 500 KB moving, 10 s.",
+      "sources": [{ "label": "WhatsApp/stickers", "url": "https://github.com/WhatsApp/stickers" }],
+      "static": { "formats": ["webp"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 100000, "alpha": "recommended" },
+      "animated": { "formats": ["webp"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 500000, "maxDurationMs": 10000, "minFrameMs": 8, "alpha": "recommended" }
+    },
+    {
+      "id": "whatsapp-tray",
+      "label": "WhatsApp tray icon",
+      "group": "chat",
+      "note": "The pack's icon: 96 × 96, up to 50 KB, still.",
+      "sources": [{ "label": "WhatsApp/stickers", "url": "https://github.com/WhatsApp/stickers" }],
+      "static": { "formats": ["webp", "png"], "size": { "kind": "exact", "sizes": [96] }, "maxBytes": 50000, "alpha": "optional" },
+      "animated": null
+    },
+    {
+      "id": "telegram",
+      "label": "Telegram",
+      "group": "chat",
+      "note": "Stills: WebP or PNG, one side 512, up to 512 KB. Moving ones are WebM video, which Sticker Kit can't make yet.",
+      "sources": [
+        { "label": "Telegram stickers", "url": "https://core.telegram.org/stickers" },
+        { "label": "Sticker import", "url": "https://core.telegram.org/import-stickers" },
+        { "label": "WebM/VP9 encoding", "url": "https://core.telegram.org/stickers/webm-vp9-encoding" }
+      ],
+      "static": { "formats": ["webp", "png"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 512000, "alpha": "recommended" },
+      "animated": { "formats": ["webm"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 256000, "maxDurationMs": 3000, "maxFps": 30, "audio": false, "alpha": "recommended", "supported": false, "unsupportedReason": "Telegram video stickers (WebM) are coming in a later update." }
+    },
+    {
+      "id": "telegram-tgs",
+      "label": "Telegram animated (TGS)",
+      "group": "chat",
+      "listed": false,
+      "note": "Lottie vector animation, 512 × 512, up to 64 KB and 3 s. Needs vector artwork, which is a later phase.",
+      "sources": [{ "label": "Telegram stickers", "url": "https://core.telegram.org/stickers" }],
+      "static": null,
+      "animated": { "formats": ["tgs"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 64000, "maxDurationMs": 3000, "recFps": 60, "audio": false, "alpha": "recommended", "supported": false, "unsupportedReason": "Needs vector (Lottie) artwork, coming in a later update." }
+    },
+    {
+      "id": "telegram-emoji",
+      "label": "Telegram emoji",
+      "group": "chat",
+      "note": "Exactly 100 × 100, PNG or WebP. No file limit is published; 128 KB keeps it quick.",
+      "sources": [{ "label": "Telegram stickers", "url": "https://core.telegram.org/stickers" }],
+      "static": { "formats": ["webp", "png"], "size": { "kind": "exact", "sizes": [100] }, "maxBytes": 128000, "alpha": "recommended" },
+      "animated": null
+    },
+    {
+      "id": "signal",
+      "label": "Signal",
+      "group": "chat",
+      "note": "512 × 512, up to 300 KB. Moving ones are APNG, 3 s at most.",
+      "sources": [{ "label": "Signal help", "url": "https://support.signal.org/hc/en-us/articles/360031836512-Stickers" }],
+      "static": { "formats": ["png", "webp"], "size": { "kind": "fit", "width": 512, "height": 512, "pad": true }, "maxBytes": 300000, "alpha": "recommended" },
+      "animated": { "formats": ["apng"], "size": { "kind": "fit", "width": 512, "height": 512, "pad": true }, "maxBytes": 300000, "maxDurationMs": 3000, "recFps": 30, "alpha": "recommended", "loop": "forever" }
+    },
+    {
+      "id": "discord",
+      "label": "Discord sticker",
+      "group": "chat",
+      "note": "320 × 320, up to 512 KB, 5 s. Moving ones are APNG.",
+      "sources": [
+        { "label": "Discord blog", "url": "https://discord.com/blog/how-to-create-upload-your-own-stickers-on-discord" },
+        { "label": "Discord developers", "url": "https://discord.com/developers/docs/resources/sticker" }
+      ],
+      "static": { "formats": ["png"], "size": { "kind": "exact", "sizes": [320] }, "maxBytes": 512000, "alpha": "recommended" },
+      "animated": { "formats": ["apng", "gif"], "size": { "kind": "exact", "sizes": [320] }, "maxBytes": 512000, "maxDurationMs": 5000, "alpha": "recommended" }
+    },
+    {
+      "id": "discord-emoji",
+      "label": "Discord emoji",
+      "group": "chat",
+      "note": "Up to 256 KB. Discord shows it at 128 px. Moving ones are GIF or WebP.",
+      "sources": [{ "label": "Discord developers", "url": "https://docs.discord.com/developers/resources/emoji.md" }],
+      "static": { "formats": ["png", "webp", "jpeg"], "size": { "kind": "fit", "width": 128, "height": 128 }, "maxBytes": 262144, "alpha": "optional" },
+      "animated": { "formats": ["gif", "webp"], "size": { "kind": "fit", "width": 128, "height": 128 }, "maxBytes": 262144, "alpha": "optional" }
+    },
+    {
+      "id": "slack",
+      "label": "Slack emoji",
+      "group": "chat",
+      "note": "Square, up to 128 KB, 128 × 128. Moving ones are GIF.",
+      "sources": [{ "label": "Slack help", "url": "https://slack.com/help/articles/206870177-Create-custom-emoji" }],
+      "static": { "formats": ["png", "jpeg", "webp"], "size": { "kind": "fit", "width": 128, "height": 128, "pad": true }, "maxBytes": 128000, "alpha": "optional" },
+      "animated": { "formats": ["gif"], "size": { "kind": "fit", "width": 128, "height": 128, "pad": true }, "maxBytes": 128000, "maxFrames": 50, "alpha": "optional" }
+    },
+    {
+      "id": "imessage",
+      "label": "iMessage",
+      "group": "chat",
+      "note": "Square, 300, 408 or 618 px, under 500 KB. Moving ones are APNG or GIF.",
+      "sources": [{ "label": "Apple Messages", "url": "https://developer.apple.com/documentation/messages/adding-your-sticker-packs-to-messages" }],
+      "static": { "formats": ["png", "jpeg"], "size": { "kind": "exact", "sizes": [618, 408, 300] }, "maxBytes": 500000, "alpha": "recommended" },
+      "animated": { "formats": ["apng", "gif"], "size": { "kind": "exact", "sizes": [618, 408, 300] }, "maxBytes": 500000, "alpha": "recommended" }
+    },
+    {
+      "id": "line",
+      "label": "LINE",
+      "group": "chat",
+      "note": "Stills: PNG up to 370 × 320, 1 MB. Moving: APNG up to 320 × 270, 1 MB, 4 s, 5 to 20 frames. Main (240 × 240) and tab (96 × 74) images are made separately.",
+      "sources": [
+        { "label": "LINE static", "url": "https://creator.line.me/en/guideline/sticker/" },
+        { "label": "LINE animated", "url": "https://creator.line.me/en/guideline/animationsticker/" }
+      ],
+      "static": { "formats": ["png"], "size": { "kind": "fit", "width": 370, "height": 320 }, "maxBytes": 1000000, "alpha": "recommended" },
+      "animated": { "formats": ["apng"], "size": { "kind": "fit", "width": 320, "height": 270 }, "maxBytes": 1000000, "maxDurationMs": 4000, "minFrames": 5, "maxFrames": 20, "plays": { "min": 1, "max": 4, "use": 2 }, "alpha": "recommended" }
+    },
+    {
+      "id": "x",
+      "label": "X / Twitter",
+      "group": "social",
+      "note": "Images up to 5 MB. A GIF up to 15 MB on web, 5 MB on mobile, so 5 MB is used.",
+      "sources": [{ "label": "X help", "url": "https://help.x.com/en/using-x/posting-gifs-and-pictures" }],
+      "static": { "formats": ["png", "jpeg"], "size": { "kind": "any" }, "maxBytes": 5000000, "alpha": "optional" },
+      "animated": { "formats": ["gif"], "size": { "kind": "any" }, "maxBytes": 5000000, "alpha": "optional" }
+    },
+    {
+      "id": "giphy",
+      "label": "GIPHY",
+      "group": "social",
+      "note": "GIF, up to 100 MB and 15 s. Best at 6 s or less, looping forever, with a see-through start.",
+      "sources": [
+        { "label": "GIPHY sticker best practices", "url": "https://support.giphy.com/hc/en-us/articles/360019683472-Sticker-Best-Practices" },
+        { "label": "GIPHY approval requirements", "url": "https://support.giphy.com/hc/en-us/articles/360029960931-Requirements-for-Sticker-Approval" }
+      ],
+      "static": null,
+      "animated": { "formats": ["gif"], "size": { "kind": "any" }, "maxBytes": 100000000, "maxDurationMs": 15000, "recDurationMs": 6000, "minFrames": 2, "alpha": "recommended", "loop": "forever" }
+    },
+    { "id": "b100k", "label": "100 KB", "group": "budget", "note": "Tiny. Fine for chat.", "static": { "formats": ["webp", "png", "jpeg"], "size": { "kind": "any" }, "maxBytes": 102400, "alpha": "optional" }, "animated": { "formats": ["gif", "webp", "apng"], "keep": true, "size": { "kind": "any" }, "maxBytes": 102400, "alpha": "optional" } },
+    { "id": "b250k", "label": "250 KB", "group": "budget", "note": "Small.", "static": { "formats": ["webp", "png", "jpeg"], "size": { "kind": "any" }, "maxBytes": 256000, "alpha": "optional" }, "animated": { "formats": ["gif", "webp", "apng"], "keep": true, "size": { "kind": "any" }, "maxBytes": 256000, "alpha": "optional" } },
+    { "id": "b500k", "label": "500 KB", "group": "budget", "note": "Medium.", "static": { "formats": ["webp", "png", "jpeg"], "size": { "kind": "any" }, "maxBytes": 512000, "alpha": "optional" }, "animated": { "formats": ["gif", "webp", "apng"], "keep": true, "size": { "kind": "any" }, "maxBytes": 512000, "alpha": "optional" } },
+    { "id": "b1m", "label": "1 MB", "group": "budget", "note": "Large.", "static": { "formats": ["webp", "png", "jpeg"], "size": { "kind": "any" }, "maxBytes": 1048576, "alpha": "optional" }, "animated": { "formats": ["gif", "webp", "apng"], "keep": true, "size": { "kind": "any" }, "maxBytes": 1048576, "alpha": "optional" } }
+  ]
+}

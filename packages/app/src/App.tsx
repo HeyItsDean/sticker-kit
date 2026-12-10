@@ -11,6 +11,7 @@ import { Editor } from './components/Editor';
 import { GifEditor } from './components/GifEditor';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
+import { ExportSheet } from './components/ExportSheet';
 import { ShrinkSheet } from './components/ShrinkSheet';
 import { Sheet } from './components/Sheet';
 import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
@@ -70,6 +71,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  /** Stickers being exported to platforms, when that sheet is open. */
+  const [exportIds, setExportIds] = useState<string[] | null>(null);
   const [sendIds, setSendIds] = useState<string[]>([]);
   const [menu, setMenu] = useState(false);
   const [options, setOptions] = useState(false);
@@ -466,6 +469,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               onClick={() => setDialog('add-to')}
             >
               <Icon name="folderPlus" />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Export for platforms"
+              title="Export for WhatsApp, Signal, Discord and more"
+              disabled={!selected.size}
+              onClick={() => setExportIds(chosen)}
+            >
+              <Icon name="share" />
             </button>
             <button
               type="button"
@@ -899,6 +912,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onSend={(file, action) => void send(openId, file, action)}
           onDelete={() => void remove([openId])}
           onEdit={() => setEditId(openId)}
+          onExport={() => setExportIds([openId])}
           onDragged={() => void lib.markUsed(openId)}
           onClose={() => setOpenId(null)}
           notify={notify}
@@ -1020,6 +1034,19 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onDone={(message, undo) => {
             setSelected(null);
             notify(message, undo);
+          }}
+        />
+      )}
+
+      {exportIds && (
+        <ExportSheet
+          lib={lib}
+          ids={exportIds}
+          device={platform}
+          onClose={() => setExportIds(null)}
+          onDone={(message) => {
+            setSelected(null);
+            notify(message);
           }}
         />
       )}

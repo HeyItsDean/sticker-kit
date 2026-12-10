@@ -4,7 +4,7 @@ import { useObjectUrl } from '../hooks';
 import { reason } from '../platform';
 import { OUTPUT_PRESETS, type OutFormat } from '../compress/options';
 import { STILL_PRESETS } from '../compress/still';
-import { CUSTOM_ID, PRESETS, sizeLabel, type StillFormat, type Target } from '../shrink/presets';
+import { CUSTOM_ID, PRESETS, sizeLabel, type MovingRule, type StillFormat, type Target } from '../shrink/presets';
 import { applyResults, makeRunner, shrinkAll, type Item, type Runner } from '../shrink/run';
 import { NEUTRAL_OUTPUT } from '../compress/options';
 import { NEUTRAL_STILL } from '../compress/still';
@@ -68,7 +68,7 @@ function Result({ item, on, onToggle }: { item: Item; on: boolean; onToggle(): v
 export function ShrinkSheet({ lib, ids, convert = false, onClose, onDone }: { lib: Library; ids: string[]; /** Change the format only, without aiming for a size. */ convert?: boolean; onClose(): void; onDone(message: string, undo?: Undo): void }) {
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [phase, setPhase] = useState<Phase>('setup');
-  const [presetId, setPresetId] = useState('500k');
+  const [presetId, setPresetId] = useState('b500k');
   const [amount, setAmount] = useState('500');
   const [unit, setUnit] = useState<keyof typeof UNITS>('KB');
   const [side, setSide] = useState('');
@@ -135,9 +135,9 @@ export function ShrinkSheet({ lib, ids, convert = false, onClose, onDone }: { li
       moving: { ...NEUTRAL_OUTPUT, ...quality.moving, format: movingFormat === 'auto' ? ('keep' as const) : movingFormat },
       still: { ...NEUTRAL_STILL, ...quality.still, format: format === 'auto' || convert ? ('keep' as const) : format },
     };
-    // A platform that needs one kind of moving picture picks it, unless a format was chosen here.
-    const platformFormat = !convert && !custom && movingFormat === 'auto' ? preset?.movingFormat : undefined;
-    await shrinkAll(lib, stickers, { target, movingBytes: custom || convert ? undefined : preset?.movingBytes, movingFormat: platformFormat, choices }, r, (index, item) =>
+    // A platform with its own rules for moving pictures uses them (and its format, unless one was chosen here). Side and square edits apply to both.
+    const moving: MovingRule | undefined = !convert && !custom && preset?.moving ? { ...preset.moving, target: { ...preset.moving.target, maxSide: target.maxSide, square: target.square } } : undefined;
+    await shrinkAll(lib, stickers, { target, moving, choices }, r, (index, item) =>
       setItems((list) => {
         const next = list.slice();
         next[index] = item;
@@ -239,7 +239,7 @@ export function ShrinkSheet({ lib, ids, convert = false, onClose, onDone }: { li
             <div className="chips" role="group" aria-label="Moving format">
               {MOVING_FORMATS.map((f) => (
                 <button key={f.id} type="button" className="chip" aria-pressed={movingFormat === f.id} onClick={() => setMovingFormat(f.id)}>
-                  {f.id === 'auto' ? (preset?.movingFormat ? `Platform’s (${preset.movingFormat.toUpperCase()})` : 'Same') : f.label}
+                  {f.id === 'auto' ? (preset?.moving ? `Platform’s (${preset.moving.formats[0].toUpperCase()})` : 'Same') : f.label}
                 </button>
               ))}
             </div>

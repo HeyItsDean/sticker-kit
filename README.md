@@ -68,8 +68,10 @@ extension, and an Android app.
 
 Animated WebPs and GIFs share one editor (trim, speed, crop, size, still, and a **Compress** tab with a live
 before-and-after size). Convert GIF and animated WebP to each other in one tap, or in bulk with **Convert format**
-(also APNG). **Make smaller** fits a selection under a platform's limit. What each platform wants and how the
-squeezing works is in [docs/STICKER-GUIDE.md](docs/STICKER-GUIDE.md).
+(also APNG). **Make smaller** fits a selection under a platform's limit. **Export for…** (in the viewer, and on a
+selection) makes a file for each platform you pick (WhatsApp, Telegram, Signal, Discord, iMessage, LINE, Slack, X, GIPHY),
+checks it against that platform's published rules and saves it, or all of them in one zip with a folder per platform.
+Telegram video stickers (WebM) and Lottie are not supported yet. What each platform wants and how the squeezing works is in [docs/STICKER-GUIDE.md](docs/STICKER-GUIDE.md).
 
 ## Not built yet
 

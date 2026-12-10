@@ -83,9 +83,9 @@ export async function encodeStill(p: Pixels, o: StillOut, format: StillFormat, e
   return { bytes, format, mime: MIME[format], width, height, detail: `${detail}, ${width} × ${height} px` };
 }
 
-export const scaleStill = (p: Pixels, side: number, square: boolean): Pixels => {
+export const scaleStill = (p: Pixels, side: number, square: boolean, grow = false): Pixels => {
   const longest = Math.max(p.width, p.height);
-  const scale = square ? side / longest : Math.min(1, side / longest);
+  const scale = square || grow ? side / longest : Math.min(1, side / longest);
   const w = Math.max(1, Math.round(p.width * scale));
   const h = Math.max(1, Math.round(p.height * scale));
   const canvas: [number, number] = square ? [side, side] : [w, h];
@@ -103,6 +103,8 @@ export interface StillFit {
   maxBytes: number;
   maxSide: number | null;
   square: boolean;
+  /** A picture smaller than maxSide is made bigger to reach it. */
+  grow?: boolean;
   formats: StillFormat[];
   floor?: number;
 }
@@ -116,7 +118,7 @@ export async function fitStill(p: Pixels, o: StillOut, fit: StillFit, stopped?: 
   const formats = fit.formats.filter((f) => f !== 'jpeg' || !alpha);
   if (!formats.length) return null;
   const longest = Math.max(p.width, p.height);
-  const start = fit.maxSide ? (fit.square ? fit.maxSide : Math.min(longest, fit.maxSide)) : longest;
+  const start = fit.maxSide ? (fit.square || fit.grow ? fit.maxSide : Math.min(longest, fit.maxSide)) : longest;
   let smallest: StillResult | null = null;
   const note = (r: StillResult) => {
     if (!smallest || r.bytes.length < smallest.bytes.length) smallest = r;
@@ -125,7 +127,7 @@ export async function fitStill(p: Pixels, o: StillOut, fit: StillFit, stopped?: 
   for (const side of sides(start, fit.floor ?? 48)) {
     await breathe();
     if (stopped?.()) throw new Error('Stopped');
-    const q = scaleStill(p, side, fit.square);
+    const q = scaleStill(p, side, fit.square, fit.grow);
     if (formats.includes('png')) {
       const full = await encodeStill(q, { ...o, colors: 0 }, 'png', 'search');
       if (note(full)) return { result: full, fits: true };

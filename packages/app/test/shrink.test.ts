@@ -28,9 +28,9 @@ const free = { maxBytes: 1, maxSide: null, square: false, formats: ['png' as con
 describe('limits', () => {
   it('has presets with sensible limits', () => {
     const wa = PRESETS.find((p) => p.id === 'whatsapp')!;
-    expect(wa.target.maxBytes).toBe(100 * 1024);
-    expect(targetFor(wa.target, wa.movingBytes, true).maxBytes).toBe(500 * 1024);
-    expect(targetFor(wa.target, wa.movingBytes, false).maxBytes).toBe(100 * 1024);
+    expect(wa.target.maxBytes).toBe(100_000);
+    expect(targetFor(wa, true).maxBytes).toBe(500_000);
+    expect(targetFor(wa, false).maxBytes).toBe(100_000);
     expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length);
   });
 
