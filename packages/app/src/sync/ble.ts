@@ -103,6 +103,7 @@ class Channel {
   private pending = 0;
   private writes: Promise<unknown> = Promise.resolve();
   private chain: Promise<unknown> = Promise.resolve();
+  private outgoing: Promise<unknown> = Promise.resolve();
   private windowWaiters: (() => void)[] = [];
   private outCount = 0;
   private inCount = 0;
@@ -188,8 +189,19 @@ class Channel {
     return next.catch(() => undefined);
   }
 
+  /**
+   * Messages go out one at a time, in the order they were asked for. Encrypting takes longer for big messages, and
+   * packets of two messages must not mix, so a second send waits for the first (the receiver counts messages in order
+   * and joins packets into whole messages).
+   */
+  send(frame: Uint8Array): Promise<void> {
+    const turn = this.outgoing.then(() => this.sendNow(frame));
+    this.outgoing = turn.catch(() => undefined);
+    return turn;
+  }
+
   /** Encrypts, cuts into packets and sends, pausing whenever too many are unacknowledged. */
-  async send(frame: Uint8Array): Promise<void> {
+  private async sendNow(frame: Uint8Array): Promise<void> {
     if (this.failure) throw this.failure;
     const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv(this.out, this.outCount++) }, this.key, bytes(frame)));
     const room = this.packetSize - HEADER;
