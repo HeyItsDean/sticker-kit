@@ -115,10 +115,10 @@ export function* eachFrame(bytes: Uint8Array): Generator<DecodedFrame & { index:
 }
 
 /** Turns RGBA frames into a GIF. Transparent pixels stay transparent. */
-export function encodeGif(frames: { rgba: Uint8ClampedArray; delay: number }[], width: number, height: number, repeat: number): Uint8Array {
+export function encodeGif(frames: { rgba: Uint8ClampedArray; delay: number }[], width: number, height: number, repeat: number, colors = 256): Uint8Array {
   const encoder = GIFEncoder();
   for (const frame of frames) {
-    const palette = quantize(frame.rgba, 256, { format: 'rgba4444', oneBitAlpha: true });
+    const palette = quantize(frame.rgba, colors, { format: 'rgba4444', oneBitAlpha: true });
     const indexed = applyPalette(frame.rgba, palette, 'rgba4444');
     const clear = palette.findIndex((c) => c.length > 3 && c[3] === 0);
     // The nearest colour to a clear pixel can be a solid one, so every clear pixel is set to the clear entry by hand.
