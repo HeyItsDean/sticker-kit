@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { MODES, accentColor, deviceIsDark, ensureContrast, onColor, type Mode, type ThemeChoice } from '../theme';
 import { ACCENT_PRESETS, CREDITS, DARK_THEMES, LIGHT_THEMES, findTheme, type Theme } from '../themes';
-import { useDetailsSetting, useMotionSetting, type Details, type Motion } from '../settings';
+import { useDetailsSetting, useMotionSetting, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
@@ -43,10 +43,13 @@ function ThemeCard({ theme, selected, onPick }: { theme: Theme; selected: boolea
 }
 
 /** Pick a theme for light and for dark, whether to follow the device, and an accent colour. Changes show at once and are kept on this device. */
+const SVG_CHOICES: SvgSizeChoice[] = ['512', '1024', '2048'];
+
 export function AppearanceSheet({ choice, onChange, onClose }: Props) {
   const colorId = useId();
   const [motion, setMotion] = useMotionSetting();
   const [details, setDetails] = useDetailsSetting();
+  const [svgSize, setSvgSize] = useSvgSizeSetting();
   const active = choice.mode === 'system' ? (deviceIsDark() ? 'dark' : 'light') : choice.mode;
   const current = findTheme(active === 'dark' ? choice.dark : choice.light, active);
   const custom = /^#[0-9a-f]{6}$/i.test(choice.accent);
@@ -143,6 +146,18 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
             ))}
           </div>
           <p className="hint">Taken out of pictures you add and send, so a photo doesn’t give away where it was taken. The picture itself isn’t changed.</p>
+        </section>
+
+        <section>
+          <h3>SVG drawings</h3>
+          <div className="chips" role="group" aria-label="Size SVG drawings are turned into">
+            {SVG_CHOICES.map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={svgSize === id} onClick={() => setSvgSize(id)}>
+                {id} px
+              </button>
+            ))}
+          </div>
+          <p className="hint">An SVG you add is cleaned of anything unsafe and drawn once as a see-through picture this wide or tall. Bigger is sharper and larger.</p>
         </section>
 
         <p className="credits">Palettes from {CREDITS.join(', ')}.</p>

@@ -266,13 +266,48 @@ see), and an end that doesn't lead into the start (it will jump when it loops).
 **Editors.** The eye button shows the picture as it is now on light, dark and coloured backgrounds, at 128 and 64 px.
 
 **What we refuse and what we remove.** Files are identified by their bytes, never their name. Skipped, with a reason, and never a
-crash: anything that isn't a complete PNG, JPEG, GIF or WebP (so SVG and HTML are not accepted at all, and there is nothing to
-sanitize), more than 16,384 px on a side, over 64 million pixels in a frame, over 1,500 frames, more than 1 GiB once decoded,
+crash: anything that isn't a complete PNG, JPEG, GIF or WebP, or an SVG that passes the cleaning described under Phase 6 below (HTML is never accepted), more than 16,384 px on a side, over 64 million pixels in a frame, over 1,500 frames, more than 1 GiB once decoded,
 over 25 MB, and a ZIP with more than 5,000 files or over 500 MB inside (backups 50,000 and 2 GB). ZIP sizes are checked as it is
 read. WebM video and Lottie have their own limits (`lottie/lottie.ts`, `compress/vp9.ts`); Lottie's outside links are cut. Camera,
 location, text, editing history and thumbnails are taken out of pictures on import and when sending or exporting (colour
 profile, animation and, for JPEG, which way up it goes, stay). **Appearance and privacy → Camera and location details → Keep**
 turns that off. Sticker Kit's own sync keeps files byte for byte so both devices agree.
+
+## Phase 6: cutouts, SVG and JPEG XL
+
+**Cutout (background removal).** The Cutout tool in the editor already existed; Phase 6 re-checked it against the brief and kept it.
+Everything runs on the device through ONNX Runtime Web (MIT, WASM, one thread, loaded only when Subject is first used). Nothing is
+uploaded. Models, all permissive: U²-Net-P "Fast" (Apache-2.0, 4.7 MB, ships in the app), Silueta "Balanced" (MIT, 44 MB), IS-Net
+"Detailed" and "Drawing" (Apache-2.0, 46 and 44 MB, 8-bit quantised). The big ones are downloaded on first choice, the button says
+the size ("Download 44 MB and find") and the file is kept in the browser's cache, so later runs work offline. RMBG-1.4 (non-commercial)
+and imgly's package (AGPL) were rejected on licence. Refining: Edges, Colour and Brush (erase / bring back) methods, Trim edge,
+Soften, Undo, Start over; the Outline tool adds a sticker border. Measured with the real app in headless Chromium at phone size on a
+1600 × 1200 photo (`e2e/cutout_speed.py`; the "slow" column slows this machine's CPU 4×, a rough mid-range phone, not a real phone):
+
+| Model | This machine | CPU 4× slower |
+| --- | --- | --- |
+| Fast | 1.5 s | 6.4 s |
+| Balanced | 6.2 s | 26 s |
+| Detailed | 20 s | 44 s |
+
+The first run of a downloaded model adds the download. Not tested on a real phone. The model runs on the page's main thread through
+the WASM runtime, so the screen waits for the busy button, which shows progress text, not a bar.
+
+**SVG.** Added, because it is safe when done in two layers (`svg/svg.ts`). First the text is rebuilt from an allow-list of drawing
+elements and attributes: scripts, `foreignObject`, event handlers, links outside the drawing (only `#id` and small inline PNG, JPEG,
+GIF or WebP pictures survive), style rules that fetch anything, DOCTYPE, entities, CDATA and processing instructions are removed or
+the file is refused. Then the clean copy is drawn through an image element (browsers run no script and load nothing from outside in
+that mode) onto a canvas and stored as a transparent PNG. The SVG is never placed in the page. Limits: 2 MB, 20,000 elements. The size
+is chosen under Appearance and privacy → SVG drawings (512, 1024 default, 2048 px on the longest side). The SVG itself is **not**
+kept: nothing in the app (not even Telegram, which wants a 512 px raster for stills) would use it, and keeping a second copy of every
+drawing costs space; to re-draw at another size, add the SVG again. `e2e/phase6.py` adds a hostile SVG and checks that no script runs
+and nothing is requested from outside.
+
+**JPEG XL: not shipped.** It has the best photo compression of the lot, and browser support is arriving in 2026 (Safari has had it
+for years, Chrome has announced shipping it, Firefox has announced intent). But none of the sticker platforms accept it (WhatsApp,
+Telegram, Signal, Discord, Slack all want PNG, WebP, GIF or APNG), so a JPEG XL sticker would always have to be converted back before
+sharing. A WASM encoder would add several hundred KB to a lazy chunk for a file nobody can send. Revisit if a messaging platform
+accepts it.
 
 ## Where it lives in the code
 
@@ -284,3 +319,4 @@ turns that off. Sticker Kit's own sync keeps files byte for byte so both devices
 * Platform limits are in `platforms/profiles.json` (typed by `platforms/profiles.ts`). `shrink/presets.ts` derives Make smaller's presets from it.
 * The checker is `platforms/validate.ts` (reads headers with `platforms/probe.ts`). Making a file for a platform is `platforms/export.ts`; its screen is `components/ExportSheet.tsx`. Play-time, frame-rate, frame-count and loop limits are in `shrink/limits.ts`.
 * Safety: core `safety.ts` (limits, frame count) and `strip.ts` (metadata); `settings.ts` for the motion and details choices. Speed: `thumbCache.ts`, `hooks.ts` (`useNear`, `usePlaySlot`), `components/Tile.tsx`. Checks: `flash.ts`, `compress/qa.ts` (in a worker via `qaClient.ts`). Keys: `gridKeys.ts`. Preview: `components/BackgroundPreview.tsx`.
+* SVG import: `svg/svg.ts` (cleaning, sizing, drawing), wired in `importSpecial.ts`; size choice in `settings.ts`. Cutout: `cutout/` (`ai.ts`, `models.ts`, `mask.ts`, `draw.ts`) and the Cutout tool in `components/Editor.tsx`.

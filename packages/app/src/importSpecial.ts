@@ -1,4 +1,4 @@
-// Files that aren't pictures but become stickers: Lottie animations (.json, .tgs, .lottie) and WebM video stickers.
+// Files that aren't pictures but become stickers: Lottie animations (.json, .tgs, .lottie), WebM video stickers and SVG drawings.
 // Each is drawn or decoded into frames and stored as an ordinary animated WebP, so the library, viewer, sharing and sync
 // treat it like any other moving sticker. A Lottie animation is also kept behind the sticker, so Telegram can get a
 // sharp vector .tgs from it later.
@@ -9,8 +9,10 @@ import { openWebm } from './compress/vp9';
 import { readWebm } from './compress/webm';
 import { LottieError, inspectLottie, looksLikeLottie, readLottie } from './lottie/lottie';
 import { renderLottie, renderPlan } from './lottie/render';
+import { SvgError, rasterizeSvg, sanitizeSvg } from './svg/svg';
+import { getSvgSize } from './settings';
 
-export type Special = 'lottie' | 'webm';
+export type Special = 'lottie' | 'webm' | 'svg';
 
 const isWebm = (b: Uint8Array) => b.length > 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
 
@@ -18,6 +20,7 @@ const isWebm = (b: Uint8Array) => b.length > 4 && b[0] === 0x1a && b[1] === 0x45
 export function specialKind(name: string, head: Uint8Array): Special | null {
   const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
   if (ext === 'webm' || isWebm(head)) return 'webm';
+  if (ext === 'svg') return 'svg';
   if (ext === 'tgs' || ext === 'lottie' || ext === 'json') return 'lottie';
   return null;
 }
@@ -26,6 +29,7 @@ const skipped = (name: string, reason: string): ImportReport => ({ added: [], ex
 
 /** Adds one Lottie or WebM file to the library as an animated sticker. Never throws for a bad file: it says why it was skipped. */
 export async function importSpecial(lib: Library, file: { name: string; folder?: string; bytes: Uint8Array }, kind: Special, options: ImportOptions): Promise<ImportReport> {
+  if (kind === 'svg') return importSvg(lib, file, options);
   const encoder = makeEncoder();
   try {
     let picture: { bytes: Uint8Array } | null = null;
@@ -50,5 +54,16 @@ export async function importSpecial(lib: Library, file: { name: string; folder?:
     return skipped(file.name, (error as Error).message || 'Couldn’t be opened');
   } finally {
     encoder.cancel();
+  }
+}
+
+/** An SVG is cleaned, drawn once into a transparent PNG at the chosen master size, and stored as that PNG. The SVG itself is not kept. */
+async function importSvg(lib: Library, file: { name: string; folder?: string; bytes: Uint8Array }, options: ImportOptions): Promise<ImportReport> {
+  try {
+    const clean = sanitizeSvg(file.bytes);
+    const png = await rasterizeSvg(clean, getSvgSize());
+    return await lib.add([{ name: file.name.replace(/\.svg$/i, '.png'), folder: file.folder, bytes: png }], options);
+  } catch (error) {
+    return skipped(file.name, error instanceof SvgError ? error.message : (error as Error).message || 'Couldn’t be opened');
   }
 }
