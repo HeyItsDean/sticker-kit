@@ -147,3 +147,35 @@ describe('the pairing QR code', () => {
     expect(qrImage('hello')).toMatch(/^data:image\/svg\+xml/);
   });
 });
+
+describe('stuck and failing connections', () => {
+  test('a silent other device ends the wait with a readable message', async () => {
+    const { rooms } = pair();
+    const transport = roomTransport(rooms[0], { stallMs: 30 });
+    await expect(transport.receive()).rejects.toThrow(/Nothing has arrived/);
+  });
+
+  test('connection errors from the room are logged in plain words', async () => {
+    const { rooms, meet } = pair();
+    let report: (e: { code: string }) => void = () => undefined;
+    const room: RoomLike = { ...rooms[0], onError: (h) => void (report = h) };
+    const lines: string[] = [];
+    const opening = openLink('ABCDEFGHJK', { join: async () => room, timeoutMs: 1000, log: (t) => lines.push(t) });
+    await new Promise((r) => setTimeout(r, 5));
+    report({ code: 'peer-connect-failed' });
+    meet();
+    await opening;
+    expect(lines.join('\n')).toMatch(/could not open a direct connection/);
+  });
+
+  test('closing after a finished sync waits for the other device to leave', async () => {
+    const { rooms, meet, handlers } = pair();
+    setTimeout(meet, 10);
+    const link = await openLink('ABCDEFGHJK', { join: async () => rooms[0] });
+    const closing = link.close(500);
+    setTimeout(() => handlers[0].leave.forEach((h) => h()), 20);
+    const started = Date.now();
+    await closing;
+    expect(Date.now() - started).toBeLessThan(400);
+  });
+});
