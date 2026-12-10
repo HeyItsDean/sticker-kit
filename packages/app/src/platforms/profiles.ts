@@ -44,6 +44,22 @@ export interface Source {
   url: string;
 }
 
+/** How a platform groups stickers into packs. Only platforms with a pack format have one. */
+export interface PackRule {
+  /** Fewest and most stickers in one pack. Bigger sets are split. */
+  min?: number;
+  max: number;
+  /** True: still and moving stickers can't share a pack. */
+  splitMoving?: boolean;
+  emoji: 'required' | 'recommended';
+  /** Most emoji on one sticker. */
+  emojiMax: number;
+  /** The pack's small icon. */
+  tray?: { size: number; maxBytes: number };
+  /** A cover picture is wanted. */
+  cover?: boolean;
+}
+
 export interface Platform {
   id: string;
   label: string;
@@ -53,6 +69,7 @@ export interface Platform {
   sources?: Source[];
   /** False keeps it out of the lists. */
   listed?: boolean;
+  pack?: PackRule;
   static: Spec | null;
   animated: Spec | null;
 }
@@ -82,6 +99,7 @@ export function parseProfiles(raw: unknown): Profiles {
     ids.add(p.id);
     if (!p.label || !p.note) fail(`${p.id} needs a label and a note`);
     if (!p.static && !p.animated) fail(`${p.id} has nothing to export`);
+    if (p.pack && !(p.pack.max > 0 && (p.pack.min ?? 1) <= p.pack.max && p.pack.emojiMax > 0)) fail(`${p.id} has bad pack limits`);
     for (const spec of [p.static, p.animated]) {
       if (!spec) continue;
       if (!spec.formats.length || !spec.formats.every((f) => KNOWN.includes(f))) fail(`${p.id} has a bad format list`);

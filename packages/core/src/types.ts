@@ -1,4 +1,5 @@
 import type { Ext, Mime } from './media';
+import type { StickerMeta } from './meta';
 
 // Records carry `updatedAt` and `deletedAt` instead of being removed, so that
 // a later sync step can tell other devices what changed.
@@ -21,7 +22,7 @@ export interface Recipe {
   refine?: unknown;
 }
 
-export interface Sticker {
+export interface Sticker extends StickerMeta {
   id: string;
   name: string;
   hash: string;

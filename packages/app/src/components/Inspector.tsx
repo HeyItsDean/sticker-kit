@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { CollectionSummary, Library, Undo } from '@stickerkit/core';
+import { LICENSES, parseEmoji, type CollectionSummary, type Library, type Undo } from '@stickerkit/core';
 import { gifInfo } from '../gif';
 import { makeEncoder } from '../compress/client';
 import { inspectAnimation } from '../compress/frames';
@@ -211,6 +211,57 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
               onChange={(e) => setTag(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addTag()}
               onBlur={addTag}
+            />
+          </section>
+          <section className="meta-fields">
+            <h3>Pack info</h3>
+            <p className="hint">Used when you export a pack. Emoji are needed by Signal, Telegram and WhatsApp.</p>
+            <input
+              key={`emoji-${record.id}-${record.emoji?.join('')}`}
+              className="field"
+              aria-label="Emoji"
+              placeholder="Emoji, like 😂 🎉"
+              defaultValue={record.emoji?.join(' ') ?? ''}
+              onBlur={(e) => void lib.setMeta(id, { emoji: parseEmoji(e.target.value) })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <input
+              key={`alt-${record.id}-${record.alt}`}
+              className="field"
+              aria-label="Description"
+              placeholder="Describe it for screen readers"
+              maxLength={500}
+              defaultValue={record.alt ?? ''}
+              onBlur={(e) => void lib.setMeta(id, { alt: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <input
+              key={`author-${record.id}-${record.author}`}
+              className="field"
+              aria-label="Author"
+              placeholder="Author"
+              maxLength={120}
+              defaultValue={record.author ?? ''}
+              onBlur={(e) => void lib.setMeta(id, { author: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <select className="field" aria-label="Licence" value={record.license ?? ''} onChange={(e) => void lib.setMeta(id, { license: e.target.value })}>
+              <option value="">Licence: not set</option>
+              {LICENSES.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <input
+              key={`source-${record.id}-${record.sourceUrl}`}
+              className="field"
+              aria-label="Source"
+              placeholder="Where it’s from (link)"
+              maxLength={500}
+              defaultValue={record.sourceUrl ?? ''}
+              onBlur={(e) => void lib.setMeta(id, { sourceUrl: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
           </section>
           {gifFacts && (

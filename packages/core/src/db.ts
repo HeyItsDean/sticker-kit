@@ -24,5 +24,8 @@ export class StickerDb extends Dexie {
     });
     // An edited sticker keeps its original, so two stickers can now point at the same file. `hash` stops being unique.
     this.version(2).stores({ stickers: 'id, hash' });
+    // Stickers gain optional emoji, alt, author, license and sourceUrl. Nothing is indexed and no record needs rewriting:
+    // a sticker without them is simply one with nothing said. The bump keeps older installs from opening a newer database.
+    this.version(3).stores({ stickers: 'id, hash' });
   }
 }

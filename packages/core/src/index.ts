@@ -7,3 +7,5 @@ export * from './backup';
 export * from './sync';
 export { decodeMask, encodeMask } from './mask-codec';
 export * from './share';
+export * from './meta';
+export * from './pack';

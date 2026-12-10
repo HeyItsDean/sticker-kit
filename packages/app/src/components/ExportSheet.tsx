@@ -6,11 +6,37 @@ import { reason, safeFileName, type Platform as Device, type StickerFile } from 
 import { abilities, makeFor, whyNot, zipEntries, type Abilities, type Made } from '../platforms/export';
 import { describeSpec, EXPORTABLE, formatName, limitLabel, PROFILES, type Platform } from '../platforms/profiles';
 import { makeRunner, type Runner } from '../shrink/run';
+import { buildPack } from '../packs/build';
+import { checkPack, type Item } from '../packs/check';
+import { browserPictures } from '../packs/pictures';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
 const REMEMBER = 'stickerkit.export.platforms';
 const FIRST = ['whatsapp'];
+const REMEMBER_AUTHOR = 'stickerkit.pack.author';
+
+const savedAuthor = () => {
+  try {
+    return localStorage.getItem(REMEMBER_AUTHOR) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+/** The compact list of what a pack will contain and what is missing. */
+function Checklist({ items }: { items: Item[] }) {
+  return (
+    <ul className="pack-check" aria-label="Pack check">
+      {items.map((item) => (
+        <li key={item.text} className={`export-badge ${item.level}`}>
+          <Icon name={item.level === 'pass' ? 'check' : item.level === 'warn' ? 'info' : 'close'} />
+          <span>{item.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** The platforms picked last time, so the usual choice is already made. */
 function remembered(): string[] {
@@ -101,7 +127,7 @@ function Details({ platforms }: { platforms: Platform[] }) {
  * Sends stickers to platforms: pick where, it converts and squeezes each one to that platform's rules, checks the result,
  * and then saves or shares the files (one file as it is, several in a zip with a folder for each platform).
  */
-export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Library; ids: string[]; device: Device; onClose(): void; onDone(message: string): void }) {
+export function ExportSheet({ lib, ids, device, packName, onClose, onDone }: { lib: Library; ids: string[]; device: Device; /** Set when this comes from a collection: the pack is named after it. */ packName?: string; onClose(): void; onDone(message: string): void }) {
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [picked, setPicked] = useState<string[]>(remembered);
   const [phase, setPhase] = useState<'pick' | 'running' | 'review'>('pick');
@@ -109,6 +135,10 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
   const [off, setOff] = useState<Set<string>>(new Set());
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  // A pack bundle instead of a plain zip: on for a collection, off for a single sticker unless asked for.
+  const [asPack, setAsPack] = useState(!!packName || ids.length > 1);
+  const [title, setTitle] = useState(packName ?? 'My stickers');
+  const [author, setAuthor] = useState(savedAuthor);
   const runner = useRef<Runner | null>(null);
   // What this device can do (video needs a VP9 encoder) and which stickers came from a Lottie animation.
   const [can, setCan] = useState<Abilities | null>(null);
@@ -158,6 +188,11 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
     return lines;
   });
 
+  const check = useMemo(
+    () => (asPack ? checkPack(stickers, chosen, { author, made: phase === 'review' ? made : undefined, keyOf: key }) : []),
+    [asPack, stickers, chosen, author, phase, made],
+  );
+
   const begin = async () => {
     setProblem('');
     setMade(new Map());
@@ -202,7 +237,28 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
     setProblem('');
     try {
       let message: string | null;
-      if (entries.length === 1) {
+      if (asPack) {
+        try {
+          localStorage.setItem(REMEMBER_AUTHOR, author.trim());
+        } catch {
+          // Not remembering is fine.
+        }
+        const items = await Promise.all(
+          stickers.map(async (sticker) => ({
+            sticker,
+            file: (await lib.file(sticker.id))!.bytes,
+            made: new Map(chosen.flatMap((p) => (off.has(key(sticker, p)) ? [] : [[p.id, made.get(key(sticker, p))!] as const])).filter(([, m]) => !!m)),
+          })),
+        );
+        const name = title.trim() || 'My stickers';
+        const result = await buildPack(
+          { id: `sk-${name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'pack'}-${Date.now().toString(36)}`, title: name, author: author.trim(), language: navigator.language?.split('-')[0] || 'en' },
+          items,
+          chosen,
+          browserPictures,
+        );
+        message = await device.saveFile(`${safeFileName(name, 'zip').replace(/\.zip$/, '')} pack.zip`, result.bytes, 'application/zip');
+      } else if (entries.length === 1) {
         const [only] = entries;
         const file: StickerFile = { name: only.sticker.name, mime: only.made.mime as StickerFile['mime'], animated: only.sticker.animated, fileName: only.fileName, bytes: only.made.bytes! };
         message = await device.run(action, file);
@@ -219,7 +275,7 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
     }
   };
 
-  const canShare = entries.length === 1 && device.actions({ name: '', mime: entries[0].made.mime as StickerFile['mime'], animated: entries[0].sticker.animated }).includes('share');
+  const canShare = !asPack && entries.length === 1 && device.actions({ name: '', mime: entries[0].made.mime as StickerFile['mime'], animated: entries[0].sticker.animated }).includes('share');
   const rows = (platform: Platform) => stickers.map((sticker) => ({ sticker, made: made.get(key(sticker, platform)) }));
 
   return (
@@ -241,6 +297,23 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
           {chosen.length === 1 && <p className="hint">{chosen[0].note}</p>}
           {chosen.length > 1 && <p className="hint">{chosen.length} platforms. You’ll get a zip with a folder for each.</p>}
           {chosen.length > 0 && <Details platforms={chosen} />}
+          {count > 1 || packName ? (
+            <>
+              <label className="check pack-toggle">
+                <input type="checkbox" checked={asPack} onChange={(e) => setAsPack(e.target.checked)} />
+                Make it a pack (manifest, licence, how to import)
+              </label>
+              {asPack && (
+                <>
+                  <div className="pack-fields">
+                    <input className="field" aria-label="Pack title" placeholder="Pack title" value={title} onChange={(e) => setTitle(e.target.value)} />
+                    <input className="field" aria-label="Author" placeholder="Author" value={author} onChange={(e) => setAuthor(e.target.value)} autoComplete="name" />
+                  </div>
+                  <Checklist items={check} />
+                </>
+              )}
+            </>
+          ) : null}
           {warnings.map((line) => (
             <p key={line} className="hint wa-warning">
               {line}
@@ -294,6 +367,7 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
               </section>
             ))}
           </div>
+          {asPack && <Checklist items={check} />}
           {problem && (
             <p className="hint wa-warning" role="alert">
               {problem}
@@ -309,7 +383,7 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
               </button>
             )}
             <button type="button" className="button primary" disabled={!entries.length || busy} onClick={() => void finish('save')}>
-              {busy ? 'Saving…' : entries.length > 1 ? `Save ${entries.length} in a zip` : 'Save file'}
+              {busy ? 'Saving…' : asPack ? 'Save pack' : entries.length > 1 ? `Save ${entries.length} in a zip` : 'Save file'}
             </button>
           </div>
         </>
