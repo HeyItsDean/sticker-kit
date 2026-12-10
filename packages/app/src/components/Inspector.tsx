@@ -128,91 +128,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         )}
       </div>
 
-      <div className="row actions">
-        {actions.map((action, index) => (
-          <button
-            key={action}
-            type="button"
-            className={index === 0 ? 'button primary grow' : 'button'}
-            disabled={!file}
-            onClick={() => file && onSend(file, action)}
-          >
-            {ACTION_LABELS[action]}
-          </button>
-        ))}
-      </div>
-      {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
-        <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
-      )}
-
-      {!record.animated && (
-        <>
-          <button type="button" className="button edit-button" disabled={!file} onClick={onEdit}>
-            <Icon name="edit" />
-            <span>Edit sticker</span>
-          </button>
-          {record.source && (
-            <p className="hint edited-note">
-              {record.recipe?.kind === 'still' ? 'Made still from a moving picture. The original is kept.' : 'Edited. The original is kept, so you can change the edit again.'}{' '}
-              <button
-                type="button"
-                className="link"
-                onClick={async () => {
-                  const undo = await lib.revert(id);
-                  notify(`“${record.name}” is back to the original.`, undo ?? undefined);
-                }}
-              >
-                {record.recipe?.kind === 'still' ? 'Bring the animation back' : 'Put the original back'}
-              </button>
-            </p>
-          )}
-        </>
-      )}
-
-      {record.animated && (
-        <section className="still-offer" aria-label="Make it still">
-          <h3>
-            <span className="moving-tag">Moving</span> This sticker moves
-          </h3>
-          <p className="hint">WhatsApp packs can’t mix moving and still stickers, and many apps only take still pictures. Make it still to use it there.</p>
-          <button type="button" className="button primary" disabled={!data} onClick={() => void stillHere()}>
-            <Icon name="still" />
-            <span>Make it a still sticker</span>
-          </button>
-          <button type="button" className="button quiet" disabled={!data} onClick={() => void stillCopy()}>
-            Keep it moving, add a still copy
-          </button>
-        </section>
-      )}
-
-      {isGif && (
-        <section className="gif-settings" aria-label="GIF settings">
-          <h3>GIF settings</h3>
-          <div className="chips" role="group" aria-label="Speed">
-            {GIF_SPEEDS.map((speed) => (
-              <button key={speed} type="button" className="chip" aria-pressed={gif.speed === speed} onClick={() => void changeGif({ ...gif, speed })}>
-                {speed}×
-              </button>
-            ))}
-          </div>
-          <div className="chips" role="group" aria-label="Repeat">
-            {GIF_LOOPS.map((loops) => (
-              <button key={loops.label} type="button" className="chip" aria-pressed={gif.loops === loops.value} onClick={() => void changeGif({ ...gif, loops: loops.value })}>
-                {loops.label}
-              </button>
-            ))}
-          </div>
-          <div className="tools-row">
-            {record.source && (
-              <button type="button" className="button quiet" onClick={() => void changeGif(GIF_DEFAULTS)}>
-                Reset
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      <div className="row">
+      <div className="row name-row">
         <input
           key={record.id + record.name}
           className="field grow"
@@ -232,62 +148,149 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         </button>
       </div>
 
-      <section>
-        <h3>Tags</h3>
-        <ul className="tags">
-          {record.tags.map((name) => (
-            <li key={name}>
-              <button
-                type="button"
-                className="tag"
-                aria-label={`Remove tag ${name}`}
-                onClick={() => void lib.setTags(id, record.tags.filter((t) => t !== name))}
-              >
-                {name}
-                <Icon name="close" />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <input
-          className="field"
-          aria-label="Add a tag"
-          placeholder="Add a tag, then press Enter"
-          value={tag}
-          onChange={(e) => setTag(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && addTag()}
-          onBlur={addTag}
-        />
-      </section>
+      <div className="row actions">
+        {actions.map((action, index) => (
+          <button
+            key={action}
+            type="button"
+            className={index === 0 ? 'button primary grow' : 'button'}
+            disabled={!file}
+            onClick={() => file && onSend(file, action)}
+          >
+            {ACTION_LABELS[action]}
+          </button>
+        ))}
+        {!record.animated && (
+          <button type="button" className="icon-button edit-button" aria-label="Edit sticker" title="Edit sticker" disabled={!file} onClick={onEdit}>
+            <Icon name="edit" />
+          </button>
+        )}
+      </div>
+      {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
+        <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
+      )}
 
-      {collections.length > 0 && (
-        <section>
-          <h3>Collections</h3>
-          {collections.map((collection) => (
-            <label key={collection.id} className="check">
-              <input
-                type="checkbox"
-                checked={memberOf.includes(collection.id)}
-                onChange={(e) =>
-                  void (e.target.checked
-                    ? lib.addToCollection(collection.id, [id])
-                    : lib.removeFromCollection(collection.id, [id]))
-                }
-              />
-              {collection.name}
-            </label>
-          ))}
+      {record.animated && (
+        <section className="still-offer" aria-label="Make it still">
+          <h3>
+            <span className="moving-tag">Moving</span> This sticker moves
+          </h3>
+          <p className="hint">WhatsApp packs can’t mix moving and still stickers, and many apps only take still pictures. Make it still to use it there.</p>
+          <button type="button" className="button primary" disabled={!data} onClick={() => void stillHere()}>
+            <Icon name="still" />
+            <span>Make it a still sticker</span>
+          </button>
+          <button type="button" className="button quiet" disabled={!data} onClick={() => void stillCopy()}>
+            Keep it moving, add a still copy
+          </button>
         </section>
       )}
 
-      <p className="meta">
-        {record.width} × {record.height} {record.ext.toUpperCase()}, {kilobytes(record.size)}
-        {gifFacts && ` · ${gifFacts.frames} frames, ${(gifFacts.duration / 100).toFixed(1)} s, ${gifFacts.repeats === null ? 'plays once' : gifFacts.repeats === 0 ? 'repeats forever' : `plays ${gifFacts.repeats + 1} times`}`}
-      </p>
-      <button type="button" className="button quiet danger" onClick={onDelete}>
-        <Icon name="trash" />
-        <span>Delete sticker</span>
-      </button>
+
+      <details className="more">
+        <summary>
+          <span>Details</span>
+          <span className="meta">
+            {record.width} × {record.height} {record.ext.toUpperCase()}, {kilobytes(record.size)}
+          </span>
+        </summary>
+        <div className="more-body">
+          {isGif && (
+            <section className="gif-settings" aria-label="GIF settings">
+              <h3>GIF settings</h3>
+              <div className="chips" role="group" aria-label="Speed">
+                {GIF_SPEEDS.map((speed) => (
+                  <button key={speed} type="button" className="chip" aria-pressed={gif.speed === speed} onClick={() => void changeGif({ ...gif, speed })}>
+                    {speed}×
+                  </button>
+                ))}
+              </div>
+              <div className="chips" role="group" aria-label="Repeat">
+                {GIF_LOOPS.map((loops) => (
+                  <button key={loops.label} type="button" className="chip" aria-pressed={gif.loops === loops.value} onClick={() => void changeGif({ ...gif, loops: loops.value })}>
+                    {loops.label}
+                  </button>
+                ))}
+              </div>
+              <div className="tools-row">
+                {record.source && (
+                  <button type="button" className="button quiet" onClick={() => void changeGif(GIF_DEFAULTS)}>
+                    Reset
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+          <section>
+            <h3>Tags</h3>
+            <ul className="tags">
+              {record.tags.map((name) => (
+                <li key={name}>
+                  <button
+                    type="button"
+                    className="tag"
+                    aria-label={`Remove tag ${name}`}
+                    onClick={() => void lib.setTags(id, record.tags.filter((t) => t !== name))}
+                  >
+                    {name}
+                    <Icon name="close" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <input
+              className="field"
+              aria-label="Add a tag"
+              placeholder="Add a tag"
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addTag()}
+              onBlur={addTag}
+            />
+          </section>
+          {gifFacts && (
+            <p className="hint">{`${gifFacts.frames} frames, ${(gifFacts.duration / 100).toFixed(1)} s, ${gifFacts.repeats === null ? 'plays once' : gifFacts.repeats === 0 ? 'repeats forever' : `plays ${gifFacts.repeats + 1} times`}`}</p>
+          )}
+          {collections.length > 0 && (
+            <section>
+              <h3>Collections</h3>
+              {collections.map((collection) => (
+                <label key={collection.id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={memberOf.includes(collection.id)}
+                    onChange={(e) =>
+                      void (e.target.checked
+                        ? lib.addToCollection(collection.id, [id])
+                        : lib.removeFromCollection(collection.id, [id]))
+                    }
+                  />
+                  {collection.name}
+                </label>
+              ))}
+            </section>
+          )}
+          {!record.animated && record.source && (
+            <p className="hint edited-note">
+              {record.recipe?.kind === 'still' ? 'Made still from a moving picture. The original is kept.' : 'Edited. The original is kept, so you can change the edit again.'}{' '}
+              <button
+                type="button"
+                className="link"
+                onClick={async () => {
+                  const undo = await lib.revert(id);
+                  notify(`“${record.name}” is back to the original.`, undo ?? undefined);
+                }}
+              >
+                {record.recipe?.kind === 'still' ? 'Bring the animation back' : 'Put the original back'}
+              </button>
+            </p>
+          )}
+          <button type="button" className="button quiet danger" onClick={onDelete}>
+            <Icon name="trash" />
+            <span>Delete sticker</span>
+          </button>
+        </div>
+      </details>
     </aside>
     </>
   );
