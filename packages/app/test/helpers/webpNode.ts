@@ -26,3 +26,22 @@ export function useNodeWebp() {
     };
   });
 }
+
+// AVIF and the PNG optimiser are loaded the same way: from the package folder, not by URL.
+import { loadAvifFrom, encodeWith } from '../../src/compress/avifCodec';
+import { loadOptimiserFrom } from '../../src/compress/pngOptimize';
+
+export function useNodeAvifAndPng() {
+  const req = createRequire(import.meta.url);
+  loadAvifFrom(async () => {
+    const factory = (await import('@jsquash/avif/codec/enc/avif_enc.js')).default;
+    const { initEmscriptenModule } = await import('@jsquash/avif/utils.js');
+    const wasm = await WebAssembly.compile(await readFile(join(dirname(req.resolve('@jsquash/avif/package.json')), 'codec/enc/avif_enc.wasm')));
+    return encodeWith((await initEmscriptenModule(factory, wasm)) as never);
+  });
+  loadOptimiserFrom(async () => {
+    const mod = await import('@jsquash/oxipng/codec/pkg/squoosh_oxipng.js');
+    mod.initSync(await readFile(join(dirname(req.resolve('@jsquash/oxipng/package.json')), 'codec/pkg/squoosh_oxipng_bg.wasm')) as never);
+    return (png, level) => mod.optimise(png, level, false, false);
+  });
+}

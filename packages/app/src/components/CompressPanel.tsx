@@ -2,8 +2,9 @@
 // moving pictures and one for stills, with a live "before → after" size so the choice can be judged as it is made.
 
 import type { ReactNode } from 'react';
+import { qualityLabel, type Quality } from '../compress/measure';
 import { COLOR_STEPS, DITHERS, FORMATS, FPS_STEPS, OUTPUT_PRESETS, presetOf, type Output, type OutFormat } from '../compress/options';
-import { STILL_PRESETS, type StillOut } from '../compress/still';
+import { STILL_PRESETS, type AvifResult, type StillOut } from '../compress/still';
 import { sizeLabel } from '../shrink/presets';
 
 const LIMITS: { label: string; bytes: number | null }[] = [
@@ -50,22 +51,33 @@ export interface Readout {
   /** False when a size to aim for could not be reached. */
   fits?: boolean;
   progress?: number;
+  /** A size worked out from a quick try, shown until the real one is ready. */
+  estimate?: number | null;
+  /** How close the result looks to the original. */
+  quality?: Quality | null;
 }
 
 /** "148 KB → 41 KB, 72% smaller", with what was chosen underneath. */
 export function SizeReadout({ readout, children }: { readout: Readout; children?: ReactNode }) {
-  const { before, after, busy, detail, fits, progress } = readout;
+  const { before, after, busy, detail, fits, progress, estimate, quality } = readout;
   const saved = after !== null && before > 0 ? Math.round(100 - (after / before) * 100) : 0;
   return (
     <div className="compress-readout" role="status" aria-live="polite">
       <div className="compress-numbers">
         <span>{sizeLabel(before)}</span>
         <span aria-hidden="true">→</span>
-        <strong className={busy ? 'busy' : ''}>{after === null ? '…' : sizeLabel(after)}</strong>
+        <strong className={busy ? 'busy' : ''}>{busy && estimate ? `about ${sizeLabel(estimate)}` : after === null ? '…' : sizeLabel(after)}</strong>
         {after !== null && !busy && <span className={`compress-saved${saved < 0 ? ' worse' : ''}`}>{saved >= 0 ? `${saved}% smaller` : `${-saved}% bigger`}</span>}
         {busy && <span className="hint">{progress ? `Working ${Math.round(progress * 100)}%` : 'Working…'}</span>}
       </div>
       {detail && !busy && <p className="hint">{detail}</p>}
+      {quality && !busy && (
+        <p className="hint">
+          {qualityLabel(quality)}
+          {quality.psnr !== Infinity && ` · similarity ${Math.round(quality.ssim * 100)}%`}
+        </p>
+      )}
+      {estimate && after !== null && !busy && Math.abs(estimate - after) / Math.max(1, after) > 0.1 && <p className="hint">First guess was {sizeLabel(estimate)}.</p>}
       {fits === false && !busy && (
         <p className="hint wa-warning">Couldn’t reach that size. This is the smallest it could go.</p>
       )}
@@ -73,6 +85,16 @@ export function SizeReadout({ readout, children }: { readout: Readout; children?
     </div>
   );
 }
+
+type WebpMode = 'lossy' | 'near' | 'lossless';
+const WEBP_MODES: { id: WebpMode; label: string }[] = [
+  { id: 'lossy', label: 'Lossy' },
+  { id: 'near', label: 'Near-lossless' },
+  { id: 'lossless', label: 'Lossless' },
+];
+const webpMode = (lossless: boolean, near: number): WebpMode => (!lossless ? 'lossy' : near < 100 ? 'near' : 'lossless');
+const webpPatch = (mode: WebpMode, near: number): { lossless: boolean; nearLossless: number } =>
+  mode === 'lossy' ? { lossless: false, nearLossless: 100 } : mode === 'near' ? { lossless: true, nearLossless: near < 100 ? near : 60 } : { lossless: true, nearLossless: 100 };
 
 const outFormatOf = (o: Output, source: 'gif' | 'webp'): Exclude<OutFormat, 'keep'> => (o.format === 'keep' ? source : o.format);
 
@@ -105,8 +127,12 @@ export function MovingControls({ value, source, onChange }: { value: Output; sou
         <summary>More options</summary>
         {format === 'webp' && (
           <>
-            <Chips label="Pictures" value={value.lossless} options={[{ id: false, label: 'Lossy' }, { id: true, label: 'Lossless' }]} onPick={(lossless) => patch({ lossless })} />
-            <Slider label="Quality" value={value.quality} min={10} max={100} step={5} disabled={value.lossless} onChange={(quality) => patch({ quality })} format={(v) => `${v}%`} />
+            <Chips label="Pictures" value={webpMode(value.lossless, value.nearLossless)} options={WEBP_MODES} onPick={(mode) => patch(webpPatch(mode, value.nearLossless))} />
+            {value.lossless && value.nearLossless < 100 ? (
+              <Slider label="Closeness to the original" value={value.nearLossless} min={40} max={95} step={5} onChange={(nearLossless) => patch({ nearLossless })} format={(v) => `${v}%`} />
+            ) : (
+              <Slider label="Quality" value={value.quality} min={10} max={100} step={5} disabled={value.lossless} onChange={(quality) => patch({ quality })} format={(v) => `${v}%`} />
+            )}
           </>
         )}
         {format === 'apng' && <Chips label="Colours" value={value.lossless} options={[{ id: false, label: 'Palette' }, { id: true, label: 'Every colour' }]} onPick={(lossless) => patch({ lossless })} />}
@@ -114,6 +140,7 @@ export function MovingControls({ value, source, onChange }: { value: Output; sou
           <>
             <Chips label="Palette size" value={COLOR_STEPS.includes(value.colors as 16) ? value.colors : -1} options={COLOR_STEPS.map((c) => ({ id: c as number, label: String(c) }))} onPick={(colors) => patch({ colors })} />
             <Chips label="Dithering (hides banding)" value={value.dither} options={DITHERS} onPick={(dither) => patch({ dither })} />
+            <Slider label="See-through cutoff" value={Math.round((value.alphaCutoff / 255) * 100)} min={10} max={90} step={5} onChange={(v) => patch({ alphaCutoff: Math.round((v / 100) * 255) })} format={(v) => `${v}% solid`} />
             <Slider label="Ignore small colour changes" value={value.smoothing} min={0} max={12} onChange={(smoothing) => patch({ smoothing })} format={(v) => (v === 0 ? 'off' : String(v))} />
           </>
         )}
@@ -134,7 +161,7 @@ const STILL_FORMATS: { id: StillOut['format']; label: string }[] = [
 ];
 
 /** Controls for still pictures. */
-export function StillControls({ value, hasAlpha, onChange }: { value: StillOut; hasAlpha: boolean; onChange(next: StillOut): void }) {
+export function StillControls({ value, hasAlpha, onChange, avif }: { value: StillOut; hasAlpha: boolean; onChange(next: StillOut): void; avif?: AvifPanel }) {
   const patch = (change: Partial<StillOut>) => onChange({ ...value, ...change });
   const preset = STILL_PRESETS.find((p) => JSON.stringify({ ...value, format: 'keep', targetBytes: null }) === JSON.stringify({ format: 'keep', targetBytes: null, ...p.set }) || false);
   const format = value.format;
@@ -158,10 +185,41 @@ export function StillControls({ value, hasAlpha, onChange }: { value: StillOut; 
             {value.colors > 0 && <Chips label="Dithering" value={value.dither} options={DITHERS} onPick={(dither) => patch({ dither })} />}
           </>
         )}
-        {(format === 'webp' || format === 'keep') && <Chips label="WebP pictures" value={value.lossless} options={[{ id: false, label: 'Lossy' }, { id: true, label: 'Lossless' }]} onPick={(lossless) => patch({ lossless })} />}
-        {format !== 'png' && <Slider label="Quality (WebP, JPEG)" value={value.quality} min={10} max={100} step={5} disabled={value.lossless && format === 'webp'} onChange={(quality) => patch({ quality })} format={(v) => `${v}%`} />}
+        {(format === 'webp' || format === 'keep') && <Chips label="WebP pictures" value={webpMode(value.lossless, value.nearLossless)} options={WEBP_MODES} onPick={(mode) => patch(webpPatch(mode, value.nearLossless))} />}
+        {value.lossless && value.nearLossless < 100 && format !== 'png' && <Slider label="Closeness to the original" value={value.nearLossless} min={40} max={95} step={5} onChange={(nearLossless) => patch({ nearLossless })} format={(v) => `${v}%`} />}
+        {format !== 'png' && !(value.lossless && format !== 'jpeg') && <Slider label="Quality (WebP, JPEG)" value={value.quality} min={10} max={100} step={5} onChange={(quality) => patch({ quality })} format={(v) => `${v}%`} />}
         <Chips label="Aim for a size" value={value.targetBytes} options={LIMITS.map((l) => ({ id: l.bytes, label: l.label }))} onPick={(targetBytes) => patch({ targetBytes })} />
+        {avif && (
+          <div className="compress-group">
+            <span className="hint">AVIF, for websites</span>
+            <p className="hint">Smallest of all, but only websites and recent browsers open it. Chat apps do not.</p>
+            {avif.result ? (
+              <>
+                <p className="hint">
+                  <strong>{sizeLabel(avif.result.bytes.length)}</strong> as AVIF{avif.result.quality ? `. ${qualityLabel(avif.result.quality)}` : ''}.
+                </p>
+                <button type="button" className="button quiet" onClick={avif.onDownload}>
+                  Download .avif
+                </button>
+              </>
+            ) : (
+              <button type="button" className="button quiet" disabled={avif.busy} onClick={avif.onMake}>
+                {avif.busy ? 'Making AVIF…' : 'Make an AVIF copy'}
+              </button>
+            )}
+            {avif.error && <p className="hint wa-warning">{avif.error}</p>}
+          </div>
+        )}
       </details>
     </div>
   );
+}
+
+/** The AVIF extra under a still's More options. The result is a download, never the stored picture. */
+export interface AvifPanel {
+  busy: boolean;
+  result: AvifResult | null;
+  error?: string;
+  onMake(): void;
+  onDownload(): void;
 }

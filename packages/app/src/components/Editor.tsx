@@ -25,9 +25,10 @@ import { MODELS, isReady, modelOf, type ModelId } from '../cutout/models';
 import { cutOut, pixelsOf, withGhost } from '../cutout/draw';
 import { NO_REFINE, cuts, colourKeep, edgeKeep, intersect, newMask, stroke, type Mask, type Refine } from '../cutout/mask';
 import { makeEncoder, type Encoder } from '../compress/client';
-import { NEUTRAL_STILL, hasAlpha, type StillOut, type StillResult } from '../compress/still';
+import { NEUTRAL_STILL, hasAlpha, type AvifResult, type StillOut, type StillResult } from '../compress/still';
 import { useLeave, useObjectUrl } from '../hooks';
 import { SizeReadout, StillControls } from './CompressPanel';
+import { downloadFile } from '../platform';
 import { Icon, type IconName } from './Icon';
 
 /** The pixels of a drawn picture, for the encoder. */
@@ -108,6 +109,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
   const encoder = useRef<Encoder | undefined>(undefined);
   const [sized, setSized] = useState<{ made: StillResult & { fits: boolean }; alpha: boolean }>();
   const [sizing, setSizing] = useState(false);
+  const [estimate, setEstimate] = useState<number | null>(null);
+  const [avif, setAvif] = useState<{ busy: boolean; result: AvifResult | null; error?: string }>({ busy: false, result: null });
   const [compare, setCompare] = useState<'before' | 'after'>('before');
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -161,12 +164,14 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
   useEffect(() => {
     if (tool !== 'compress' || !full || !preview) return;
     setSizing(true);
+    setEstimate(null);
+    setAvif({ busy: false, result: null });
     const timer = setTimeout(() => {
       const rendered = renderPicture(full, current());
       const pixels = pixelsOf2(rendered);
       encoder.current ??= makeEncoder();
       encoder.current
-        .still(pixels, stillOut.format === 'keep' ? { ...stillOut, format: hasAlpha(pixels.rgba) ? 'png' : 'webp' } : stillOut, null)
+        .still(pixels, stillOut, null, setEstimate)
         .then((made) => {
           setSized({ made, alpha: hasAlpha(pixels.rgba) });
           setSizing(false);
@@ -179,6 +184,22 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
     };
   }, [tool, full, preview, edit, mask, refine, stillOut]);
   useEffect(() => () => encoder.current?.cancel(), []);
+
+  /** An AVIF copy of the picture as it is now, to download for a website. */
+  const makeAvif = () => {
+    if (!full) return;
+    setAvif({ busy: true, result: null });
+    const pixels = pixelsOf2(renderPicture(full, current()));
+    encoder.current ??= makeEncoder();
+    encoder.current
+      .avif(pixels, stillOut.quality)
+      .then((result) => setAvif({ busy: false, result }))
+      .catch((error: Error) => setAvif({ busy: false, result: null, error: error.message === 'Stopped' ? undefined : 'AVIF couldn’t be made on this device.' }));
+  };
+  const downloadAvif = () => {
+    if (!avif.result || !record) return;
+    onSaved(downloadFile(`${editedName(record.name)}.avif`, avif.result.bytes, 'image/avif'));
+  };
   const afterUrl = useObjectUrl(sized?.made.bytes, sized?.made.mime ?? 'image/png');
 
   const requestClose = () => (changed && !asking ? setAsking(true) : leave());
@@ -690,7 +711,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
         {tool === 'compress' && full && (
           <>
             <SizeReadout
-              readout={{ before: record.size, after: sized ? sized.made.bytes.length : null, busy: sizing, detail: sized?.made.detail, fits: sized?.made.fits }}
+              readout={{ before: record.size, after: sized ? sized.made.bytes.length : null, busy: sizing, detail: sized?.made.detail, fits: sized?.made.fits, estimate, quality: sized?.made.quality }}
             >
               <div className="chips compress-compare" role="group" aria-label="Preview">
                 <button type="button" className="chip" aria-pressed={compare === 'before'} onClick={() => setCompare('before')}>
@@ -701,7 +722,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
                 </button>
               </div>
             </SizeReadout>
-            <StillControls value={stillOut} hasAlpha={sized?.alpha ?? true} onChange={setStillOut} />
+            <StillControls value={stillOut} hasAlpha={sized?.alpha ?? true} onChange={setStillOut} avif={{ ...avif, onMake: makeAvif, onDownload: downloadAvif }} />
           </>
         )}
 

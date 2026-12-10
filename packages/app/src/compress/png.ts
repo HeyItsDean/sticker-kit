@@ -93,6 +93,10 @@ export interface PngOptions {
   smoothing: number;
   /** -1 plays once, 0 forever, otherwise repeats after the first play. */
   repeats: number;
+  /** Palette only: pixels less opaque than this (1 to 255) are see-through. Default 128. */
+  alphaCutoff?: number;
+  /** Called for each frame with the pixels exactly as the file will show them (used to measure quality). */
+  shown?: (index: number, rgba: Uint8ClampedArray) => void;
 }
 
 const SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -112,11 +116,60 @@ function crop(src: Uint8Array | Uint8ClampedArray, width: number, bpp: number, x
   return out;
 }
 
+/**
+ * A still with at most 256 different colours-with-opacity stored as a palette PNG that keeps every pixel exactly, soft edges
+ * included (each palette entry carries its own opacity). Line art and flat cartoons are often this few. Null when there are more.
+ */
+function exactPalettePng(rgba: Uint8ClampedArray, width: number, height: number): Uint8Array | null {
+  const index = new Map<number, number>();
+  const entries: number[][] = [];
+  const pixels = new Uint8Array(width * height);
+  for (let i = 0; i < pixels.length; i++) {
+    const a = rgba[i * 4 + 3];
+    // Fully see-through pixels all look the same, whatever colour they hide.
+    const key = a === 0 ? 0 : ((rgba[i * 4] << 24) | (rgba[i * 4 + 1] << 16) | (rgba[i * 4 + 2] << 8) | a) >>> 0;
+    let at = index.get(key);
+    if (at === undefined) {
+      if (entries.length === 256) return null;
+      at = entries.length;
+      index.set(key, at);
+      entries.push(a === 0 ? [0, 0, 0, 0] : [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], a]);
+    }
+    pixels[i] = at;
+  }
+  // Entries that are not fully opaque go first, so the opacity table only has to list them.
+  const order = entries.map((_, i) => i).sort((x, y) => (entries[x][3] === 255 ? 1 : 0) - (entries[y][3] === 255 ? 1 : 0));
+  const remap = new Uint8Array(entries.length);
+  order.forEach((from, to) => (remap[from] = to));
+  for (let i = 0; i < pixels.length; i++) pixels[i] = remap[pixels[i]];
+  const sorted = order.map((i) => entries[i]);
+  const clear = sorted.filter((e) => e[3] !== 255).length;
+  const head = Uint8Array.from([...be32(width), ...be32(height), 8, 3, 0, 0, 0]);
+  const parts: Uint8Array[] = [SIGNATURE, chunk('IHDR', head), chunk('PLTE', Uint8Array.from(sorted.flatMap((e) => [e[0], e[1], e[2]])))];
+  if (clear) parts.push(chunk('tRNS', Uint8Array.from(sorted.slice(0, clear).map((e) => e[3]))));
+  parts.push(chunk('IDAT', zlibSync(filtered(pixels, width, height, 1, false), { level: 9, mem: 9 })), chunk('IEND'));
+  const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of parts) {
+    out.set(x, at);
+    at += x.length;
+  }
+  return out;
+}
+
 /** One or more frames as PNG (one frame) or APNG (several). */
 export function encodePng(frames: Frame[], width: number, height: number, o: PngOptions): Uint8Array {
   const moving = frames.length > 1;
+  // A plain still with few enough colours is stored as an exact palette: the same pixels in a smaller file.
+  if (!moving && o.colors === 0) {
+    const exact = exactPalettePng(frames[0].rgba, width, height);
+    if (exact) {
+      o.shown?.(0, frames[0].rgba);
+      return exact;
+    }
+  }
   const indexed = o.colors > 0;
-  const palette = indexed ? buildPalette(frames, Math.min(255, o.colors - 1)) : null;
+  const palette = indexed ? buildPalette(frames, Math.min(255, o.colors - 1), o.alphaCutoff) : null;
   const bpp = indexed ? 1 : 4;
   const tolerance = o.smoothing * o.smoothing * 3;
 
@@ -144,6 +197,19 @@ export function encodePng(frames: Frame[], width: number, height: number, o: Png
       }
     }
     stored.push(current);
+    if (o.shown) {
+      if (palette) {
+        const px = new Uint8ClampedArray(width * height * 4);
+        for (let i = 0; i < width * height; i++) {
+          const c = palette.colors[current[i]];
+          px[i * 4] = c[0];
+          px[i * 4 + 1] = c[1];
+          px[i * 4 + 2] = c[2];
+          px[i * 4 + 3] = current[i] === CLEAR ? 0 : 255;
+        }
+        o.shown(k, px);
+      } else o.shown(k, new Uint8ClampedArray(current.buffer.slice(current.byteOffset, current.byteOffset + current.length)));
+    }
     let [x0, y0, x1, y1] = [0, 0, width, height];
     if (before) {
       x0 = width;

@@ -10,6 +10,8 @@ import type { Frame } from './frames';
 
 export interface GifOptions {
   colors: number;
+  /** Pixels less opaque than this (1 to 255) are see-through. Default 128. */
+  alphaCutoff?: number;
   dither: Dither;
   /** Colours closer than this to what is already on screen count as unchanged. 0 keeps every difference. */
   smoothing: number;
@@ -95,14 +97,15 @@ function boundsOf(a: Uint8Array, b: Uint8Array | null, width: number, height: nu
 const area = (b: Box | null) => (b ? b.w * b.h : 1);
 
 export function encodeGifSmall(frames: Frame[], width: number, height: number, o: GifOptions): Uint8Array {
-  const palette = buildPalette(frames, o.colors - 1);
+  const palette = buildPalette(frames, o.colors - 1, o.alphaCutoff);
   const table = palette.colors;
   const tolerance = o.smoothing * o.smoothing * 9;
   const size = width * height;
   const want = frames.map((f) => applyColors(f.rgba, width, height, palette, o.dither));
   const full: Box = { x: 0, y: 0, w: width, h: height };
 
-  let length = 2;
+  // A GIF colour table has at least 4 entries (the smallest LZW code size is 2), even when a picture has two colours.
+  let length = 4;
   while (length < table.length) length *= 2;
   const min = Math.max(2, Math.log2(length));
   const bytes: number[] = [...Array.from('GIF89a', (c) => c.charCodeAt(0)), ...word(width), ...word(height), 0x80 | (7 << 4) | (min - 1), 0, 0];

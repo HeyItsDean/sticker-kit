@@ -311,7 +311,7 @@ export function ShrinkSheet({ lib, ids, convert = false, onClose, onDone }: { li
               Save as copies
             </button>
           </div>
-          <p className="hint">{mode === 'replace' ? 'Keeps names, tags and collections. The earlier picture is kept behind it, and you can undo.' : `Adds ${convert ? 'converted' : '“(small)”'} copies in the same collections and leaves the originals alone.`}</p>
+          <p className="hint">{mode === 'replace' ? 'Keeps names, tags and collections. The earlier picture is kept behind it, and you can undo.' : `Adds ${convert ? 'converted' : '“(small)”'} copies in the same collections and leaves the originals alone.`} A sticker you only compressed before is squeezed again from its untouched original, so nothing is squeezed twice.</p>
           {problem && (
             <p className="hint wa-warning" role="alert">
               {problem}

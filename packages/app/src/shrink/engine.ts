@@ -7,6 +7,7 @@
 
 import { inspectMedia } from '@stickerkit/core';
 import { fitInto, sides, type Format } from '../compress/encode';
+import { analyseFrames } from '../compress/analyze';
 import { breathe, eachFrameOf, inspectAnimation, thin, type Frame } from '../compress/frames';
 import { probe } from '../platforms/probe';
 import { applyLimits, loopAccepted, repeatsForPlays } from './limits';
@@ -118,8 +119,9 @@ export async function shrinkMoving(bytes: Uint8Array, target: Target, choices: O
   const picture = { frames, width: anim.width, height: anim.height, repeats: target.loop ? repeatsForPlays(target.loop.use) : anim.repeats };
   const fit = { maxBytes: target.maxBytes, maxSide: target.maxSide, square: target.square, grow: target.grow, floor: target.floor ?? FLOOR_SIDE };
   let { result, fits } = await fitInto(picture, format, out, fit, control);
-  // Flat artwork is often smaller lossless. When nothing was chosen by hand, that is tried too and the smaller file kept.
-  if (format === 'webp' && !out.lossless && untouched(choices)) {
+  // Flat artwork and gradients are often smaller lossless. When nothing was chosen by hand and the picture looks like that,
+  // it is tried too and the smaller file kept. Photographs skip it: lossless is never close for them, and it costs time.
+  if (format === 'webp' && !out.lossless && untouched(choices) && analyseFrames(frames, picture.width, picture.height).kind !== 'photo') {
     const lossless = await fitInto(picture, format, { ...out, lossless: true }, fit, control);
     if (lossless.fits && (!fits || lossless.result.bytes.length < result.bytes.length)) ({ result, fits } = lossless);
   }
