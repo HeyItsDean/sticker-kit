@@ -141,6 +141,26 @@ with sync_playwright() as p:
         print("      ", " | ".join(" ".join(row.inner_text().split()).split(" | ")))
     page.keyboard.press("Escape")
 
+    # ---- a still picture has the same Compress tab
+    page.get_by_role("button", name="Stickers").first.click()
+    page.get_by_test_id("files").set_input_files([str(samples / "Happy blob.png")])
+    page.wait_for_timeout(800)
+    tile("Happy blob").click()
+    page.get_by_role("complementary").get_by_role("button", name="Edit sticker").click()
+    editor = page.get_by_role("dialog", name=re.compile("Edit"))
+    editor.get_by_role("button", name="Compress").click()
+    readout = editor.locator(".compress-readout")
+    expect(readout.locator("strong.busy")).to_have_count(0, timeout=30_000)
+    expect(readout.locator(".compress-saved")).to_be_visible(timeout=30_000)
+    editor.get_by_role("group", name="Preset").get_by_role("button", name="Small").click()
+    page.wait_for_timeout(300)
+    expect(readout.locator("strong.busy")).to_have_count(0, timeout=30_000)
+    page.screenshot(path=str(shots / "compress-10-still.png"))
+    print("ok   still compress:", " ".join(readout.inner_text().split()))
+    editor.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".toast").get_by_text("Saved")).to_be_visible(timeout=30_000)
+    print("ok   a still saved with the chosen compression")
+
     browser.close()
 
 real = [e for e in errors if "favicon" not in e]
