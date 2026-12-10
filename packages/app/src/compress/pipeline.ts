@@ -24,7 +24,8 @@ export interface Rendered {
 /** Sensible settings for a format when the person has not picked any: a conversion should just work and come out small. */
 export function defaultsFor(format: Format, source: Animation): Output {
   const base = NEUTRAL_OUTPUT;
-  if (format === 'webp') return { ...base, quality: 85, lossless: source.kind === 'webp' && source.lossless };
+  // A lossy WebP was probably made around 75, so editing it at 75 does not make it bigger.
+  if (format === 'webp') return { ...base, quality: source.kind === 'webp' ? 75 : 85, lossless: source.kind === 'webp' && source.lossless };
   if (format === 'gif') return { ...base, colors: 256, dither: source.kind === 'webp' ? 'diffuse' : 'none', smoothing: source.kind === 'webp' ? 2 : 0 };
   return { ...base, colors: 256, dither: 'none', lossless: false };
 }

@@ -2791,3 +2791,8 @@ input,
   object-fit: contain;
   background: var(--sunken);
 }
+
+.convert-button {
+  width: 100%;
+  margin-top: var(--s2);
+}

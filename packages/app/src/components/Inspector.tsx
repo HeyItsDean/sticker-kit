@@ -163,6 +163,12 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
           <Icon name="edit" />
         </button>
       </div>
+      {moving && convertTo && (
+        <button type="button" className="button convert-button" disabled={converting} onClick={() => void convert()}>
+          <Icon name="refresh" />
+          <span>{converting ? 'Converting…' : `Convert to ${convertTo === 'gif' ? 'GIF' : 'WebP'}`}</span>
+        </button>
+      )}
       {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
         <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
       )}
@@ -202,12 +208,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
               onBlur={addTag}
             />
           </section>
-          {moving && convertTo && (
-            <button type="button" className="button" disabled={converting} onClick={() => void convert()}>
-              <Icon name="refresh" />
-              <span>{converting ? 'Converting…' : `Convert to ${convertTo === 'gif' ? 'GIF' : 'WebP'}`}</span>
-            </button>
-          )}
           {gifFacts && (
             <p className="hint">{`${gifFacts.frames} frames, ${(gifFacts.duration / 100).toFixed(1)} s, ${gifFacts.repeats === null ? 'plays once' : gifFacts.repeats === 0 ? 'repeats forever' : `plays ${gifFacts.repeats + 1} times`}`}</p>
           )}

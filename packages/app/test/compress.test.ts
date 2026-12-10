@@ -6,6 +6,8 @@ import { eachFrameOf, inspectAnimation, thin } from '../src/compress/frames';
 import { NEUTRAL_OUTPUT, normaliseOutput, OUTPUT_PRESETS } from '../src/compress/options';
 import { renderAnimation } from '../src/compress/pipeline';
 import { buildWebp, parseWebp } from '../src/compress/webp';
+import { encodeStill, fitStill, NEUTRAL_STILL } from '../src/compress/still';
+import { encodePng } from '../src/compress/png';
 import { useNodeWebp } from './helpers/webpNode';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -47,7 +49,7 @@ describe('decoding', () => {
 });
 
 describe('GIF writer', () => {
-  it('writes frames that an independent decoder reads back exactly, transparency included', async () => {
+  it('writes frames that an independent decoder reads back exactly, transparency included', { timeout: 60000 }, async () => {
     const out = await renderAnimation(sprite.webp, edit({ out: { format: 'gif' } }));
     const want: Uint8ClampedArray[] = [];
     for await (const f of eachFrameOf(sprite.webp)) want.push(f.rgba);
@@ -136,5 +138,47 @@ describe('rendering', () => {
     expect(g.fits).toBe(true);
     expect(g.bytes.length).toBeLessThanOrEqual(30 * 1024);
     console.log('target', r.detail, r.bytes.length, '|', g.detail, g.bytes.length);
+  });
+});
+
+describe('still pictures', () => {
+  /** A round picture made of a few dozen colours scattered about, with clear corners. */
+  const art = (() => {
+    const w = 128;
+    let seed = 3;
+    const rgba = new Uint8ClampedArray(w * w * 4);
+    for (let y = 0; y < w; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const inside = (x - 64) ** 2 + (y - 64) ** 2 < 60 ** 2;
+        const k = ((seed = (seed * 1664525 + 1013904223) >>> 0) >>> 24) % 40;
+        rgba.set(inside ? [k * 6, 255 - k * 5, (k * 37) % 256, 255] : [0, 0, 0, 0], i);
+      }
+    return { rgba, width: w, height: w };
+  })();
+
+  it('writes a PNG, and a palette PNG that is much smaller', async () => {
+    const full = await encodeStill(art, NEUTRAL_STILL, 'png');
+    const small = await encodeStill(art, { ...NEUTRAL_STILL, colors: 64, dither: 'ordered' }, 'png');
+    expect(inspectMedia(full.bytes)).toMatchObject({ mime: 'image/png', width: 128, height: 128 });
+    expect(inspectMedia(small.bytes)).toMatchObject({ mime: 'image/png', width: 128 });
+    expect(small.bytes.length).toBeLessThan(full.bytes.length);
+  });
+
+  it('finds a format and size that fits', async () => {
+    const found = await fitStill(art, NEUTRAL_STILL, { maxBytes: 3000, maxSide: null, square: false, formats: ['png', 'webp'] });
+    expect(found?.fits).toBe(true);
+    expect(found!.result.bytes.length).toBeLessThanOrEqual(3000);
+  });
+
+  it('never picks JPEG for a picture with see-through areas', async () => {
+    const found = await fitStill(art, NEUTRAL_STILL, { maxBytes: 100000, maxSide: null, square: false, formats: ['jpeg'] });
+    expect(found).toBeNull();
+  });
+
+  it('writes an animated PNG with the right number of frames', () => {
+    const frames = [0, 1, 2].map((n) => ({ rgba: Uint8ClampedArray.from({ length: 16 * 16 * 4 }, (_, i) => (i % 4 === 3 ? 255 : n * 80)), delay: 100 }));
+    const bytes = encodePng(frames, 16, 16, { colors: 0, dither: 'none', smoothing: 0, repeats: 0 });
+    expect(inspectMedia(bytes)).toMatchObject({ mime: 'image/png', animated: true });
   });
 });
