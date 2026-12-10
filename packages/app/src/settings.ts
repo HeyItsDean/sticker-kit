@@ -4,9 +4,12 @@ import { inspectMedia, stripMetadata } from '@stickerkit/core';
 
 const MOTION = 'sticker-kit.motion';
 const DETAILS = 'sticker-kit.photo-details';
+const SVG_SIZE = 'sticker-kit.svg-size';
 
 export type Motion = 'system' | 'reduce';
 export type Details = 'remove' | 'keep';
+/** The longest side, in pixels, that an imported SVG is drawn at. Stored as text. */
+export type SvgSizeChoice = '512' | '1024' | '2048';
 
 const listeners = new Set<() => void>();
 const memory = new Map<string, string>();
@@ -26,9 +29,11 @@ function read<T extends string>(key: string, fallback: T, allowed: readonly T[])
 // Read once and kept: every sticker tile asks on every render, and the storage is slow to ask a thousand times.
 let motion: Motion = 'system';
 let details: Details = 'remove';
+let svgSize: SvgSizeChoice = '1024';
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   details = read(DETAILS, 'remove', ['remove', 'keep']);
+  svgSize = read(SVG_SIZE, '1024', ['512', '1024', '2048']);
   listeners.forEach((l) => l());
 };
 if (typeof window !== 'undefined') {
@@ -53,6 +58,12 @@ const subscribe = (listener: () => void) => {
 
 export const getMotion = (): Motion => motion;
 export const getDetails = (): Details => details;
+export const getSvgSize = (): number => Number(svgSize);
+
+export function useSvgSizeSetting(): readonly [SvgSizeChoice, (next: SvgSizeChoice) => void] {
+  const value = useSyncExternalStore(subscribe, () => svgSize, () => '1024' as SvgSizeChoice);
+  return [value, useCallback((next: SvgSizeChoice) => write(SVG_SIZE, next), [])] as const;
+}
 
 export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {
   const value = useSyncExternalStore(subscribe, getMotion, () => 'system' as Motion);
