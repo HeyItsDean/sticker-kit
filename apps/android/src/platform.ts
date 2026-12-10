@@ -4,7 +4,8 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { Platform, PlatformWhatsApp, WhatsAppManifest } from '@stickerkit/app/platform';
 import { watchIncoming } from './incoming';
-import { AppUpdate, FileClipboard, ShareReceiver, WhatsAppStickers } from './native';
+import { androidBluetooth } from './bluetooth';
+import { AppUpdate, FileClipboard, KeepAwake, ShareReceiver, WhatsAppStickers } from './native';
 import { createAndroidUpdates } from './updater';
 
 /** Files are handed to the native side in pieces, so a large backup never exists as one huge string. */
@@ -93,6 +94,10 @@ export const androidPlatform: Platform = {
   updates: createAndroidUpdates(AppUpdate),
 
   whatsapp,
+
+  bluetooth: androidBluetooth,
+
+  keepAwake: (on) => KeepAwake.set({ on }),
 
   onBack(handler) {
     backHandler = handler;

@@ -1,6 +1,7 @@
 // Everything the shared screens need from the device goes through `Platform`.
 // Each app under apps/ supplies one; nothing else differs between them.
 import type { Mime } from '@stickerkit/core';
+import type { BleAdapter } from './sync/ble';
 import type { UpdateAsset, UpdateInfo } from './update';
 
 export type SendAction = 'copy' | 'copyFile' | 'share' | 'save';
@@ -64,6 +65,10 @@ export interface PlatformWhatsApp {
 }
 
 export interface Platform {
+  /** Bluetooth sync, where the app can do more than the browser's own Web Bluetooth (the Android app can wait to be found). */
+  bluetooth?: BleAdapter;
+  /** Keeps the device from sleeping while a transfer runs. Left out where the browser's Wake Lock is enough. */
+  keepAwake?(on: boolean): Promise<void>;
   id: 'web' | 'extension' | 'desktop' | 'android';
   /** Ways to send this sticker, best first. */
   actions(meta: FileMeta): SendAction[];

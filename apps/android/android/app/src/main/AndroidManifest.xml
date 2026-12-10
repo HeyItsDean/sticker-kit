@@ -75,4 +75,15 @@
     <!-- Lets the app scan the pairing code shown by another device. Phones without a camera can still install it. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Keeps the phone awake while a sync runs, so a transfer is not cut off when the screen would have gone dark. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Bluetooth sync, for when the internet route cannot connect. Android 12 and later ask for "Nearby devices";
+         older versions need Bluetooth plus location (Android's rule for scanning), which is never read or stored. -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 </manifest>
