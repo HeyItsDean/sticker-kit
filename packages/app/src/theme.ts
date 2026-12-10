@@ -25,9 +25,9 @@ export function applyTheme(mode: Mode, accent: Accent, root: HTMLElement = docum
   else root.dataset.accent = accent;
 }
 
-function stored<T extends string>(storage: Pick<Storage, 'getItem'> | undefined, key: string, allowed: readonly T[], fallback: T): T {
+function stored<T extends string>(source: Pick<Storage, 'getItem'> | undefined, key: string, allowed: readonly T[], fallback: T): T {
   try {
-    const value = storage?.getItem(key);
+    const value = source?.getItem(key);
     return allowed.includes(value as T) ? (value as T) : fallback;
   } catch {
     return fallback;
@@ -35,7 +35,7 @@ function stored<T extends string>(storage: Pick<Storage, 'getItem'> | undefined,
 }
 
 /** Applies the saved choice. Called before the first screen is drawn, so there is no flash of the wrong colours. */
-export function applyStoredTheme(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, root?: HTMLElement): void {
+export function applyStoredTheme(source: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage, root?: HTMLElement): void {
   if (!root && typeof document === 'undefined') return;
-  applyTheme(stored(storage, MODE_KEY, MODES, 'system'), stored(storage, ACCENT_KEY, ACCENT_IDS, 'magenta'), root);
+  applyTheme(stored(source, MODE_KEY, MODES, 'system'), stored(source, ACCENT_KEY, ACCENT_IDS, 'magenta'), root);
 }
