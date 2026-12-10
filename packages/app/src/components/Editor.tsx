@@ -25,6 +25,7 @@ import { MODELS, isReady, modelOf, type ModelId } from '../cutout/models';
 import { cutOut, pixelsOf, withGhost } from '../cutout/draw';
 import { NO_REFINE, cuts, colourKeep, edgeKeep, intersect, newMask, stroke, type Mask, type Refine } from '../cutout/mask';
 import { useLeave } from '../hooks';
+import { describeStill, makeStill } from '../still';
 import { Icon, type IconName } from './Icon';
 
 export type Tool = 'cutout' | 'crop' | 'rotate' | 'text' | 'outline' | 'size';
@@ -325,6 +326,20 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
         for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
         onSaved(`Saved “${editedName(record.name)}” as a new sticker.`);
       }
+      leave();
+    } catch (error) {
+      setProblem((error as Error).message);
+      setSaving(false);
+    }
+  };
+
+  /** Freezes a moving sticker on its first frame. The moving original stays behind it. */
+  const freeze = async () => {
+    setSaving(true);
+    setProblem('');
+    try {
+      const report = await makeStill(lib, [id]);
+      onSaved(describeStill(report), report.changed ? report.undo : undefined);
       leave();
     } catch (error) {
       setProblem((error as Error).message);
@@ -646,8 +661,17 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
             {problem}
           </p>
         )}
+        {record?.animated && (
+          <div className="tools-row editor-footer">
+            <button type="button" className="button" disabled={!full || saving} onClick={() => void freeze()}>
+              <Icon name="still" />
+              <span>Make still</span>
+            </button>
+            <span className="hint grow">Uses the first frame. The moving original is kept.</span>
+          </div>
+        )}
         <div className="tools-row editor-footer">
-          <button type="button" className="button quiet" disabled={!full || saving || isPlain(current())} onClick={() => void save(true)}>
+          <button type="button" className="button quiet" disabled={!full || saving || (isPlain(current()) && !record?.animated)} onClick={() => void save(true)}>
             Save as copy
           </button>
           <button type="button" className="button quiet" disabled={!full || saving || (!edited && isPlain(current()))} onClick={resetAll}>

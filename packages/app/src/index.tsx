@@ -6,11 +6,14 @@ import { Library } from '@stickerkit/core';
 import { App } from './App';
 import type { Platform } from './platform';
 import { makeThumbnail } from './thumbnail';
+import { applyStoredTheme } from './theme';
 
 export * from './platform';
 export { makeThumbnail } from './thumbnail';
 
 export function mountStickerKit(element: HTMLElement, platform: Platform): Library {
+  // Before anything is drawn, so a saved theme never flashes the wrong colours.
+  applyStoredTheme();
   const lib = new Library({ makeThumbnail });
   const root = createRoot(element);
   element.dataset.platform = platform.id;
