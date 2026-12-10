@@ -2857,3 +2857,32 @@ input,
 .export-badge.skip {
   color: var(--danger);
 }
+
+/* Pack info fields and the pack checklist */
+.meta-fields {
+  display: grid;
+  gap: var(--s2);
+}
+
+.meta-fields h3,
+.meta-fields .hint {
+  margin: 0;
+}
+
+.pack-toggle {
+  margin-top: var(--s2);
+}
+
+.pack-fields {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
+
+.pack-check {
+  display: grid;
+  gap: var(--s1);
+  margin: var(--s2) 0;
+  padding: 0;
+  list-style: none;
+}

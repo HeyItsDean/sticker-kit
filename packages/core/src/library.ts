@@ -1,6 +1,7 @@
 import { StickerDb } from './db';
 import { sha256Hex } from './hash';
 import { inspectMedia, looksLikeVector, type MediaInfo } from './media';
+import { cleanMeta, metaSearchText, META_KEYS, type StickerMeta } from './meta';
 import { fold, matches, normalizeTags } from './search';
 import type {
   Collection,
@@ -167,7 +168,7 @@ export class Library {
       collectionNames.set(m.stickerId, [...(collectionNames.get(m.stickerId) ?? []), name]);
     }
     // A moving sticker can be found by searching for "moving".
-    return result.filter((s) => matches(text, [s.name, ...s.tags, ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(collectionNames.get(s.id) ?? [])]));
+    return result.filter((s) => matches(text, [s.name, ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(collectionNames.get(s.id) ?? [])]));
   }
 
   async file(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {
@@ -228,6 +229,20 @@ export class Library {
 
   async setTags(id: string, tags: string[]): Promise<void> {
     await this.db.stickers.update(id, { tags: normalizeTags(tags), updatedAt: this.now() });
+  }
+
+  /** Changes some of a sticker's metadata. A field given empty (or as undefined) is cleared; one left out stays. */
+  async setMeta(id: string, changes: { [K in keyof StickerMeta]?: StickerMeta[K] | null | '' }): Promise<void> {
+    const found = await this.db.stickers.get(id);
+    if (!found) return;
+    const next: Record<string, unknown> = {};
+    for (const key of META_KEYS) {
+      if (!(key in changes)) continue;
+      const value = changes[key];
+      const empty = value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+      next[key] = empty ? undefined : cleanMeta({ [key]: value })[key];
+    }
+    await this.db.stickers.update(id, { ...next, updatedAt: this.now() } as Partial<Sticker>);
   }
 
   async setFavorite(ids: string[], favorite: boolean): Promise<void> {

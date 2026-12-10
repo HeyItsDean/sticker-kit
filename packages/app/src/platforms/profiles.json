@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "verified": "2026-12-10",
   "notes": "Sizes are in bytes. Where a source says KB the decimal 1000-byte KB is used, which is the safer reading. Numbers are a guide: platforms change them without notice.",
   "platforms": [
@@ -10,6 +10,7 @@
       "group": "chat",
       "note": "512 × 512 WebP. Up to 100 KB still, 500 KB moving, 10 s.",
       "sources": [{ "label": "WhatsApp/stickers", "url": "https://github.com/WhatsApp/stickers" }],
+      "pack": { "min": 3, "max": 30, "splitMoving": true, "emoji": "required", "emojiMax": 3, "tray": { "size": 96, "maxBytes": 50000 } },
       "static": { "formats": ["webp"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 100000, "alpha": "recommended" },
       "animated": { "formats": ["webp"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 500000, "maxDurationMs": 10000, "minFrameMs": 8, "alpha": "recommended" }
     },
@@ -32,6 +33,7 @@
         { "label": "Sticker import", "url": "https://core.telegram.org/import-stickers" },
         { "label": "WebM/VP9 encoding", "url": "https://core.telegram.org/stickers/webm-vp9-encoding" }
       ],
+      "pack": { "max": 120, "emoji": "required", "emojiMax": 20 },
       "static": { "formats": ["webp", "png"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 512000, "alpha": "recommended" },
       "animated": { "formats": ["webm"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 256000, "maxDurationMs": 3000, "maxFps": 30, "audio": false, "alpha": "recommended" }
     },
@@ -60,6 +62,7 @@
       "group": "chat",
       "note": "512 × 512, up to 300 KB. Moving ones are APNG, 3 s at most.",
       "sources": [{ "label": "Signal help", "url": "https://support.signal.org/hc/en-us/articles/360031836512-Stickers" }],
+      "pack": { "max": 200, "emoji": "required", "emojiMax": 1, "cover": true },
       "static": { "formats": ["png", "webp"], "size": { "kind": "fit", "width": 512, "height": 512, "pad": true }, "maxBytes": 300000, "alpha": "recommended" },
       "animated": { "formats": ["apng"], "size": { "kind": "fit", "width": 512, "height": 512, "pad": true }, "maxBytes": 300000, "maxDurationMs": 3000, "recFps": 30, "alpha": "recommended", "loop": "forever" }
     },

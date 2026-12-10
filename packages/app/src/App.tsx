@@ -73,6 +73,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [dialog, setDialog] = useState<OpenDialog>(null);
   /** Stickers being exported to platforms, when that sheet is open. */
   const [exportIds, setExportIds] = useState<string[] | null>(null);
+  // Set when the export comes from a collection, so the pack is named after it.
+  const [exportPack, setExportPack] = useState<string | undefined>();
   const [sendIds, setSendIds] = useState<string[]>([]);
   const [menu, setMenu] = useState(false);
   const [options, setOptions] = useState(false);
@@ -372,6 +374,19 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
   };
 
+  /** Opens Export for… with a collection's stickers (or those of several), as a pack. */
+  const exportPackOf = async (ids: string[]) => {
+    const chosenCollections = collections.filter((c) => ids.includes(c.id));
+    const members = new Set<string>();
+    for (const c of chosenCollections) for (const s of await lib.list({ view: { type: 'collection', id: c.id } })) members.add(s.id);
+    if (!members.size) {
+      notify('Those collections are empty.');
+      return;
+    }
+    setExportPack(chosenCollections.length === 1 ? chosenCollections[0].name : 'Sticker pack');
+    setExportIds([...members]);
+  };
+
   const press = (sticker: Sticker) => {
     if (!selected) {
       setOpenId(sticker.id);
@@ -660,6 +675,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <button type="button" onClick={() => void shareCollections([collection.id])}>
             <Icon name="download" />
             Share as a ZIP
+          </button>
+          <button type="button" onClick={() => void exportPackOf([collection.id])}>
+            <Icon name="share" />
+            Export for apps…
           </button>
           {collections.length > 1 && (
             <button type="button" onClick={() => setDialog('merge')}>
@@ -995,6 +1014,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           >
             Send directly…
           </button>
+          <button
+            type="button"
+            className="button"
+            onClick={(event) => {
+              const picked = new FormData(event.currentTarget.form!).getAll('share').map(String);
+              if (!picked.length) return;
+              setDialog(null);
+              void exportPackOf(picked);
+            }}
+          >
+            Export for apps…
+          </button>
         </Dialog>
       )}
 
@@ -1043,7 +1074,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           lib={lib}
           ids={exportIds}
           device={platform}
-          onClose={() => setExportIds(null)}
+          packName={exportPack}
+          onClose={() => {
+            setExportIds(null);
+            setExportPack(undefined);
+          }}
           onDone={(message) => {
             setSelected(null);
             notify(message);

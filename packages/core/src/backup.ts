@@ -2,6 +2,8 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped, type Zippable } 
 import { MAX_FILE_BYTES, type Library } from './library';
 import { fromBase64, toBase64 } from './mask-codec';
 import { inspectMedia } from './media';
+import { cleanMeta, META_KEYS, type StickerMeta } from './meta';
+import { BUNDLE_MANIFEST, importBundle, looksLikeBundle, parseBundleManifest } from './pack';
 import { normalizeTags } from './search';
 import type { ImportOptions, ImportReport, IncomingFile, Recipe } from './types';
 
@@ -20,6 +22,8 @@ interface ManifestSticker {
   favorite: boolean;
   createdAt: number;
   usedAt: number;
+  /** Emoji, description, author, license and source, when the sticker has any. */
+  meta?: StickerMeta;
   /** For an edited sticker: its original's hash and extension (the file is under originals/), and how it was edited. */
   source?: { hash: string; ext: string };
   recipe?: Omit<Recipe, 'mask'> & { mask?: { width: number; height: number; runs: string } };
@@ -58,6 +62,8 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     if (!stored) continue;
     const { id, name, hash, ext, tags, favorite, createdAt, usedAt, recipe } = sticker;
     const entry: ManifestSticker = { id, name, hash, ext, tags, favorite, createdAt, usedAt };
+    const meta = cleanMeta(sticker);
+    if (Object.keys(meta).length) entry.meta = meta;
     // Images are already compressed, so store them as they are.
     files[`files/${hash}.${ext}`] = [stored.bytes, { level: 0 }];
     // An edit's original goes in too, or restoring it elsewhere would lose the ability to change the edit.
@@ -83,8 +89,11 @@ export interface ArchiveOptions extends ImportOptions {
 
 /** Restores a Sticker Kit backup, or imports the images from any other ZIP. */
 export async function importArchive(lib: Library, zip: Uint8Array, options: ArchiveOptions = {}): Promise<ImportReport> {
-  const isBackup = MANIFEST in unzip(zip, (name) => name === MANIFEST);
-  const limits = isBackup ? BACKUP_LIMITS : PLAIN_LIMITS;
+  const top = unzip(zip, (name) => name === MANIFEST || name === BUNDLE_MANIFEST);
+  const isBackup = MANIFEST in top;
+  // A pack bundle is told from any other ZIP by a manifest.json of our own shape at the top.
+  const bundle = !isBackup && BUNDLE_MANIFEST in top && looksLikeBundle(top[BUNDLE_MANIFEST]) ? parseBundleManifest(top[BUNDLE_MANIFEST]) : null;
+  const limits = isBackup || bundle ? BACKUP_LIMITS : PLAIN_LIMITS;
   const maxBytes = options.maxTotalBytes ?? limits.bytes;
 
   const oversized: ImportReport['skipped'] = [];
@@ -103,7 +112,7 @@ export async function importArchive(lib: Library, zip: Uint8Array, options: Arch
     return true;
   });
 
-  const report = isBackup ? await restore(lib, entries) : await importImages(lib, entries, options);
+  const report = isBackup ? await restore(lib, entries) : bundle ? await importBundle(lib, entries, bundle) : await importImages(lib, entries, options);
   report.skipped.push(...oversized);
   return report;
 }
@@ -191,7 +200,12 @@ async function restore(lib: Library, entries: Unzipped): Promise<ImportReport> {
     }
 
     const local = (await lib.file(id))!.sticker;
+    // Words the sticker was given come back with it; one already here keeps its own and gains only what it lacked.
+    const meta = cleanMeta(saved.meta);
+    const fill: Record<string, unknown> = {};
+    for (const key of META_KEYS) if (meta[key] !== undefined && (added || local[key] === undefined)) fill[key] = meta[key];
     await lib.db.stickers.update(id, {
+      ...fill,
       tags: normalizeTags([...local.tags, ...saved.tags]),
       favorite: local.favorite || saved.favorite === true,
       usedAt: Math.max(local.usedAt, Number(saved.usedAt) || 0),

@@ -211,7 +211,38 @@ Then the result is checked. A file that already passes is left exactly as it is.
 WebP, Signal and LINE APNG, Discord APNG or GIF, Slack and X GIF). Telegram's moving stickers are video (WebM) or, for a sticker
 made from a Lottie animation, a vector `.tgs`. Where this device can't make video, Export says so instead of guessing.
 
+## Pack bundles
+
+Export for… can make a **pack** instead of loose files (on by default from a collection or with more than one sticker). Open a
+collection's menu or the Share collections dialog and choose **Export for apps…**, pick platforms, and save one ZIP:
+
+```
+manifest.json        canonical description (schema_version 1): id, version, title, author, license (SPDX), language,
+                     stickers[] with id, title, description, tags, emoji, animated, duration_ms, source, poster, exports{platform: path}
+license.txt          who made each sticker and under what terms, as entered
+README.txt           how to import on each platform
+master/  posters/    the stickers as stored (so the ZIP imports again) and a first-frame PNG of each
+whatsapp/            tray.png (96 × 96) and contents.json; still and moving packs apart, up to 30 each, evenly split
+signal/              pack.json (title, author, cover, one emoji each); up to 200 per pack
+telegram/            stickers.json (emoji list each); up to 120 per pack
+<other platform>/    the files, plus HOW-TO-IMPORT.txt
+```
+
+Sticker Kit makes import-ready files only. It does not push to any platform (that needs an account or a bot). `signal/pack.json`
+and `telegram/stickers.json` are helper files for the steps in `HOW-TO-IMPORT.txt`, not official formats. Before it starts the
+sheet shows a short checklist: packs and counts per platform, packs too small, missing emoji, no licence, no author. The pack limits
+are in `profiles.json` under `pack`.
+
+Per-sticker info (emoji up to three, description, author, licence from CC0, CC BY, CC BY-SA, CC BY-NC, all rights reserved or not
+sure, source) is edited under Details in the viewer. The name is the title. It is searched, backed up and synced; older devices
+keep syncing (the protocol did not change) and simply ignore what they don't know.
+
+Importing the ZIP (or any ZIP with our `manifest.json`) brings back stickers, tags, collections and that info; a sticker you already
+have only gains what it lacked. A plain ZIP of images still imports as before, one collection per folder.
+
 ## Where it lives in the code
+
+* Packs: `packs/build.ts` (the bundle), `packs/check.ts` (the checklist), `packs/guide.ts` (import steps), `packs/pictures.ts`; core has `meta.ts` (fields, licences, cleaning) and `pack.ts` (manifest reading and import).
 
 * Video and Lottie: `compress/webm.ts` (WebM reader and writer), `compress/vp9.ts` (WebCodecs encode and decode), `shrink/webm.ts` (the size search), `lottie/lottie.ts` (safe reading), `lottie/tgs.ts` (the Telegram checks and the writer), `lottie/render.ts` (drawing), `importSpecial.ts` (the importer).
 * `packages/app/src/compress/` has the encoders (`gifout.ts`, `png.ts`, `webpout.ts`, `webp.ts` for the container, `palette.ts`), the frame tools (`frames.ts`), the size search (`encode.ts`, `still.ts`), what a picture is made of (`analyze.ts`), the quality score (`measure.ts`, `verify.ts`), the lazy codecs (`avifCodec.ts`, `pngOptimize.ts`, `webpCodec.ts`), which file to squeeze from (`master.ts`) and the worker (`worker.ts`, `client.ts`).
