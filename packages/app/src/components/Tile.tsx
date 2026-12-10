@@ -24,6 +24,8 @@ interface Props {
   lib: Library;
   sticker: Sticker;
   layout?: Layout;
+  /** Moving pictures play without being pointed at. */
+  live?: boolean;
   selecting: boolean;
   selected: boolean;
   current: boolean;
@@ -40,7 +42,7 @@ interface Props {
 
 const kilobytes = (size: number) => (size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`);
 
-export function Tile({ lib, sticker, layout = 'grid', selecting, selected, current, onPress, onSend, onLongPress, onNativeDrag, onDragged, sortable, index = 0 }: Props) {
+export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, selected, current, onPress, onSend, onLongPress, onNativeDrag, onDragged, sortable, index = 0 }: Props) {
   const [element, setElement] = useState<HTMLButtonElement | null>(null);
   const seen = useSeen(element);
   const [rest, setRest] = useState<{ bytes: Uint8Array; thumb: boolean }>();
@@ -63,14 +65,15 @@ export function Tile({ lib, sticker, layout = 'grid', selecting, selected, curre
 
   // The real file is only loaded once someone points at or focuses the sticker.
   useEffect(() => {
-    if (!active || original) return;
+    const wanted = active || (live && seen && sticker.animated);
+    if (!wanted || original) return;
     void lib.file(sticker.id).then((file) => file && setOriginal(file.bytes));
-  }, [lib, sticker.id, sticker.hash, active, original]);
+  }, [lib, sticker.id, sticker.hash, sticker.animated, active, live, seen, original]);
   // An edit makes a different file, so what was loaded for the old one is dropped.
   useEffect(() => setOriginal(undefined), [sticker.hash]);
 
   const restUrl = useObjectUrl(rest?.bytes, rest?.thumb ? 'image/webp' : sticker.mime);
-  const originalUrl = useObjectUrl(active ? original : undefined, sticker.mime);
+  const originalUrl = useObjectUrl(active || (live && sticker.animated) ? original : undefined, sticker.mime);
   const picture = originalUrl ?? restUrl;
 
   const cancelHold = () => {
