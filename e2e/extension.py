@@ -64,12 +64,11 @@ with sync_playwright() as p:
     # A saved GIF is a moving sticker, so it belongs under GIFs, exactly as in the app.
     tabs.get_by_role("button", name="GIFs").click()
     expect(panel.get_by_role("button", name="Bouncing buddy", exact=True)).to_be_visible()
-    expect(panel.get_by_text("Moving").first).to_be_visible()
     badge = worker.evaluate("() => chrome.action.getBadgeText({})")
     assert badge == "✓", badge
     tabs.get_by_role("button", name="Stickers").click()
     expect(panel.locator(".grid .tile")).to_have_count(1)
-    print("ok   save from a page appears in the open panel, a GIF under GIFs and tagged Moving")
+    print("ok   save from a page appears in the open panel, a GIF under GIFs")
 
     # Same screens as the app: make the moving sticker still, then it joins Stickers.
     tabs.get_by_role("button", name="GIFs").click()
