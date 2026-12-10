@@ -14,7 +14,7 @@ on 10 Dec 2026 against the sources linked in each row; platforms change them, so
 | Discord emoji | 128 × 128 shown | 256 KiB. JPEG, PNG, GIF, WebP and AVIF are accepted | GIF or animated WebP | [Discord developers](https://docs.discord.com/developers/resources/emoji.md) |
 | Slack emoji | Square, transparent background works best | Under 128 KB. JPG, PNG, GIF | Animated GIF, up to 50 frames | [Slack help](https://slack.com/help/articles/206870177-Create-custom-emoji) |
 | Signal stickers | Resized to 512 × 512, PNG or WebP, 16 px margin suggested | 300 KB each | APNG (not GIF), at most 3 s, 30 or 60 fps, loop cleanly | [Signal help](https://support.signal.org/hc/en-us/articles/360031836512-Stickers) |
-| iMessage stickers | PNG, APNG, GIF, JPEG | Under 500 KB for the whole file (Apple's 2016 forum answer; dimensions not restated there) | APNG or GIF | [Apple forums](https://developer.apple.com/forums/thread/50394) |
+| iMessage stickers | Formats and dimensions not restated in the source; check Apple's current Messages docs | Under 500 KB for the whole file, for an animated PNG too (a 2016 Apple staff answer, so recheck) | The 500 KB applies to the whole animation | [Apple forums](https://developer.apple.com/forums/thread/50394) |
 | Google Slides | Insert > Image, or Insert > Image > GIFs and stickers | No limit published | GIF plays in Slides. Animated WebP is not something Slides is documented to play, so convert to GIF first | [Workspace Updates](https://workspaceupdates.googleblog.com/2023/11/add-gifs-and-stickers-in-google-slides.html) |
 
 Two habits that show up in every row: make the first frame say it all (WhatsApp and Signal show it as a still on older
@@ -28,7 +28,7 @@ phones), and make the loop seamless.
 | **GIF** | 256 colours per picture, edges are on or off | Biggest | Everything, including Slides and old apps | Use when somewhere only takes GIF. |
 | **APNG** | Full colour, soft edges | Between GIF and WebP | Discord stickers, Signal, iMessage, browsers | Not accepted by WhatsApp or Slack. |
 | **PNG** | Full colour, soft edges | Large for photos, tiny for flat art | Everywhere | A palette PNG (pngquant-style) is often 60 to 70% smaller. |
-| **WebM VP9 / AV1** | Video, alpha only with VP9 | Smallest for long clips | Telegram video stickers, browsers | See "What is feasible" below. |
+| **WebM VP9 / AV1** | Video | Smallest for long clips | Telegram video stickers, browsers | See "What is feasible" below. |
 | **Lottie / TGS** | Vector, tiny | 64 KB cap on Telegram | Telegram only (and Discord's Lottie) | Made in an animation tool, not converted from a picture. |
 
 ## How files get small
@@ -59,12 +59,12 @@ These are the tricks the best tools use, and which ones Sticker Kit does.
 | GIF, APNG, PNG writers (plain JavaScript) | Yes | Yes | Yes |
 | Decoding an animated WebP | Yes, frame by frame ourselves. The browser's `ImageDecoder` has only [limited availability](https://developer.mozilla.org/en-US/docs/Web/API/ImageDecoder), so we do not rely on it | Yes | Yes |
 | Off the main thread | Web Worker | Web Worker | Web Worker |
-| ffmpeg.wasm for WebM | Possible but heavy (tens of MB, experimental per its [README](https://github.com/ffmpegwasm/ffmpeg.wasm); multi-thread needs cross-origin isolation) | Same, and larger extension | Same on a phone: slow and memory hungry |
+| ffmpeg.wasm for WebM | Possible but heavy (its WebAssembly core is large in our experience, and it is marked experimental in its [README](https://github.com/ffmpegwasm/ffmpeg.wasm); multi-thread needs cross-origin isolation) | Same, and larger extension | Same on a phone: slow and memory hungry |
 | WebM through `MediaRecorder` | VP8/VP9 yes, but real-time only, so slow, no size control, no alpha | Same | Same |
 | gifsicle / gifski WASM | Possible, adds a second toolchain | Same | Same |
 
-That is why Sticker Kit writes GIF, APNG and PNG itself and uses libwebp for WebP: one small WebAssembly file (about
-280 to 350 KB per encoder, 90 KB decoder) works the same on every target. **WebM (Telegram video stickers) and AV1 are not
+That is why Sticker Kit writes GIF, APNG and PNG itself and uses libwebp for WebP: two small WebAssembly files (the encoder is about
+280 to 350 KB, the decoder about 130 KB) works the same on every target. **WebM (Telegram video stickers) and AV1 are not
 included.** Telegram's own limit (VP9, 256 KB, 3 s) needs a real two-pass encoder; the honest route is a desktop (Tauri)
 build that ships ffmpeg, which is a separate piece of work.
 

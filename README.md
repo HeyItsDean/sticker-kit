@@ -64,6 +64,13 @@ extension, and an Android app.
 - Check for new versions from **More → About and updates**. Android installs the
   update itself; the other apps open the download page.
 
+## Squeezing and converting
+
+Animated WebPs and GIFs share one editor (trim, speed, crop, size, still, and a **Compress** tab with a live
+before-and-after size). Convert GIF and animated WebP to each other in one tap, or in bulk with **Convert format**
+(also APNG). **Make smaller** fits a selection under a platform's limit. What each platform wants and how the
+squeezing works is in [docs/STICKER-GUIDE.md](docs/STICKER-GUIDE.md).
+
 ## Not built yet
 
 Tap-to-pick subjects, effects, editing GIFs frame by frame, GIF making, syncing between
