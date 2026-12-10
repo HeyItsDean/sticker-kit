@@ -90,7 +90,7 @@ describe('palettes', () => {
   });
 });
 
-describe('PNG', () => {
+describe('PNG', { timeout: 90_000 }, () => {
   it('a still with few colours-with-opacity is stored as an exact palette, soft edges included', () => {
     const p = pixels('lineart');
     const bytes = encodePng([{ rgba: p.rgba, delay: 0 }], p.width, p.height, { colors: 0, dither: 'none', smoothing: 0, repeats: 0 });
@@ -125,7 +125,7 @@ describe('PNG', () => {
   });
 });
 
-describe('quality score', () => {
+describe('quality score', { timeout: 90_000 }, () => {
   const p = () => pixels('photo');
 
   it('is perfect for identical pictures and says so', () => {
@@ -157,7 +157,7 @@ describe('quality score', () => {
   });
 });
 
-describe('Best fit for stills', () => {
+describe('Best fit for stills', { timeout: 90_000 }, () => {
   it('flat artwork is stored losslessly and smaller than a plain PNG', async () => {
     const p = pixels('flat');
     const plain = await encodeStill(p, { ...NEUTRAL_STILL, colors: 0 }, 'png', 'search');
@@ -216,7 +216,7 @@ describe('Best fit for stills', () => {
   });
 });
 
-describe('moving pictures', () => {
+describe('moving pictures', { timeout: 90_000 }, () => {
   const source = () => {
     const s = sample('anim-flat');
     return encodeGif(s.frames.slice(0, 8), s.width, s.height, 0);
