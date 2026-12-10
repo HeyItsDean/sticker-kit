@@ -11,6 +11,7 @@ import { Editor } from './components/Editor';
 import { GifEditor } from './components/GifEditor';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
+import { ShrinkSheet } from './components/ShrinkSheet';
 import { Sheet } from './components/Sheet';
 import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
 import { useReorder } from './components/useReorder';
@@ -37,7 +38,7 @@ interface Toast {
   action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -465,6 +466,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               onClick={() => setDialog('add-to')}
             >
               <Icon name="folderPlus" />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Make smaller"
+              title="Make smaller (fit a file size)"
+              disabled={!selected.size}
+              onClick={() => setDialog('shrink')}
+            >
+              <Icon name="shrink" />
             </button>
             {movingChosen.length > 0 && (
               <button
@@ -987,6 +998,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           ))}
           <input className="field" name="name" aria-label="New collection name" placeholder="Or name a new collection" />
         </Dialog>
+      )}
+
+      {dialog === 'shrink' && (
+        <ShrinkSheet
+          lib={lib}
+          ids={chosen}
+          onClose={() => setDialog(null)}
+          onDone={(message, undo) => {
+            setSelected(null);
+            notify(message, undo);
+          }}
+        />
       )}
 
       {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onClose={() => setDialog(null)} />}
