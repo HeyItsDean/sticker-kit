@@ -24,10 +24,19 @@ import { findSubject, warmUp } from '../cutout/ai';
 import { MODELS, isReady, modelOf, type ModelId } from '../cutout/models';
 import { cutOut, pixelsOf, withGhost } from '../cutout/draw';
 import { NO_REFINE, cuts, colourKeep, edgeKeep, intersect, newMask, stroke, type Mask, type Refine } from '../cutout/mask';
-import { useLeave } from '../hooks';
+import { makeEncoder, type Encoder } from '../compress/client';
+import { NEUTRAL_STILL, hasAlpha, type StillOut, type StillResult } from '../compress/still';
+import { useLeave, useObjectUrl } from '../hooks';
+import { SizeReadout, StillControls } from './CompressPanel';
 import { Icon, type IconName } from './Icon';
 
-export type Tool = 'cutout' | 'crop' | 'rotate' | 'text' | 'outline' | 'size';
+/** The pixels of a drawn picture, for the encoder. */
+function pixelsOf2(canvas: HTMLCanvasElement) {
+  const data = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height);
+  return { rgba: data.data, width: data.width, height: data.height };
+}
+
+export type Tool = 'cutout' | 'crop' | 'rotate' | 'text' | 'outline' | 'size' | 'compress';
 type Method = 'subject' | 'edges' | 'colour' | 'brush';
 
 const METHODS: { id: Method; label: string }[] = [
@@ -44,6 +53,7 @@ const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'text', label: 'Text', icon: 'text' },
   { id: 'outline', label: 'Outline', icon: 'outline' },
   { id: 'size', label: 'Size', icon: 'size' },
+  { id: 'compress', label: 'Compress', icon: 'shrink' },
 ];
 
 
@@ -93,6 +103,12 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
   }, []);
   useEffect(refreshKept, [refreshKept]);
   const [ratio, setRatio] = useState<number | null>(null);
+  // How the finished picture is stored. The original is always kept, so this can be changed again later.
+  const [stillOut, setStillOut] = useState<StillOut>(NEUTRAL_STILL);
+  const encoder = useRef<Encoder | undefined>(undefined);
+  const [sized, setSized] = useState<{ made: StillResult & { fits: boolean }; alpha: boolean }>();
+  const [sizing, setSizing] = useState(false);
+  const [compare, setCompare] = useState<'before' | 'after'>('before');
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [leaving, leave] = useLeave(onClose);
@@ -134,11 +150,36 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
 
   const preview = useMemo(() => (full ? previewOf(full) : undefined), [full]);
   const opened = started.current;
+  const plainStill = JSON.stringify(stillOut) === JSON.stringify(NEUTRAL_STILL);
   const changed =
     !!opened &&
-    (JSON.stringify(edit) !== JSON.stringify(opened.edit) || mask !== opened.mask || refine.trim !== opened.refine.trim || refine.soften !== opened.refine.soften);
+    (JSON.stringify(edit) !== JSON.stringify(opened.edit) || mask !== opened.mask || refine.trim !== opened.refine.trim || refine.soften !== opened.refine.soften || !plainStill);
   const edited = !!record?.source;
   const patch = useCallback((change: Partial<Edit>) => setEdit((current) => ({ ...current, ...change })), []);
+
+  // The size of the finished picture, made for real in the background a moment after the last change.
+  useEffect(() => {
+    if (tool !== 'compress' || !full || !preview) return;
+    setSizing(true);
+    const timer = setTimeout(() => {
+      const rendered = renderPicture(full, current());
+      const pixels = pixelsOf2(rendered);
+      encoder.current ??= makeEncoder();
+      encoder.current
+        .still(pixels, stillOut.format === 'keep' ? { ...stillOut, format: hasAlpha(pixels.rgba) ? 'png' : 'webp' } : stillOut, null)
+        .then((made) => {
+          setSized({ made, alpha: hasAlpha(pixels.rgba) });
+          setSizing(false);
+        })
+        .catch((error: Error) => error.message !== 'Stopped' && (setProblem(error.message), setSizing(false)));
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      encoder.current?.cancel();
+    };
+  }, [tool, full, preview, edit, mask, refine, stillOut]);
+  useEffect(() => () => encoder.current?.cancel(), []);
+  const afterUrl = useObjectUrl(sized?.made.bytes, sized?.made.mime ?? 'image/png');
 
   const requestClose = () => (changed && !asking ? setAsking(true) : leave());
   backRef.current = requestClose;
@@ -306,19 +347,22 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
     setProblem('');
     try {
       const state = current();
-      if (!asCopy && isPlain(state) && !originalMoves.current) {
+      if (!asCopy && isPlain(state) && !originalMoves.current && plainStill) {
         // Nothing left of the edit: the sticker goes back to being its original.
         const undo = await lib.revert(id);
         onSaved(`“${record.name}” is back to the original.`, undo ?? undefined);
         leave();
         return;
       }
-      const bytes = await toPngBytes(renderPicture(full, state));
+      const rendered = renderPicture(full, state);
+      const made = plainStill ? null : await encoder.current!.still(pixelsOf2(rendered), stillOut, null);
+      const bytes = made ? made.bytes : await toPngBytes(rendered);
+      const ext = made ? { 'image/png': 'png', 'image/webp': 'webp', 'image/jpeg': 'jpg' }[made.mime] : 'png';
       if (!asCopy) {
         const undo = await lib.applyEdit(id, { bytes, recipe: toRecipe(state, originalMoves.current) });
         onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
-        const report = await lib.add([{ name: `${editedName(record.name)}.png`, bytes }]);
+        const report = await lib.add([{ name: `${editedName(record.name)}.${ext}`, bytes }]);
         const [newId] = [...report.added, ...report.existing];
         if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
         if (report.added.length && originalBytes.current) await lib.attachSource(newId, originalBytes.current, toRecipe(state, originalMoves.current));
@@ -339,6 +383,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
     setPast([]);
     setRefine(NO_REFINE);
     setRatio(null);
+    setStillOut(NEUTRAL_STILL);
   };
 
   if (!record || record.deletedAt !== null) return null;
@@ -380,6 +425,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
         {shown && (
           <div className="stage-picture" style={{ width: view.w, height: view.h }}>
             <canvas ref={canvas} aria-label="Preview" />
+            {tool === 'compress' && compare === 'after' && afterUrl && <img className="stage-after" src={afterUrl} alt="The result, as it will be saved" />}
             {cropping && (
               <div className="crop" aria-label="Crop area">
                 <div
@@ -641,16 +687,34 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
           </>
         )}
 
+        {tool === 'compress' && full && (
+          <>
+            <SizeReadout
+              readout={{ before: record.size, after: sized ? sized.made.bytes.length : null, busy: sizing, detail: sized?.made.detail, fits: sized?.made.fits }}
+            >
+              <div className="chips compress-compare" role="group" aria-label="Preview">
+                <button type="button" className="chip" aria-pressed={compare === 'before'} onClick={() => setCompare('before')}>
+                  Before
+                </button>
+                <button type="button" className="chip" aria-pressed={compare === 'after'} disabled={!sized} onClick={() => setCompare('after')}>
+                  After
+                </button>
+              </div>
+            </SizeReadout>
+            <StillControls value={stillOut} hasAlpha={sized?.alpha ?? true} onChange={setStillOut} />
+          </>
+        )}
+
         {problem && full && (
           <p className="error" role="alert">
             {problem}
           </p>
         )}
         <div className="tools-row editor-footer">
-          <button type="button" className="button quiet" disabled={!full || saving || (isPlain(current()) && !originalMoves.current)} onClick={() => void save(true)}>
+          <button type="button" className="button quiet" disabled={!full || saving || (isPlain(current()) && !originalMoves.current && plainStill)} onClick={() => void save(true)}>
             Save as copy
           </button>
-          <button type="button" className="button quiet" disabled={!full || saving || (!edited && isPlain(current()))} onClick={resetAll}>
+          <button type="button" className="button quiet" disabled={!full || saving || (!edited && isPlain(current()) && plainStill)} onClick={resetAll}>
             Reset to original
           </button>
         </div>

@@ -6,12 +6,13 @@ interface Job {
   bytes: Uint8Array;
   animated: boolean;
   target: Parameters<typeof shrink>[2];
+  choices: Parameters<typeof shrink>[3];
 }
 
 self.onmessage = async (event: MessageEvent<Job>) => {
-  const { id, bytes, animated, target } = event.data;
+  const { id, bytes, animated, target, choices } = event.data;
   try {
-    const result = await shrink(bytes, animated, target);
+    const result = await shrink(bytes, animated, target, choices);
     const transfer = result.bytes ? [result.bytes.buffer as ArrayBuffer] : [];
     (self as unknown as Worker).postMessage({ id, result }, transfer);
   } catch (error) {

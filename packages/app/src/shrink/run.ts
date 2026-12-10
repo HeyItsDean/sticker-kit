@@ -1,7 +1,7 @@
 // Running the engine for a list of stickers, and putting the results into the library.
 
 import type { Library, Recipe, Sticker, Undo } from '@stickerkit/core';
-import { shrink, type Outcome } from './engine';
+import { shrink, type Choices, type Outcome } from './engine';
 import { targetFor, type Target } from './presets';
 
 /** One sticker's result. `outcome.bytes` is held in memory until the person applies it. */
@@ -12,7 +12,7 @@ export interface Item {
 }
 
 export interface Runner {
-  run(bytes: Uint8Array, animated: boolean, target: Target): Promise<Outcome>;
+  run(bytes: Uint8Array, animated: boolean, target: Target, choices: Choices): Promise<Outcome>;
   stop(): void;
 }
 
@@ -39,7 +39,7 @@ export function makeRunner(): Runner {
   };
 
   return {
-    async run(bytes, animated, target) {
+    async run(bytes, animated, target, choices) {
       if (stopped) throw new Error('Stopped');
       const w = start();
       if (w) {
@@ -57,14 +57,14 @@ export function makeRunner(): Runner {
               reject = null;
               fail(new Error('WORKER'));
             };
-            w.postMessage({ id: 0, bytes: new Uint8Array(bytes), animated, target });
+            w.postMessage({ id: 0, bytes: new Uint8Array(bytes), animated, target, choices });
           });
         } catch (error) {
           if ((error as Error).message !== 'WORKER') throw error;
           // The worker couldn't run here: do this one, and the rest, on the main thread.
         }
       }
-      return shrink(bytes, animated, target, { stopped: () => stopped });
+      return shrink(bytes, animated, target, choices, { stopped: () => stopped });
     },
     stop() {
       stopped = true;
@@ -79,6 +79,9 @@ export interface Settings {
   target: Target;
   /** A moving picture's own limit, when the platform has one. */
   movingBytes?: number;
+  /** The format moving pictures must have, when the platform needs one. */
+  movingFormat?: 'gif' | 'webp' | 'apng';
+  choices: Choices;
 }
 
 /** Works through the stickers one by one, reporting each as it finishes. Stopping keeps what is already done. */
@@ -93,7 +96,8 @@ export async function shrinkAll(
     try {
       const file = await lib.file(sticker.id);
       if (!file) throw new Error('Not in your library any more');
-      const outcome = await runner.run(file.bytes, sticker.animated, targetFor(settings.target, settings.movingBytes, sticker.animated));
+      const choices = settings.movingFormat ? { ...settings.choices, moving: { ...settings.choices.moving, format: settings.movingFormat } } : settings.choices;
+      const outcome = await runner.run(file.bytes, sticker.animated, targetFor(settings.target, settings.movingBytes, sticker.animated), choices);
       onItem(index, { sticker, outcome });
     } catch (error) {
       if ((error as Error).message === 'Stopped') return;
@@ -111,7 +115,7 @@ export interface ApplyReport {
  * Puts the chosen results into the library. 'replace' swaps each sticker's picture (its previous picture is kept
  * behind it and the whole batch can be undone); 'copy' adds a smaller copy next to it and leaves the original alone.
  */
-export async function applyResults(lib: Library, items: Item[], mode: 'replace' | 'copy'): Promise<ApplyReport> {
+export async function applyResults(lib: Library, items: Item[], mode: 'replace' | 'copy', convert = false): Promise<ApplyReport> {
   const undos: Undo[] = [];
   let changed = 0;
   for (const { sticker, outcome } of items) {
@@ -122,7 +126,8 @@ export async function applyResults(lib: Library, items: Item[], mode: 'replace' 
       const recipe: Recipe = current?.recipe ?? { kind: sticker.animated ? 'gif' : 'picture', edit: {} };
       undos.push(await lib.applyEdit(sticker.id, { bytes, recipe }));
     } else {
-      const report = await lib.add([{ name: `${sticker.name} (small)`, bytes }], { tags: sticker.tags });
+      const label = convert ? { 'image/gif': 'GIF', 'image/webp': 'WebP', 'image/png': 'APNG', 'image/jpeg': 'JPEG' }[outcome.mime ?? 'image/gif'] : 'small';
+      const report = await lib.add([{ name: `${sticker.name} (${label})`, bytes }], { tags: sticker.tags });
       const id = report.added[0] ?? report.existing[0];
       if (!id) continue;
       for (const collectionId of await lib.collectionsOf(sticker.id)) await lib.addToCollection(collectionId, [id]);
