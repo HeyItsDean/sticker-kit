@@ -36,7 +36,11 @@ export type Message =
   | { type: 'records'; records: Records }
   | { type: 'want'; hashes: string[] }
   | { type: 'file'; hash: string; bytes: Uint8Array }
-  | { type: 'done' };
+  | { type: 'done' }
+  // One-time send of whole collections (see share.ts).
+  | { type: 'offer'; names: string[]; size: number }
+  | { type: 'reply'; accept: boolean }
+  | { type: 'bundle'; bytes: Uint8Array };
 
 /** Any way of getting messages to the other device, in order. `receive` rejects when the connection is gone. */
 export interface Transport {

@@ -6,3 +6,4 @@ export { sha256Hex } from './hash';
 export * from './backup';
 export * from './sync';
 export { decodeMask, encodeMask } from './mask-codec';
+export * from './share';

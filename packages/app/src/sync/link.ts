@@ -28,7 +28,7 @@ export type JoinRoom = (code: string, name: string) => Promise<RoomLike>;
 
 /** header length (4 bytes) + header JSON + file bytes (for a file message only). */
 export function encodeMessage(message: Message): Uint8Array {
-  const { bytes, ...header } = message.type === 'file' ? message : { ...message, bytes: undefined };
+  const { bytes, ...header } = 'bytes' in message ? message : { ...message, bytes: undefined };
   const head = new TextEncoder().encode(JSON.stringify(header));
   const body = bytes ?? new Uint8Array(0);
   const frame = new Uint8Array(4 + head.length + body.length);
@@ -44,7 +44,7 @@ export function decodeMessage(frame: Uint8Array): Message {
   if (4 + length > frame.length) throw new Error('Message cut short');
   const header = JSON.parse(new TextDecoder().decode(frame.subarray(4, 4 + length))) as Message;
   if (!header || typeof header.type !== 'string') throw new Error('Unreadable message');
-  if (header.type === 'file') return { ...header, bytes: new Uint8Array(frame.subarray(4 + length)) };
+  if (header.type === 'file' || header.type === 'bundle') return { ...header, bytes: new Uint8Array(frame.subarray(4 + length)) };
   return header;
 }
 
