@@ -363,6 +363,22 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
             <button type="button" className="icon-button" aria-label="Preview on light, dark and colour backgrounds" title="Preview on other backgrounds" disabled={!canvas.current} onClick={() => setPreviewing(true)}>
               <Icon name="eye" />
             </button>
+            <button type="button" className="icon-button" aria-label="Save as copy" title="Save as copy" disabled={!ready || saving || isNeutralGif(edit)} onClick={() => void save(true)}>
+              <Icon name="copy" />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Reset to original"
+              title="Reset to original"
+              disabled={!ready || saving || (isNeutralGif(edit) && !record.source)}
+              onClick={() => {
+                setEdit(NEUTRAL_GIF);
+                setRatio(null);
+              }}
+            >
+              <Icon name="undo" />
+            </button>
             <button type="button" className="button primary" disabled={!changed || !ready || saving} onClick={() => void save(false)}>
               <Icon name="check" />
               <span>{saving ? 'Saving' : 'Save'}</span>
@@ -570,22 +586,6 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
             {problem}
           </p>
         )}
-        <div className="tools-row editor-footer">
-          <button type="button" className="button quiet" disabled={!ready || saving || isNeutralGif(edit)} onClick={() => void save(true)}>
-            Save as copy
-          </button>
-          <button
-            type="button"
-            className="button quiet"
-            disabled={!ready || saving || (isNeutralGif(edit) && !record.source)}
-            onClick={() => {
-              setEdit(NEUTRAL_GIF);
-              setRatio(null);
-            }}
-          >
-            Reset to original
-          </button>
-        </div>
       </section>
 
       <nav className="editor-tools" aria-label="Editing tools">
