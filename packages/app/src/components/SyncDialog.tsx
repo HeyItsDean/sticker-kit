@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { receiveCollections, runSync, sendCollections, type Library, type Offer, type SyncReport } from '@stickerkit/core';
+import { receiveCollections, runSync, sendCollections, type Library, type Offer, type SyncProgress, type SyncReport } from '@stickerkit/core';
 import { makeCode, normalizeCode, pairingPayload } from '../sync/code';
 import { qrImage } from '../sync/qr';
-import { openLink, type Link } from '../sync/link';
+import { LINGER_MS, openLink, type Link } from '../sync/link';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
 import { QrScanner } from './QrScanner';
@@ -22,7 +22,62 @@ type Phase =
   | { step: 'offer'; offer: Offer }
   | { step: 'done'; report: SyncReport }
   | { step: 'sent'; message: string }
-  | { step: 'error'; message: string };
+  | { step: 'error'; message: string; code: string; host: boolean };
+
+interface LogLine {
+  at: number;
+  text: string;
+  level: 'info' | 'warn' | 'error';
+}
+
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/** What is happening and what has happened, so a stuck sync can be told apart from a slow one. */
+function Progress({ now, progress, lines, running }: { now: LogLine | undefined; progress: SyncProgress | null; lines: LogLine[]; running: boolean }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  void tick;
+  const quiet = running && now ? Math.round((Date.now() - now.at) / 1000) : 0;
+  const total = progress?.total;
+  return (
+    <>
+      {progress && <p className="update-status">{progress.text}…</p>}
+      {total ? <progress className="bar" aria-label={progress?.text} value={progress?.done ?? 0} max={total} /> : running ? <progress className="bar" aria-label="Working" /> : null}
+      {total ? <p className="hint">{progress?.done ?? 0} of {total}</p> : null}
+      {running && quiet >= 10 && <p className="hint">Nothing new for {quiet}s. Slow connection, or the other device is busy.</p>}
+      <LogView lines={lines} />
+    </>
+  );
+}
+
+function LogView({ lines }: { lines: LogLine[] }) {
+  const [copied, setCopied] = useState(false);
+  if (!lines.length) return null;
+  const text = lines.map((l) => `${clock(l.at)}  ${l.text}`).join('\n');
+  return (
+    <details className="sync-log">
+      <summary>Details ({lines.length})</summary>
+      <ol className="sync-log-lines">
+        {lines.map((l, i) => (
+          <li key={i} className={l.level === 'info' ? undefined : l.level === 'error' ? 'error' : 'hint'}>
+            <time>{clock(l.at)}</time> {l.text}
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        className="button"
+        onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined)}
+      >
+        {copied ? 'Copied' : 'Copy log'}
+      </button>
+    </details>
+  );
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -44,6 +99,9 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
   const link = useRef<Link | null>(null);
   const answer = useRef<((accept: boolean) => void) | null>(null);
   const send = mode.type === 'send';
+  const [lines, setLines] = useState<LogLine[]>([]);
+  const [progress, setProgress] = useState<SyncProgress | null>(null);
+  const log = (text: string, level: LogLine['level'] = 'info') => setLines((all) => [...all, { at: Date.now(), text, level }]);
 
   useEffect(
     () => () => {
@@ -55,10 +113,15 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
 
   async function start(code: string, host = false) {
     abort.current = new AbortController();
+    setLines([]);
+    setProgress(null);
+    log(host ? 'Showing a code, waiting for the other device' : 'Connecting with the code');
     setPhase({ step: 'waiting', code, host });
+    let finished = false;
     try {
-      link.current = await openLink(code, { signal: abort.current.signal });
+      link.current = await openLink(code, { signal: abort.current.signal, log });
       setPhase({ step: 'syncing' });
+      log('Sync started');
       if (mode.type === 'send') {
         const result = await sendCollections(lib, link.current.transport, mode.ids);
         setPhase({ step: 'sent', message: result.accepted ? 'Sent.' : 'The other device said no thanks.' });
@@ -70,14 +133,23 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
         const added = got?.report.added.length ?? 0;
         setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
       } else {
-        const report = await runSync(lib, link.current.transport);
+        let last = '';
+        const report = await runSync(lib, link.current.transport, Date.now, (p) => {
+          setProgress(p);
+          // The log gets each new step once, not every file.
+          if (p.text !== last) log(p.text + (p.total ? ` (${p.total})` : ''));
+          last = p.text;
+        });
+        log(`Finished: received ${report.filesReceived}, sent ${report.filesSent} pictures`);
         setPhase({ step: 'done', report });
       }
+      finished = true;
     } catch (problem) {
       if (abort.current.signal.aborted) return;
-      setPhase({ step: 'error', message: (problem as Error).message });
+      log((problem as Error).message, 'error');
+      setPhase({ step: 'error', message: (problem as Error).message, code, host });
     } finally {
-      await link.current?.close();
+      await link.current?.close(finished ? LINGER_MS : 0);
       link.current = null;
     }
   }
@@ -145,6 +217,7 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
             <img className="pair-qr" src={qrImage(pairingPayload(phase.code.replace('-', '')))} alt="QR code to scan from the other device" />
             <p className="pair-code" aria-label={`Code ${phase.code.split('').join(' ')}`}>{phase.code}</p>
             <p className="hint">Waiting for the other device. This stops after two minutes.</p>
+            <LogView lines={lines} />
             <div className="row">
               <button type="button" className="button" onClick={startOver}>
                 Cancel
@@ -158,6 +231,7 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
             <p className="update-status">Connecting to the other device…</p>
             <progress className="bar" aria-label="Connecting" />
             <p className="hint">Keep Sticker Kit open on both devices. This stops after two minutes.</p>
+            <LogView lines={lines} />
             <div className="row">
               <button type="button" className="button" onClick={startOver}>
                 Cancel
@@ -180,8 +254,8 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
 
         {phase.step === 'syncing' && (
           <>
-            <p className="update-status">Syncing…</p>
-            <progress className="bar" aria-label="Syncing" />
+            {!progress && <p className="update-status">Syncing…</p>}
+            <Progress now={lines[lines.length - 1]} progress={progress} lines={lines} running />
           </>
         )}
 
@@ -207,7 +281,12 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
 
         {phase.step === 'sent' && <p className="update-status">{phase.message}</p>}
 
-        {phase.step === 'done' && <p className="update-status">{summary(phase.report)}</p>}
+        {phase.step === 'done' && (
+          <>
+            <p className="update-status">{summary(phase.report)}</p>
+            <LogView lines={lines} />
+          </>
+        )}
 
         {phase.step === 'error' && (
           <>
@@ -215,10 +294,14 @@ export function SyncDialog({ lib, mode = { type: 'sync' }, onClose }: Props) {
               <span className="error">{phase.message}</span>
             </p>
             <div className="row">
+              <button type="button" className="button primary" onClick={() => void start(phase.code, phase.host)}>
+                Retry
+              </button>
               <button type="button" className="button" onClick={startOver}>
-                Try again
+                Start over
               </button>
             </div>
+            <LogView lines={lines} />
           </>
         )}
       </div>

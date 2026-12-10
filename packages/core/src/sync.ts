@@ -61,6 +61,15 @@ export interface SyncReport {
 
 export const PROTOCOL = 1;
 
+/** What a sync is busy with right now, for showing the person. `done` and `total` are set when counting things. */
+export interface SyncProgress {
+  phase: 'hello' | 'comparing' | 'records' | 'merging' | 'files-in' | 'files-out' | 'finishing';
+  /** One plain sentence about this step, also fit for a log. */
+  text: string;
+  done?: number;
+  total?: number;
+}
+
 const membershipKey = (m: { collectionId: string; stickerId: string }) => `${m.collectionId}|${m.stickerId}`;
 const HASH = /^[0-9a-f]{64}$/;
 
@@ -279,7 +288,7 @@ export async function missingHashes(lib: Library): Promise<string[]> {
  * Brings this library and the one on the other end of `transport` to the same state. Both devices run it at the
  * same time. Safe to run again after an interruption: it only ever moves what is still different.
  */
-export async function runSync(lib: Library, transport: Transport, now: () => number = Date.now): Promise<SyncReport> {
+export async function runSync(lib: Library, transport: Transport, now: () => number = Date.now, onProgress: (progress: SyncProgress) => void = () => undefined): Promise<SyncReport> {
   const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0 };
   const expect = async <T extends Message['type']>(type: T): Promise<Extract<Message, { type: T }>> => {
     const message = await transport.receive();
@@ -287,6 +296,7 @@ export async function runSync(lib: Library, transport: Transport, now: () => num
     return message as Extract<Message, { type: T }>;
   };
 
+  onProgress({ phase: 'hello', text: 'Saying hello to the other device' });
   await transport.send({ type: 'hello', protocol: PROTOCOL, now: now() });
   const hello = await expect('hello');
   if (hello.protocol !== PROTOCOL) throw new Error('The other device uses a different sync version');
@@ -295,24 +305,34 @@ export async function runSync(lib: Library, transport: Transport, now: () => num
   const gap = hello.now - now();
   const skew = Math.abs(gap) < 5000 ? 0 : Math.round(gap / 1000) * 1000;
 
+  const count = (x: Summary) => `${x.stickers.length} stickers, ${x.collections.length} collections`;
   const mine = await buildSummary(lib);
+  onProgress({ phase: 'comparing', text: `Comparing libraries (this device: ${count(mine)})` });
   await transport.send({ type: 'summary', summary: mine });
   const theirs = (await expect('summary')).summary;
+  onProgress({ phase: 'comparing', text: `Other device has ${count(theirs)}` });
 
   const send = {
     stickers: wantedFrom(mine.stickers, theirs.stickers, skew),
     collections: wantedFrom(mine.collections, theirs.collections, skew),
     memberships: wantedFrom(mine.memberships, theirs.memberships, skew),
   };
-  await transport.send({ type: 'records', records: await exportRecords(lib, send) });
-  Object.assign(report, await applyRecords(lib, (await expect('records')).records, skew));
+  const outgoing = await exportRecords(lib, send);
+  onProgress({ phase: 'records', text: `Sending ${outgoing.stickers.length} stickers, ${outgoing.collections.length} collections that are new or newer here` });
+  await transport.send({ type: 'records', records: outgoing });
+  const incoming = (await expect('records')).records;
+  onProgress({ phase: 'merging', text: `Merging ${incoming.stickers.length} stickers, ${incoming.collections.length} collections from the other device` });
+  Object.assign(report, await applyRecords(lib, incoming, skew));
 
   const missing = await missingHashes(lib);
   await transport.send({ type: 'want', hashes: missing });
   const requested = (await expect('want')).hashes;
   const asked = new Set(missing);
+  let sent = 0;
 
   for (const hash of requested) {
+    onProgress({ phase: 'files-out', text: `Sending pictures to the other device`, done: sent, total: requested.length });
+    sent++;
     if (typeof hash !== 'string' || !HASH.test(hash)) continue;
     const blob = await lib.db.blobs.get(hash);
     if (!blob || blob.bytes.length > MAX_FILE_BYTES) continue;
@@ -321,13 +341,17 @@ export async function runSync(lib: Library, transport: Transport, now: () => num
   }
   await transport.send({ type: 'done' });
 
+  let got = 0;
   for (;;) {
+    onProgress({ phase: 'files-in', text: missing.length ? 'Receiving pictures from the other device' : 'Waiting for the other device to finish', done: got, total: missing.length });
     const message = await transport.receive();
     if (message.type === 'done') break;
+    got++;
     if (message.type !== 'file') throw new Error(`Sync out of step: got ${message.type} while receiving files`);
     // Only files we asked for, and only if the bytes really are what the hash says.
     if (asked.has(message.hash) && (await lib.receiveFile(message.hash, message.bytes))) report.filesReceived++;
   }
+  onProgress({ phase: 'finishing', text: 'All done' });
   return report;
 }
 

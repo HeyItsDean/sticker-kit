@@ -75,6 +75,15 @@ describe('syncing two libraries', () => {
     }
   });
 
+  test('reports each step and counts files as they move', async () => {
+    await a.add([file('Cat.gif', 'anim.gif'), file('Dog.png', 'still.png')]);
+    const [ta, tb] = link();
+    const seen: { phase: string; done?: number; total?: number }[] = [];
+    await Promise.all([runSync(a, ta, () => Date.now(), (p) => seen.push(p)), runSync(b, tb)]);
+    expect(new Set(seen.map((p) => p.phase))).toEqual(new Set(['hello', 'comparing', 'records', 'merging', 'files-out', 'files-in', 'finishing']));
+    expect(seen.filter((p) => p.phase === 'files-out').map((p) => [p.done, p.total])).toEqual([[0, 2], [1, 2]]);
+  });
+
   test('changes to different stickers on both sides all survive', async () => {
     const { added } = await a.add([file('One.png', 'still.png'), file('Two.gif', 'anim.gif')]);
     await sync();
