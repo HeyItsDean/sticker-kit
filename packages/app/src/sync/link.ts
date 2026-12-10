@@ -60,12 +60,34 @@ export function decodeMessage(frame: Uint8Array): Message {
   return header;
 }
 
+/** Whether the page is in the background. A hidden page is throttled by the browser, so silence then is not a stall. */
+export interface Visibility {
+  hidden(): boolean;
+  /** Calls back when the page comes to the front again. Returns a way to stop. */
+  onVisible(callback: () => void): () => void;
+}
+
+export const pageVisibility: Visibility = {
+  hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  onVisible(callback) {
+    if (typeof document === 'undefined') return () => undefined;
+    const listener = () => document.visibilityState === 'visible' && callback();
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
+  },
+};
+
 /** Turns an open room with one other device into a Transport. */
-export function roomTransport(room: RoomLike, { stallMs = STALL_MS, log }: { stallMs?: number; log?: LinkLog } = {}): Transport & { fail(error: Error): void } {
+export function roomTransport(
+  room: RoomLike,
+  { stallMs = STALL_MS, log, visibility = pageVisibility }: { stallMs?: number; log?: LinkLog; visibility?: Visibility } = {},
+): Transport & { fail(error: Error): void; stop(): void } {
   const action = room.makeAction('sync');
   let lastSeen = Date.now();
   const seen = () => (lastSeen = Date.now());
   action.onReceiveProgress?.(seen);
+  // Time spent in the background does not count, and coming back gives the connection a fresh start.
+  const stopWatching = visibility.onVisible(seen);
   const queue: Message[] = [];
   const waiting: { resolve(message: Message): void; reject(error: Error): void }[] = [];
   let failure: Error | null = null;
@@ -90,6 +112,7 @@ export function roomTransport(room: RoomLike, { stallMs = STALL_MS, log }: { sta
 
   return {
     fail,
+    stop: stopWatching,
     async send(message) {
       if (failure) throw failure;
       log?.(`Sent ${message.type}${'bytes' in message ? ` (${Math.ceil(message.bytes.length / 1024)} KB)` : ''}`);
@@ -114,6 +137,7 @@ export function roomTransport(room: RoomLike, { stallMs = STALL_MS, log }: { sta
         // A silent other device must not leave the screen on "Syncing…" forever.
         seen();
         const watch = setInterval(() => {
+          if (visibility.hidden()) return void seen();
           if (Date.now() - lastSeen > stallMs) fail(new Error(`Nothing has arrived from the other device for ${Math.round(stallMs / 1000)} seconds. Check that Sticker Kit is still open on both, then try again.`));
         }, Math.min(1000, stallMs));
         waiting.push(entry);
@@ -167,6 +191,7 @@ export async function openLink(
   void room.ready?.then(() => log?.('Introduction servers reached'), () => undefined);
   const close = async () => {
     closed = true;
+    transport.stop();
     await room.leave().catch(() => undefined);
   };
 

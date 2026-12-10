@@ -13,6 +13,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(WhatsAppPlugin.class);
         registerPlugin(FileClipboardPlugin.class);
+        registerPlugin(KeepAwakePlugin.class);
+        registerPlugin(BlePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

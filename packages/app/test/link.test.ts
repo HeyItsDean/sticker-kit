@@ -113,6 +113,20 @@ describe('roomTransport', () => {
     for (let i = 0; i < 5; i++) await a.send({ type: 'want', hashes: [String(i)] });
     for (let i = 0; i < 5; i++) expect(await b.receive()).toEqual({ type: 'want', hashes: [String(i)] });
   });
+
+  test('silence while the page is in the background is not a stall, and coming back starts the count again', async () => {
+    const { rooms } = pair();
+    let hidden = true;
+    let show: () => void = () => undefined;
+    const visibility = { hidden: () => hidden, onVisible: (cb: () => void) => ((show = cb), () => undefined) };
+    const b = roomTransport(rooms[1], { stallMs: 30, visibility });
+    const waiting = b.receive();
+    const outcome = Promise.race([waiting.then(() => 'arrived', (e: Error) => e.message), new Promise((r) => setTimeout(() => r('still waiting'), 120))]);
+    expect(await outcome).toBe('still waiting');
+    hidden = false;
+    show();
+    await expect(waiting).rejects.toThrow(/Nothing has arrived/);
+  });
 });
 
 import jsQR from 'jsqr';

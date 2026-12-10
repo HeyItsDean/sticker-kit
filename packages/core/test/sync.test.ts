@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { Library } from '../src/library';
-import { buildSummary, runSync, wantedFrom, type Message, type Transport } from '../src/sync';
+import { PROTOCOL, buildSummary, runSync, wantedFrom, type Message, type Transport } from '../src/sync';
 import { sha256Hex } from '../src/hash';
 import { fixture } from './helpers';
 
@@ -81,7 +81,53 @@ describe('syncing two libraries', () => {
     const seen: { phase: string; done?: number; total?: number }[] = [];
     await Promise.all([runSync(a, ta, () => Date.now(), (p) => seen.push(p)), runSync(b, tb)]);
     expect(new Set(seen.map((p) => p.phase))).toEqual(new Set(['hello', 'comparing', 'records', 'merging', 'files-out', 'files-in', 'finishing']));
-    expect(seen.filter((p) => p.phase === 'files-out').map((p) => [p.done, p.total])).toEqual([[0, 2], [1, 2]]);
+    const out = seen.filter((p) => p.phase === 'files-out');
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.every((p) => p.total === 2)).toBe(true);
+    expect(Math.max(...out.map((p) => p.done!))).toBe(2);
+  });
+
+  test('tells both sides how many bytes are coming, and counts them as they arrive', async () => {
+    await a.add([file('Cat.gif', 'anim.gif'), file('Dog.png', 'still.png')]);
+    const [ta, tb] = link();
+    const seen: { bytesDone?: number; bytesTotal?: number }[] = [];
+    await Promise.all([runSync(a, ta), runSync(b, tb, () => Date.now(), (p) => seen.push(p))]);
+    const withBytes = seen.filter((p) => p.bytesTotal);
+    const final = withBytes[withBytes.length - 1];
+    expect(final.bytesTotal).toBe(fixture('anim.gif').length + fixture('still.png').length);
+    expect(final.bytesDone).toBe(final.bytesTotal);
+  });
+
+  test('a picture that arrives damaged is skipped and fetched by the next sync', async () => {
+    const { added } = await a.add([file('Cat.gif', 'anim.gif')]);
+    const [ta, tb] = link();
+    const damaging: Transport = {
+      send: (m) => tb.send(m),
+      receive: async () => {
+        const m = await tb.receive();
+        return m.type === 'file' ? { ...m, bytes: new Uint8Array(m.bytes.length) } : m;
+      },
+    };
+    const [, report] = await Promise.all([runSync(a, ta), runSync(b, damaging)]);
+    expect(report).toMatchObject({ filesFailed: 1, filesReceived: 0 });
+    expect(await b.file(added[0])).toBeNull();
+    const [again] = await sync();
+    expect(again).toBeDefined();
+    expect((await b.file(added[0]))?.sticker.id).toBe(added[0]);
+  });
+
+  test('a connection that drops mid-transfer resumes: what already arrived is not sent again', async () => {
+    const names6 = ['anim.gif', 'anim.png', 'anim.webp', 'lossy.webp', 'photo.jpg', 'still.gif'];
+    const { added } = await b.add(names6.map((n) => file(n, n)));
+    // The side holding the pictures loses its connection partway through sending them.
+    const [ta, tb] = link({ dropAfterB: 6 });
+    await Promise.allSettled([runSync(a, ta), runSync(b, tb)]);
+    const arrived = (await Promise.all(added.map((id) => a.file(id)))).filter(Boolean).length;
+    expect(arrived).toBeLessThan(added.length);
+    const [again] = await sync();
+    // Only the pictures still missing were sent the second time.
+    expect(again.filesSent + again.filesReceived).toBe(added.length - arrived);
+    for (const id of added) expect(await a.file(id)).not.toBeNull();
   });
 
   test('changes to different stickers on both sides all survive', async () => {
@@ -205,7 +251,7 @@ describe('syncing two libraries', () => {
     const [ta, tb] = link();
     const bad = runSync(b, tb);
     await ta.receive();
-    await ta.send({ type: 'hello', protocol: 1, now: Date.now() });
+    await ta.send({ type: 'hello', protocol: PROTOCOL, now: Date.now() });
     await ta.receive();
     await ta.send({ type: 'summary', summary: { stickers: [], collections: [], memberships: [] } });
     await ta.receive();
