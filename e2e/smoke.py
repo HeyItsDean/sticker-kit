@@ -85,6 +85,7 @@ with sync_playwright() as p:
 
     page.get_by_role("button", name="Happy blob", exact=True).click()
     panel = page.get_by_role("complementary", name="Details for Happy blob")
+    panel.get_by_text("Details", exact=True).click()
     panel.get_by_role("textbox", name="Add a tag").fill("Party, yay")
     panel.get_by_role("textbox", name="Add a tag").press("Enter")
     expect(panel.get_by_role("button", name="Remove tag party")).to_be_visible()
@@ -157,6 +158,9 @@ with sync_playwright() as p:
 
     page.get_by_role("button", name="Stickers", exact=True).click()
     page.get_by_role("button", name="Star struck", exact=True).click()
+    details = page.get_by_role("complementary", name="Details for Star struck").get_by_text("Details", exact=True)
+    if not page.get_by_role("button", name="Delete sticker").is_visible():
+        details.click()
     page.get_by_role("button", name="Delete sticker").click()
     expect(tiles(page)).to_have_count(7)
     page.get_by_role("button", name="Undo").click()
