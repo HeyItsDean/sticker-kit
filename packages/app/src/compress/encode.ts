@@ -5,6 +5,7 @@ import { encodeGifSmall, gifTimes } from './gifout';
 import { breathe, thin, type Frame } from './frames';
 import type { Output } from './options';
 import { encodePng } from './png';
+import { optimisePng } from './pngOptimize';
 import { encodeWebpMoving, type WebpSettings } from './webpout';
 
 export type Format = 'gif' | 'webp' | 'apng';
@@ -12,6 +13,10 @@ export type Format = 'gif' | 'webp' | 'apng';
 export interface Control {
   stopped?: () => boolean;
   progress?: (fraction: number) => void;
+  /** A size worked out early from a quick try, before the real one is ready. */
+  estimate?: (bytes: number) => void;
+  /** Frames (by position) whose finished pixels are wanted back, to measure quality. Only APNG needs asking. */
+  sample?: number[];
 }
 
 export const check = (c: Control) => {
@@ -36,20 +41,23 @@ export interface Encoded {
   height: number;
   frames: number;
   detail: string;
+  /** The pixels of the asked-for frames exactly as the file shows them (APNG only; other formats are decoded). */
+  shown?: Map<number, Uint8ClampedArray>;
 }
 
 /** WebP effort: slow settings only for the file that is kept. */
 export type Effort = 'search' | 'final';
 
 function webpSettings(o: Output, repeats: number, effort: Effort, override?: Partial<WebpSettings>): WebpSettings {
-  return { lossless: o.lossless, quality: o.quality, nearLossless: 100, effort: effort === 'final' ? 6 : 3, repeats, ...override };
+  return { lossless: o.lossless, quality: o.quality, nearLossless: o.lossless ? o.nearLossless : 100, effort: effort === 'final' ? 6 : 3, repeats, ...override };
 }
 
 export function describe(format: Format, o: Output, width: number, height: number, frames: number, override?: Partial<WebpSettings>): string {
   const parts: string[] = [];
   const lossless = override?.lossless ?? o.lossless;
   const q = override?.quality ?? o.quality;
-  if (format === 'webp') parts.push(lossless ? ((override?.nearLossless ?? 100) < 100 ? `WebP near-lossless ${override!.nearLossless}` : 'WebP lossless') : `WebP ${q}%`);
+  const near = override?.nearLossless ?? (o.lossless ? o.nearLossless : 100);
+  if (format === 'webp') parts.push(lossless ? (near < 100 ? `WebP near-lossless ${near}` : 'WebP lossless') : `WebP ${q}%${override?.mixed ? ' (mixed)' : ''}`);
   if (format === 'gif') parts.push(`GIF ${o.colors} colours`);
   if (format === 'apng') parts.push(o.lossless ? 'APNG full colour' : `APNG ${o.colors} colours`);
   parts.push(`${width} × ${height} px`);
@@ -63,14 +71,26 @@ export async function encodeAs(format: Format, picture: Picture, o: Output, effo
   const { width, height, repeats } = picture;
   const frames = picture.frames;
   let bytes: Uint8Array;
+  let shown: Map<number, Uint8ClampedArray> | undefined;
   if (format === 'gif') {
-    bytes = encodeGifSmall(gifTimes(frames), width, height, { colors: Math.max(8, Math.min(256, o.colors)), dither: o.dither, smoothing: o.smoothing, repeats });
+    bytes = encodeGifSmall(gifTimes(frames), width, height, { colors: Math.max(8, Math.min(256, o.colors)), dither: o.dither, smoothing: o.smoothing, repeats, alphaCutoff: o.alphaCutoff });
   } else if (format === 'apng') {
-    bytes = encodePng(frames, width, height, { colors: o.lossless ? 0 : Math.max(8, Math.min(256, o.colors)), dither: o.dither, smoothing: o.smoothing, repeats });
+    const want = control.sample;
+    if (want) shown = new Map();
+    bytes = encodePng(frames, width, height, {
+      colors: o.lossless ? 0 : Math.max(8, Math.min(256, o.colors)),
+      dither: o.dither,
+      smoothing: o.smoothing,
+      repeats,
+      alphaCutoff: o.alphaCutoff,
+      ...(want && { shown: (k: number, rgba: Uint8ClampedArray) => void (want.includes(k) && shown!.set(k, rgba)) }),
+    });
+    // A lossless pass over the finished file (same pixels, smaller). Only for the kept file, not for every try.
+    if (effort === 'final') bytes = await optimisePng(bytes);
   } else {
     bytes = await encodeWebpMoving(frames, width, height, webpSettings(o, repeats, effort, override), control.stopped);
   }
-  return { bytes, format, width, height, frames: frames.length, detail: describe(format, o, width, height, frames.length, override) };
+  return { bytes, format, width, height, frames: frames.length, detail: describe(format, o, width, height, frames.length, override), shown };
 }
 
 export interface Fit {
@@ -182,8 +202,9 @@ export async function fitInto(picture: Picture, format: Format, o: Output, fit: 
     return encodeAs(format, { ...base, frames }, out, effort, control, r.webp);
   };
 
-  // Only WebP has a slower, smaller setting worth running once the level is chosen.
+  // WebP has a slower, smaller setting worth running once the level is chosen, and APNG gets a lossless pass.
   const finish = async (index: number, searched: Encoded): Promise<Encoded> => {
+    if (format === 'apng') return { ...searched, bytes: await optimisePng(searched.bytes) };
     if (format !== 'webp') return searched;
     const slow = await attempt(index, 'final');
     return slow.bytes.length <= searched.bytes.length ? slow : searched;

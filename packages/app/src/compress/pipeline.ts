@@ -7,6 +7,10 @@ import { check, EXT, MIME, encodeAs, fitInto, type Control, type Format, type Pi
 import { breathe, eachFrameOf, inspectAnimation, thin, type Animation, type Frame } from './frames';
 import { NEUTRAL_OUTPUT, isPlainOutput, type Output } from './options';
 import { buildWebp, parseWebp } from './webp';
+import { analyseFrames, type Content } from './analyze';
+import type { Quality } from './measure';
+import { estimateMoving, framesToMeasure, measureMoving } from './verify';
+import type { WebpSettings } from './webpout';
 
 export interface Rendered {
   bytes: Uint8Array;
@@ -19,6 +23,28 @@ export interface Rendered {
   /** False when a wanted file size could not be reached. */
   fits: boolean;
   detail: string;
+  /** How close the file looks to the picture it was made from. Null when it could not be measured. */
+  quality?: Quality | null;
+  /** What the picture is made of, as the encoder saw it. */
+  content?: Content['kind'];
+}
+
+/**
+ * Ways to store a WebP that suit what the picture is, for when nothing was chosen by hand. The smallest wins.
+ * Flat artwork: lossless, or lossy and lossless frame by frame. Gradients: near-lossless too. Photographs: lossy only,
+ * because lossless is never close for them and trying it only costs time.
+ */
+export function webpCandidates(content: Content, o: Output): Partial<WebpSettings>[] {
+  if (o.lossless) return [{ hint: content.kind === 'photo' ? 'photo' : 'graph' }];
+  switch (content.kind) {
+    case 'pixel':
+    case 'flat':
+      return [{ lossless: true, nearLossless: 100, hint: 'graph' }, { mixed: true, hint: 'graph' }];
+    case 'gradient':
+      return [{ lossless: true, nearLossless: 60, hint: 'default' }, { mixed: true }];
+    default:
+      return [{ hint: 'photo' }];
+  }
 }
 
 /** Sensible settings for a format when the person has not picked any: a conversion should just work and come out small. */
@@ -94,22 +120,33 @@ export async function renderAnimation(original: Uint8Array, edit: GifEdit, contr
   const { format, out } = resolve(edit.out, anim);
   const thinned = out.fps || out.every > 1 ? { ...picture, frames: thin(picture.frames, out.fps, out.every) } : picture;
   control.progress?.(0.15);
+  const content = analyseFrames(thinned.frames, thinned.width, thinned.height);
+  const auto = format === 'webp' && untouched(edit.out) && !out.targetBytes;
+  const candidates = auto ? webpCandidates(content, out) : [format === 'webp' ? { hint: out.lossless ? (content.kind === 'photo' ? ('photo' as const) : ('graph' as const)) : ('default' as const) } : {}];
+  control.estimate?.(await estimateMoving(thinned, format, out, control, candidates[0]));
+  const ask: Control = { ...control, sample: format === 'apng' ? framesToMeasure(thinned.frames.length) : undefined };
   let encoded;
   let fits = true;
   if (out.targetBytes) {
-    const r = await fitInto(thinned, format, out, { maxBytes: out.targetBytes, maxSide: null, square: false }, control);
+    const r = await fitInto(thinned, format, out, { maxBytes: out.targetBytes, maxSide: null, square: false }, ask);
     encoded = r.result;
     fits = r.fits;
   } else {
-    encoded = await encodeAs(format, thinned, out, 'final', control);
-    // Flat artwork is usually smaller lossless, photos lossy. When nothing was chosen, both are tried and the smaller kept.
-    if (format === 'webp' && untouched(edit.out) && !out.lossless) {
-      const lossless = await encodeAs(format, thinned, { ...out, lossless: true }, 'final', control);
-      if (lossless.bytes.length < encoded.bytes.length) encoded = lossless;
+    // Several ways to store flat artwork are tried quickly, then the smallest is made again with the slow, small settings.
+    // Photographs get just the one.
+    let pick = candidates[0];
+    if (candidates.length > 1) {
+      const quick: Awaited<ReturnType<typeof encodeAs>>[] = [];
+      for (const override of candidates) quick.push(await encodeAs(format, thinned, out, 'search', ask, override));
+      const at = quick.reduce((best, r, i) => (r.bytes.length < quick[best].bytes.length ? i : best), 0);
+      pick = candidates[at];
+      encoded = quick[at];
     }
+    const slow = await encodeAs(format, thinned, out, 'final', ask, pick);
+    if (!encoded || slow.bytes.length <= encoded.bytes.length) encoded = slow;
   }
-  control.progress?.(1);
-  return { bytes: encoded.bytes, mime: MIME[format], ext: EXT[format], format, width: encoded.width, height: encoded.height, frames: encoded.frames, fits, detail: encoded.detail };
+  const quality = await measureMoving(thinned, encoded!);
+  return { bytes: encoded!.bytes, mime: MIME[format], ext: EXT[format], format, width: encoded!.width, height: encoded!.height, frames: encoded!.frames, fits, detail: encoded!.detail, quality, content: content.kind };
 }
 
 /** One frame with the crop and size of the edit applied, as plain pixels. Null when there is no such frame. */

@@ -1,6 +1,7 @@
 // Running the engine for a list of stickers, and putting the results into the library.
 
-import type { Library, Recipe, Sticker, Undo } from '@stickerkit/core';
+import { inspectMedia, type Library, type Recipe, type Sticker, type Undo } from '@stickerkit/core';
+import { masterOf } from '../compress/master';
 import { shrink, type Choices, type Outcome } from './engine';
 import { movingFormatFor, type MovingFormat, type MovingRule, type Target } from './presets';
 
@@ -98,12 +99,14 @@ export async function shrinkAll(
 ): Promise<void> {
   for (const [index, sticker] of stickers.entries()) {
     try {
-      const file = await lib.file(sticker.id);
+      // Always squeezed from the best file there is (the untouched original when the sticker was only ever compressed).
+      const file = await masterOf(lib, sticker);
       if (!file) throw new Error('Not in your library any more');
-      const rule = sticker.animated ? settings.moving : undefined;
-      const format = settings.movingFormat ?? (rule ? movingFormatFor(rule, ownMovingFormat(sticker.mime)) : undefined);
+      const animated = file.animated || sticker.animated;
+      const rule = animated ? settings.moving : undefined;
+      const format = settings.movingFormat ?? (rule ? movingFormatFor(rule, ownMovingFormat(inspectMedia(file.bytes)?.mime ?? sticker.mime)) : undefined);
       const choices = format ? { ...settings.choices, moving: { ...settings.choices.moving, format } } : settings.choices;
-      const outcome = await runner.run(file.bytes, sticker.animated, rule?.target ?? settings.target, choices);
+      const outcome = await runner.run(file.bytes, animated, rule?.target ?? settings.target, choices);
       onItem(index, { sticker, outcome });
     } catch (error) {
       if ((error as Error).message === 'Stopped') return;

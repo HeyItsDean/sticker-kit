@@ -64,10 +64,12 @@ These are the tricks the best tools use, and which ones Sticker Kit does.
 
 | Trick | What it is | In Sticker Kit |
 | --- | --- | --- |
-| Lossy WebP | libwebp (VP8 key frames), quality 1 to 100, `method` 0 to 6 effort | Yes, libwebp compiled to WebAssembly ([jSquash](https://github.com/discourse/jSquash), Squoosh's codecs). Sharp YUV on, softer alpha |
-| Lossless WebP | libwebp's lossless mode. Often best for flat art | Yes, and tried automatically beside lossy when you have not chosen |
-| Near-lossless | Lossless with tiny pixel changes allowed for a smaller file ([cwebp options](https://developers.google.com/speed/webp/docs/cwebp)) | Used as a step when a lossless file has to fit a size |
-| Palette quantising | Pick the best 16 to 256 colours, map every pixel to them. What pngquant and gifski do | Yes, for GIF, APNG and PNG |
+| Lossy WebP | libwebp (VP8 key frames), quality 1 to 100, `method` 0 to 6 effort | Yes, libwebp compiled to WebAssembly ([jSquash](https://github.com/discourse/jSquash), Squoosh's codecs). Method 6 for the kept file, sharp YUV on, see-through layer at full quality (`alpha_quality` 100, best alpha filtering), image hint set from what the picture is |
+| Lossless WebP | libwebp's lossless mode. Often best for flat art | Yes. Flat artwork and gradients try it automatically beside lossy; photographs skip it (it is never close for them and costs time) |
+| Lossy and lossless frames mixed | Each frame of an animated WebP is stored whichever way is smaller (libwebp's animation tool calls this `min_size` / mixed mode) | Yes, automatically for gradients, and as one of the tries for flat animations |
+| Near-lossless | Lossless with tiny pixel changes allowed for a smaller file ([cwebp options](https://developers.google.com/speed/webp/docs/cwebp)) | Yes: a "Near-lossless" choice with a closeness slider (Compress tab), tried automatically for gradients, and used as a step when a lossless file has to fit a size |
+| Palette quantising | Pick the best 16 to 256 colours, map every pixel to them. What pngquant and gifski do | Yes, for GIF, APNG and PNG. A picture with no more colours than the palette holds keeps every colour exactly (no rounding), and a plain PNG with 256 or fewer colours-with-opacity is stored as an exact palette, soft edges included |
+| See-through cutoff | Which partly see-through pixels become solid or clear when a format only has on and off (GIF, palette APNG) | Yes, "See-through cutoff" under More options (default 50%) |
 | Dithering | Hides banding from a small palette. Ordered (Bayer) is stable between frames, error diffusion (Floyd–Steinberg) looks smoother | Yes: None, Light (ordered), Full (diffusion) |
 | Shared palette and "only what changed" frames | One colour table, and each frame stores only the box that changed, with unchanged pixels see-through (gifsicle's optimiser) | Yes for GIF, and the same idea for APNG and animated WebP (changed box only) |
 | Ignoring small colour wobble | Treat colours within a small distance of the last frame as unchanged (gifsicle's lossy mode does the same idea) | Yes, "Ignore small colour changes" |
@@ -75,8 +77,61 @@ These are the tricks the best tools use, and which ones Sticker Kit does.
 | Smaller picture | Scale down. Biggest saver, so it comes last | Yes |
 | Target size search | Try the gentlest settings first, then rougher, then fewer frames, then smaller, and stop at the first that fits | Yes, single and bulk |
 | gifski's temporal dithering, lossy LZW | Even better GIFs, but needs the native gifski or gifsicle build ([gifski](https://gif.ski/)) | No (see below) |
-| oxipng / zopfli | Squeeze PNG's deflate data harder | Partly: PNG rows pick the best filter and use level 9 deflate. Not zopfli |
-| AVIF | Smallest stills | No. Almost nothing a sticker goes to takes it (Discord emoji does) |
+| oxipng | Tries row filters and tighter deflate, shrinks colour type and bit depth, drops unused colours, all without changing a pixel | Yes: [oxipng](https://github.com/shssoichiro/oxipng) compiled to WebAssembly (jSquash), about 0.16 MB, run on the kept PNG and APNG file only |
+| zopfli | Even slower deflate | No |
+| AVIF | Smallest stills | Yes, as an extra: "Make an AVIF copy" under More options in a still's Compress tab, downloaded as a `.avif` file. It is not stored in the library because chat apps do not take it. The encoder is 3.5 MB and is fetched only when asked. Animated AVIF and JPEG XL are not included (see below) |
+| Always start from the best copy | Never squeeze a file that was already squeezed | Yes: the Compress tab, Export for… and bulk all start from the sticker's untouched original when it was only ever compressed. A sticker that was also edited (cropped, cut out, retimed) starts from its edited file, because the edit cannot be replayed in every case |
+| Content-aware choice | Flat art, pixel art, gradients and photos shrink best in different ways | Yes: a quick look at the picture (colour count, how many neighbouring pixels are equal or nearly equal) picks which ways to try. See "Measured" below |
+
+## Measured
+
+Sizes below were measured, not estimated, on a generated set of pictures (`packages/app/test/helpers/corpus.ts`: a flat cartoon,
+line art, pixel art, a photographic cutout made of smooth and fine noise, gradients, text-like strokes, and two animations). They are
+made in code with a fixed random seed, so the same pixels come out each time. They stand for kinds of pictures; they are **not** a
+photo library, and a real photograph cutout will behave a bit differently. Re-run with
+`BENCH=1 pnpm vitest run packages/app/test/bench.test.ts`.
+
+SSIM is structural similarity on a 192 px sample (1.000 is identical); the time is wall clock for the whole Best fit on a cloud
+container's CPU, so a phone will be slower. Sizes are in KB (1 KB = 1024 bytes). The stills are 384 px (pixel art 256 px),
+the animations 256 px with 24 and 12 frames.
+
+**Stills.** "PNG plain" is the app's own PNG writer (already an exact palette when the picture has 256 or fewer colours-with-opacity).
+"First estimate" is the quick low-effort try that shows while the real file is made.
+
+| Picture | Looks like | PNG plain | PNG optimised | WebP 80 (SSIM) | WebP near-lossless 60 (SSIM) | Best fit (SSIM) | first estimate | AVIF 80 | Best fit time |
+|---|---|---|---|---|---|---|---|---|---|
+| Flat cartoon | flat (177 col) | 6.6 | 5.7 | 9.6 (1.000) | 4.2 (1.000) | **4.2** (1.000) WebP lossless | 4.4 | 6.4 | 1204 ms |
+| Line art | flat (1 col) | 6.7 | 5.9 | 5.2 (1.000) | 4.8 (1.000) | **4.9** (1.000) WebP lossless | 4.9 | 15.0 | 1007 ms |
+| Pixel art | pixel (15 col) | 1.1 | 0.8 | 2.5 (0.952) | 0.8 (1.000) | **0.8** (1.000) WebP lossless | 0.8 | 2.3 | 1424 ms |
+| Photo cutout | photo (4096+ col) | 109.3 | 102.4 | 8.8 (0.989) | 41.4 (0.999) | **8.8** (0.989) WebP 80% | 10.9 | 6.0 | 1224 ms |
+| Gradients | gradient (4096+ col) | 18.6 | 16.4 | 5.2 (0.996) | 12.0 (1.000) | **5.2** (0.996) WebP 80% | 6.1 | 4.1 | 1936 ms |
+| Text-like | flat (1 col) | 2.5 | 2.3 | 2.0 (1.000) | 1.8 (1.000) | **1.8** (1.000) WebP lossless | 1.8 | 2.9 | 399 ms |
+
+stdout | packages/app/test/bench.test.ts > benchmark > animations
+
+**Moving pictures.** The source GIF is the picture saved as a GIF. "Auto" is what Compress picks when nothing is chosen by hand.
+
+| Picture | Looks like | Source GIF | GIF 256 (SSIM) | APNG 256 (SSIM) | WebP 75 (SSIM) | WebP lossless | WebP near-lossless 60 (SSIM) | Auto → WebP (SSIM) | estimate vs actual (WebP 75) | Auto time |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Animated flat | pixel | 21.0 | 11.1 (0.985) | 9.8 (0.985) | 29.3 (0.999) | 19.4 | 19.4 (1.000) | **8.4** (1.000) WebP lossless | 29.6 vs 29.3 | 1780 ms |
+| Animated photographic | photo | 166.5 | 259.0 (0.992) | 175.0 (0.992) | 63.0 (0.991) | 360.3 | 318.0 (0.999) | **72.2** (0.990) WebP 85% (mixed) | 69.9 vs 63.0 | 9199 ms |
+
+What the numbers say:
+
+* **Flat art and pixel art:** lossless WebP (or an exact palette) is the smallest and loses nothing. Lossy WebP is *bigger* than lossless
+  for pixel art and visibly worse (SSIM 0.952). That is why the app looks at the picture before choosing.
+* **Photographs:** lossy WebP at the quality that was asked for is far smaller than anything lossless. Near-lossless 60 is about
+  4 to 5 times bigger than lossy 80 here, so it is only worth it when the "nothing changes" look matters.
+* **Gradients:** lossy WebP 80 is the smallest at SSIM 0.996. Near-lossless is 2 to 3 times bigger. The automatic choice keeps the
+  quality that was asked for rather than trading it for size.
+* **AVIF 80** was smaller than lossy WebP 80 for the photograph (6.0 against 8.8 KB), the gradient and the flat cartoon, but for flat, line and pixel art the lossless choice was still smaller than AVIF, and line art was three times bigger as AVIF. It is an extra, not the default.
+* **Animations:** the auto choice cut the flat animation to 8.4 KB (the source GIF was 21 KB, WebP 75 was 29 KB) and the photographic one
+  to about 72 KB (GIF 166 KB; lossy WebP 75 alone was 63 KB, but the automatic choice runs at 85, the default for a source that was not
+  already WebP, so that row is not a like-for-like win).
+* **The first estimate** was within 5% for flat, line, pixel and text pictures and for the flat animation, but 17 to 24% too high for the gradient and the photograph (the quick try is lossy at a low effort, and the slow setting saves more there), and 11% high for the photographic animation. It is shown as "about", and the real size replaces it.
+* **Speed:** the slow, small libwebp settings (method 6) take about 30 times longer than the quick ones on a photographic animation, so
+  the several candidate ways are tried quickly and only the winner is made again slowly. That took the photographic animation from 55 s
+  to 9 s on the container.
 
 ## What is feasible where
 
@@ -89,9 +144,13 @@ These are the tricks the best tools use, and which ones Sticker Kit does.
 | ffmpeg.wasm for WebM | Possible but heavy (its WebAssembly core is large in our experience, and it is marked experimental in its [README](https://github.com/ffmpegwasm/ffmpeg.wasm); multi-thread needs cross-origin isolation) | Same, and larger extension | Same on a phone: slow and memory hungry |
 | WebM through `MediaRecorder` | VP8/VP9 yes, but real-time only, so slow, no size control, no alpha | Same | Same |
 | gifsicle / gifski WASM | Possible, adds a second toolchain | Same | Same |
+| AVIF encoder (libavif, single thread) | Yes, in a worker, fetched on demand (3.5 MB) | Yes, bundled with the extension (adds 3.5 MB to it) | Yes, bundled in the app (adds 3.5 MB) |
+| PNG optimiser (oxipng, single thread) | Yes, in a worker | Yes | Yes |
+| Animated AVIF | The encoder here makes single pictures only, and a moving AVIF would need an ISO muxer written by us. Not included | Same | Same |
 
 That is why Sticker Kit writes GIF, APNG and PNG itself and uses libwebp for WebP: two small WebAssembly files (the encoder is about
-280 to 350 KB, the decoder about 130 KB) works the same on every target. **WebM (Telegram video stickers) and AV1 are not
+280 to 350 KB, the decoder about 130 KB) works the same on every target. Two more are loaded only when needed: the PNG optimiser (0.16 MB)
+and the AVIF encoder (3.5 MB). The main app does not load either until a PNG is saved or an AVIF is asked for. **WebM (Telegram video stickers) and AV1 are not
 included.** Telegram's own limit (VP9, 256 KB, 3 s) needs a real two-pass encoder; the honest route is a desktop (Tauri)
 build that ships ffmpeg, which is a separate piece of work.
 
@@ -117,7 +176,7 @@ cannot produce yet; Export says so instead of guessing.
 
 ## Where it lives in the code
 
-* `packages/app/src/compress/` has the encoders (`gifout.ts`, `png.ts`, `webpout.ts`, `webp.ts` for the container, `palette.ts`), the frame tools (`frames.ts`), the size search (`encode.ts`, `still.ts`) and the worker (`worker.ts`, `client.ts`).
+* `packages/app/src/compress/` has the encoders (`gifout.ts`, `png.ts`, `webpout.ts`, `webp.ts` for the container, `palette.ts`), the frame tools (`frames.ts`), the size search (`encode.ts`, `still.ts`), what a picture is made of (`analyze.ts`), the quality score (`measure.ts`, `verify.ts`), the lazy codecs (`avifCodec.ts`, `pngOptimize.ts`, `webpCodec.ts`), which file to squeeze from (`master.ts`) and the worker (`worker.ts`, `client.ts`).
 * The editors' Compress tab is `components/CompressPanel.tsx`. Bulk is `components/ShrinkSheet.tsx` with `shrink/`.
 * Platform limits are in `platforms/profiles.json` (typed by `platforms/profiles.ts`). `shrink/presets.ts` derives Make smaller's presets from it.
 * The checker is `platforms/validate.ts` (reads headers with `platforms/probe.ts`). Making a file for a platform is `platforms/export.ts`; its screen is `components/ExportSheet.tsx`. Play-time, frame-rate, frame-count and loop limits are in `shrink/limits.ts`.

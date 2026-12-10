@@ -15,23 +15,33 @@ export interface WebpSettings {
   effort: number;
   /** -1 plays once, 0 forever, otherwise repeats after the first play. */
   repeats: number;
+  /** What the picture is, so libwebp can tune for it: flat artwork ('graph'), a photograph, or nothing in particular. */
+  hint?: 'graph' | 'photo' | 'default';
+  /** Moving only: each frame is stored lossy or lossless, whichever is smaller (what libwebp's animation tool calls min_size). */
+  mixed?: boolean;
 }
 
-export function optionsFor(s: WebpSettings, hasAlpha: boolean): WebpOptions {
+export function optionsFor(s: WebpSettings, _hasAlpha: boolean): WebpOptions {
+  const hint = s.hint === 'graph' ? 3 : s.hint === 'photo' ? 2 : 0;
   if (s.lossless) {
-    return { lossless: 1, quality: s.quality, method: s.effort, near_lossless: s.nearLossless, exact: 0, use_delta_palette: 0 };
+    // For lossless files "quality" is how hard the encoder tries, not how good it looks, so it is always high for the kept file.
+    return { lossless: 1, quality: s.effort >= 6 ? 100 : 70, method: s.effort, near_lossless: s.nearLossless, exact: 0, use_delta_palette: 0, image_hint: hint };
   }
   return {
     lossless: 0,
     quality: s.quality,
+    // Method 6 is libwebp's slowest and smallest; the quick tries made while searching use less.
     method: s.effort,
     sns_strength: 70,
     filter_strength: 40,
     filter_sharpness: 0,
-    // Soft edges rarely need perfect see-through, and it saves bytes.
-    alpha_quality: hasAlpha ? Math.min(100, s.quality + 15) : 100,
+    // Soft edges stay soft: the see-through layer is stored at full quality, as the guide recommends.
+    alpha_quality: 100,
+    alpha_filtering: 2,
+    alpha_compression: 1,
     use_sharp_yuv: 1,
     exact: 0,
+    image_hint: hint === 3 ? 0 : hint,
   };
 }
 
@@ -84,6 +94,8 @@ export async function encodeWebpMoving(frames: Frame[], width: number, height: n
   const tolerance = s.lossless ? (s.nearLossless < 100 ? Math.round((100 - s.nearLossless) / 12) : 0) : s.quality >= 90 ? 2 : s.quality >= 70 ? 4 : 7;
   const alpha = frames.some((f) => hasAlpha(f.rgba));
   const settings = optionsFor(s, alpha);
+  // The lossless side of a mixed frame only has to be good enough to tell which is smaller, so it uses a quicker setting.
+  const lossless = s.mixed && !s.lossless ? optionsFor({ ...s, lossless: true, nearLossless: 100, effort: Math.min(s.effort, 4) }, alpha) : null;
   const out: NewFrame[] = [];
   // What the viewer is looking at, as far as we know: the last pixels written, kept to compare the next frame against.
   const shown = new Uint8ClampedArray(frames[0].rgba.length);
@@ -93,7 +105,11 @@ export async function encodeWebpMoving(frames: Frame[], width: number, height: n
     if (k) box = changed(shown, frame.rgba, width, height, tolerance) ?? [0, 0, 1, 1];
     const [x, y, w, h] = box;
     const pixels = rect(frame.rgba, width, x, y, w, h);
-    const encoded = await codec.encode({ data: pixels as Uint8ClampedArray, width: w, height: h }, settings);
+    let encoded = await codec.encode({ data: pixels as Uint8ClampedArray, width: w, height: h }, settings);
+    if (lossless) {
+      const exact = await codec.encode({ data: pixels as Uint8ClampedArray, width: w, height: h }, lossless);
+      if (exact.length < encoded.length) encoded = exact;
+    }
     const part = stillParts(encoded);
     out.push({ x, y, width: w, height: h, duration: frame.delay, blend: false, dispose: false, data: part.data, hasAlpha: part.hasAlpha });
     for (let r = 0; r < h; r++) shown.set(frame.rgba.subarray(((y + r) * width + x) * 4, ((y + r) * width + x + w) * 4), ((y + r) * width + x) * 4);

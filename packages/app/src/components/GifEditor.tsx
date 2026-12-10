@@ -77,6 +77,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const originalBytes = useRef<Uint8Array | undefined>(undefined);
   const encoder = useRef<Encoder | undefined>(undefined);
   const [result, setResult] = useState<{ key: string; made: Rendered }>();
+  const [estimate, setEstimate] = useState<number | null>(null);
   const [progress, setProgress] = useState(0);
   const [compare, setCompare] = useState<'before' | 'after'>('before');
 
@@ -130,10 +131,11 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     if (tool !== 'compress' || !originalBytes.current || !picture || result?.key === editKey) return;
     const key = editKey;
     setProgress(0);
+    setEstimate(null);
     const timer = setTimeout(() => {
       encoder.current ??= makeEncoder();
       encoder.current
-        .animation(originalBytes.current!, edit, setProgress)
+        .animation(originalBytes.current!, edit, setProgress, setEstimate)
         .then((made) => setResult({ key, made }))
         .catch((error: Error) => error.message !== 'Stopped' && setProblem(error.message));
     }, 450);
@@ -513,6 +515,8 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                 detail: result ? `${result.made.detail}, ${seconds(Math.round(result.made.frames ? keptDuration : 0))}` : undefined,
                 fits: result?.made.fits,
                 progress,
+                estimate,
+                quality: result?.made.quality,
               }}
             >
               <div className="chips compress-compare" role="group" aria-label="Preview">

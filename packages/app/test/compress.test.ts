@@ -151,8 +151,8 @@ describe('still pictures', () => {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
         const inside = (x - 64) ** 2 + (y - 64) ** 2 < 60 ** 2;
-        const k = ((seed = (seed * 1664525 + 1013904223) >>> 0) >>> 24) % 40;
-        rgba.set(inside ? [k * 6, 255 - k * 5, (k * 37) % 256, 255] : [0, 0, 0, 0], i);
+        const k = ((seed = (seed * 1664525 + 1013904223) >>> 0) >>> 24) % 500;
+        rgba.set(inside ? [k % 256, (k * 7) % 256, (k * 13) % 256, 255] : [0, 0, 0, 0], i);
       }
     return { rgba, width: w, height: w };
   })();

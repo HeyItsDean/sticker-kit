@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Library, Sticker } from '@stickerkit/core';
+import { masterOf } from '../compress/master';
 import { useObjectUrl } from '../hooks';
 import { reason, safeFileName, type Platform as Device, type StickerFile } from '../platform';
 import { makeFor, whyNot, zipEntries, type Made } from '../platforms/export';
@@ -149,10 +150,11 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
     const r = (runner.current = makeRunner());
     for (const sticker of stickers) {
       try {
-        const file = await lib.file(sticker.id);
+        // From the untouched original when the sticker was only ever compressed, so nothing is squeezed twice.
+        const file = await masterOf(lib, sticker);
         if (!file) throw new Error('Not in your library any more');
         for (const platform of chosen) {
-          const result = await makeFor({ name: sticker.name, bytes: file.bytes, animated: sticker.animated }, platform, (bytes, animated, target, choices) => r.run(bytes, animated, target, choices));
+          const result = await makeFor({ name: sticker.name, bytes: file.bytes, animated: file.animated || sticker.animated }, platform, (bytes, animated, target, choices) => r.run(bytes, animated, target, choices));
           setMade((map) => new Map(map).set(key(sticker, platform), result));
           if (result.level === 'fail' || result.level === 'skip') setOff((set) => new Set(set).add(key(sticker, platform)));
         }
@@ -226,7 +228,7 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
             <Icon name="share" />
             <span>{chosen.length > 1 ? `Make for ${chosen.length} platforms` : chosen.length ? `Make for ${chosen[0].label}` : 'Pick a platform'}</span>
           </button>
-          <p className="hint">Nothing in your library changes. You’ll see each result first.</p>
+          <p className="hint">Nothing in your library changes. You’ll see each result first. A sticker you only compressed before is made from its untouched original, so nothing is squeezed twice.</p>
         </>
       )}
 

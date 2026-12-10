@@ -1,6 +1,6 @@
 {
   "name": "@stickerkit/app",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -15,6 +15,8 @@
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@jsquash/avif": "2.1.1",
+    "@jsquash/oxipng": "2.3.0",
     "@jsquash/webp": "1.5.0",
     "@stickerkit/core": "workspace:*",
     "dexie": "^4.4.0",
