@@ -8,6 +8,7 @@ import { CollectionsOverview } from './components/CollectionsOverview';
 import { Dialog } from './components/Dialog';
 import { WhatsAppNotice, WhatsAppSheet } from './components/WhatsAppSheet';
 import { Editor } from './components/Editor';
+import { GifEditor } from './components/GifEditor';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
 import { Sheet } from './components/Sheet';
@@ -90,6 +91,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const folderRef = useRef<HTMLInputElement>(null);
 
   const collections = useLiveQuery(() => lib.collections(), [lib]) ?? [];
+  // A moving picture opens in the GIF editor; stills (and GIFs already made still) open in the sticker editor.
+  // Decided once, when the editor opens, so saving a GIF as a still does not swap the screen under the person.
+  const [editorKind, setEditorKind] = useState<{ id: string; gif: boolean }>();
+  useEffect(() => {
+    if (!editId) return;
+    let live = true;
+    void lib.db.stickers.get(editId).then((record) => live && setEditorKind({ id: editId, gif: !!record?.animated }));
+    return () => {
+      live = false;
+    };
+  }, [lib, editId]);
+  const editingGif = editId && editorKind?.id === editId ? editorKind.gif : undefined;
   const stickers = useLiveQuery(
     () => (view.type === 'collections' ? Promise.resolve([] as Sticker[]) : lib.list({ view, text: query })),
     [lib, view, query],
@@ -999,7 +1012,19 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </button>
       </nav>
 
-      {editId && (
+      {editId && editingGif === true && (
+        <GifEditor
+          lib={lib}
+          id={editId}
+          backRef={editorBack}
+          onSaved={(message, undo) => {
+            setOpenId(null);
+            notify(message, undo);
+          }}
+          onClose={() => setEditId(null)}
+        />
+      )}
+      {editId && editingGif === false && (
         <Editor
           lib={lib}
           id={editId}

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Library, Undo } from '@stickerkit/core';
-import { GIF_DEFAULTS, GIF_LOOPS, GIF_SPEEDS, applyGifSettings, gifInfo, isPlainGif, normaliseGifSettings, type GifSettings } from '../gif';
+import { gifInfo } from '../gif';
 import { useLeave, useObjectUrl } from '../hooks';
-import { ACTION_LABELS, reason, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
+import { ACTION_LABELS, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
 import { DRAG_TYPE } from './Tile';
 
@@ -50,25 +50,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
   };
   const actions = platform.actions(record);
   const isGif = record.mime === 'image/gif' && record.animated;
-  const gif = isGif ? normaliseGifSettings(record.recipe?.kind === 'gif' ? record.recipe.edit : undefined) : GIF_DEFAULTS;
-  const gifFacts = isGif && data ? gifInfo(data) : null;
+    const gifFacts = isGif && data ? gifInfo(data) : null;
 
-  /** Applies speed and repeat settings, always from the original, so they can be changed again and again. */
-  const changeGif = async (next: GifSettings) => {
-    try {
-      const original = await lib.originalOf(id);
-      if (!original) return;
-      if (isPlainGif(next)) {
-        await lib.revert(id);
-        return;
-      }
-      const bytes = applyGifSettings(original.bytes, next);
-      if (bytes === original.bytes) return notify('This GIF can’t be changed.');
-      await lib.applyEdit(id, { bytes, recipe: { kind: 'gif', edit: next } });
-    } catch (error) {
-      notify(`Couldn’t change the GIF: ${reason(error)}.`);
-    }
-  };
 
   const addTag = () => {
     if (!tag.trim()) return;
@@ -140,8 +123,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         <button
           type="button"
           className="icon-button edit-button"
-          aria-label={record.animated ? 'Edit or make still' : 'Edit sticker'}
-          title={record.animated ? 'Edit or make still' : 'Edit sticker'}
+          aria-label={record.animated ? 'Edit GIF' : 'Edit sticker'}
+          title={record.animated ? 'Edit GIF' : 'Edit sticker'}
           disabled={!file}
           onClick={onEdit}
         >
@@ -160,32 +143,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
           </span>
         </summary>
         <div className="more-body">
-          {isGif && (
-            <section className="gif-settings" aria-label="GIF settings">
-              <h3>GIF settings</h3>
-              <div className="chips" role="group" aria-label="Speed">
-                {GIF_SPEEDS.map((speed) => (
-                  <button key={speed} type="button" className="chip" aria-pressed={gif.speed === speed} onClick={() => void changeGif({ ...gif, speed })}>
-                    {speed}×
-                  </button>
-                ))}
-              </div>
-              <div className="chips" role="group" aria-label="Repeat">
-                {GIF_LOOPS.map((loops) => (
-                  <button key={loops.label} type="button" className="chip" aria-pressed={gif.loops === loops.value} onClick={() => void changeGif({ ...gif, loops: loops.value })}>
-                    {loops.label}
-                  </button>
-                ))}
-              </div>
-              <div className="tools-row">
-                {record.source && (
-                  <button type="button" className="button quiet" onClick={() => void changeGif(GIF_DEFAULTS)}>
-                    Reset
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
           <section>
             <h3>Tags</h3>
             <ul className="tags">

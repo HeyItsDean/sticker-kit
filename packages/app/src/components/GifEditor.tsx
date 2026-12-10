@@ -1,0 +1,519 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer, type RefObject } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import type { Library, Undo } from '@stickerkit/core';
+import { ASPECTS, SIZES, dragCorner, editedName, largestRect, moveRect, type Corner, type Rect } from '../edit';
+import { GIF_LOOPS, GIF_SPEEDS, applyGifSettings } from '../gif';
+import { NEUTRAL_GIF, eachFrame, frameAt, isNeutralGif, keptRange, normaliseGifEdit, onlyTiming, outputSize, playOrder, readGif, renderGif, scaledDelay, type GifEdit, type GifPicture } from '../gifedit';
+import { useLeave } from '../hooks';
+import { Icon, type IconName } from './Icon';
+
+type Tool = 'trim' | 'speed' | 'crop' | 'size' | 'still';
+
+const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
+  { id: 'trim', label: 'Trim', icon: 'clock' },
+  { id: 'speed', label: 'Speed', icon: 'refresh' },
+  { id: 'crop', label: 'Crop', icon: 'crop' },
+  { id: 'size', label: 'Size', icon: 'size' },
+  { id: 'still', label: 'Still', icon: 'still' },
+];
+
+/** Previews are drawn from small copies of each frame so playing and dragging stay smooth. */
+const PREVIEW_SIDE = 480;
+
+interface Preview {
+  frames: HTMLCanvasElement[];
+  /** Hundredths of a second, as in the file. */
+  delays: number[];
+}
+
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+async function toPng(rgba: Uint8ClampedArray, width: number, height: number): Promise<Uint8Array> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('Couldn’t make the picture');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+const seconds = (hundredths: number) => `${(hundredths / 100).toFixed(1)} s`;
+
+interface Props {
+  lib: Library;
+  id: string;
+  onSaved(message: string, undo?: Undo): void;
+  onClose(): void;
+  backRef: RefObject<(() => void) | null>;
+}
+
+/** The editor for moving pictures: frame-aware, with its own tools. Stills use the sticker editor. */
+export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
+  const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
+  const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
+  const [picture, setPicture] = useState<GifPicture>();
+  const [preview, setPreview] = useState<Preview>();
+  const [problem, setProblem] = useState('');
+  const [note, setNote] = useState('');
+  const [edit, setEdit] = useState<GifEdit>(NEUTRAL_GIF);
+  const [tool, setTool] = useState<Tool>('trim');
+  const [head, setHead] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [ratio, setRatio] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [leaving, leave] = useLeave(onClose);
+
+  const stage = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  const started = useRef<GifEdit>(NEUTRAL_GIF);
+  const originalBytes = useRef<Uint8Array | undefined>(undefined);
+
+  // The original is opened, not the edited GIF, so every change can be made again from the start.
+  useEffect(() => {
+    let live = true;
+    void lib.originalOf(id).then(async (file) => {
+      if (!file) return setProblem('This GIF is no longer in your library.');
+      const info = readGif(file.bytes);
+      if (!info) return setProblem('This GIF can’t be opened for editing.');
+      originalBytes.current = file.bytes;
+      const opened = normaliseGifEdit(file.sticker.recipe?.kind === 'gif' ? file.sticker.recipe.edit : undefined);
+      started.current = opened;
+      setPicture(info);
+      setEdit(opened);
+      setHead(keptRange(opened, info.count)[0]);
+      const scale = Math.min(1, PREVIEW_SIDE / Math.max(info.width, info.height));
+      const [w, h] = [Math.max(1, Math.round(info.width * scale)), Math.max(1, Math.round(info.height * scale))];
+      const full = document.createElement('canvas');
+      full.width = info.width;
+      full.height = info.height;
+      const frames: HTMLCanvasElement[] = [];
+      const delays: number[] = [];
+      try {
+        for (const frame of eachFrame(file.bytes)) {
+          if (!live) return;
+          full.getContext('2d')!.putImageData(new ImageData(frame.rgba as Uint8ClampedArray<ArrayBuffer>, info.width, info.height), 0, 0);
+          const small = document.createElement('canvas');
+          small.width = w;
+          small.height = h;
+          small.getContext('2d')!.drawImage(full, 0, 0, w, h);
+          frames.push(small);
+          delays.push(frame.delay);
+          if (frame.index % 4 === 3) await pause();
+        }
+        if (live) setPreview({ frames, delays });
+      } catch {
+        if (live) setProblem('This GIF can’t be opened for editing.');
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [lib, id]);
+
+  const patch = useCallback((change: Partial<GifEdit>) => setEdit((current) => ({ ...current, ...change })), []);
+  const changed = JSON.stringify(edit) !== JSON.stringify(started.current);
+  const count = picture?.count ?? 0;
+  const [from, to] = keptRange(edit, count);
+  const order = useMemo(() => playOrder(edit, count), [edit, count]);
+
+  const requestClose = () => (changed && !asking ? setAsking(true) : leave());
+  backRef.current = requestClose;
+  useEffect(() => () => void (backRef.current = null), [backRef]);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => event.key === 'Escape' && requestClose();
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+
+  useLayoutEffect(() => {
+    const node = stage.current;
+    if (!node) return;
+    const watcher = new ResizeObserver(([entry]) => entry && setRoom({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, [preview]);
+
+  // Playing: each frame stays for its own delay at the chosen speed, and only the kept frames play, in order.
+  useEffect(() => {
+    if (!playing || !preview || !order.length) return;
+    const at = order.indexOf(head);
+    const timer = setTimeout(
+      () => setHead(order[(at + 1) % order.length]),
+      (scaledDelay(preview.delays[head] ?? 10, edit.speed) * 10),
+    );
+    if (at < 0) {
+      clearTimeout(timer);
+      setHead(order[0]);
+    }
+    return () => clearTimeout(timer);
+  }, [playing, preview, order, head, edit.speed]);
+
+  const cropping = tool === 'crop';
+  const crop = edit.crop;
+  const size = preview?.frames[0] ? [preview.frames[0].width, preview.frames[0].height] : [0, 0];
+  // The crop shows over the whole picture. Otherwise only the part that is kept is drawn.
+  const area = cropping ? { x: 0, y: 0, w: 1, h: 1 } : crop;
+  const shownW = Math.max(1, Math.round(size[0] * area.w));
+  const shownH = Math.max(1, Math.round(size[1] * area.h));
+  const view = useMemo(() => {
+    if (!size[0] || !room.w || !room.h) return { w: 0, h: 0 };
+    const scale = Math.min(room.w / shownW, room.h / shownH);
+    return { w: Math.floor(shownW * scale), h: Math.floor(shownH * scale) };
+  }, [size[0], room, shownW, shownH]);
+
+  useEffect(() => {
+    const target = canvas.current;
+    const frame = preview?.frames[head];
+    if (!target || !frame) return;
+    target.width = shownW;
+    target.height = shownH;
+    target.getContext('2d')!.drawImage(frame, Math.round(size[0] * area.x), Math.round(size[1] * area.y), shownW, shownH, 0, 0, shownW, shownH);
+  }, [preview, head, shownW, shownH, area.x, area.y, view.w]);
+
+  // -------- Moving the crop
+  const drag = useRef<{ kind: 'move' | Corner; start: { x: number; y: number }; origin: Rect } | null>(null);
+  const point = (event: ReactPointer) => {
+    const box = canvas.current!.getBoundingClientRect();
+    return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+  };
+  const begin = (kind: 'move' | Corner) => (event: ReactPointer) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { kind, start: point(event), origin: edit.crop };
+  };
+  const track = (event: ReactPointer) => {
+    const active = drag.current;
+    if (!active || !size[0]) return;
+    const now = point(event);
+    if (active.kind === 'move') patch({ crop: moveRect(active.origin, now.x - active.start.x, now.y - active.start.y) });
+    else patch({ crop: dragCorner(active.origin, active.kind, { x: Math.min(1, Math.max(0, now.x)), y: Math.min(1, Math.max(0, now.y)) }, size[0], size[1], ratio) });
+  };
+  const release = () => {
+    drag.current = null;
+  };
+  const chooseRatio = (next: number | null) => {
+    setRatio(next);
+    if (size[0]) patch({ crop: largestRect(next, size[0], size[1]) });
+  };
+
+  const choose = (tab: Tool) => {
+    setTool(tab);
+    if (tab === 'crop' || tab === 'still') setPlaying(false);
+  };
+  const scrub = (frame: number) => {
+    setPlaying(false);
+    setHead(frame);
+  };
+
+  // -------- Saving. Heavy work waits one turn so the button can show it is busy.
+  const build = async (): Promise<Uint8Array> => {
+    await pause();
+    const original = originalBytes.current!;
+    const bytes = onlyTiming(edit) ? applyGifSettings(original, { speed: edit.speed, loops: edit.loops }) : renderGif(original, edit);
+    if (!bytes) throw new Error('This GIF can’t be changed');
+    return bytes;
+  };
+
+  const save = async (asCopy: boolean) => {
+    if (!record || !originalBytes.current) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      if (!asCopy && isNeutralGif(edit)) {
+        const undo = await lib.revert(id);
+        onSaved(`“${record.name}” is back to the original.`, undo ?? undefined);
+        leave();
+        return;
+      }
+      const bytes = await build();
+      const recipe = { kind: 'gif' as const, edit };
+      if (!asCopy) {
+        const undo = await lib.applyEdit(id, { bytes, recipe });
+        onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
+      } else {
+        const report = await lib.add([{ name: `${editedName(record.name)}.gif`, bytes }]);
+        const [newId] = [...report.added, ...report.existing];
+        if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the GIF');
+        if (report.added.length) await lib.attachSource(newId, originalBytes.current, recipe);
+        for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+        onSaved(`Saved “${editedName(record.name)}” as a new GIF.`);
+      }
+      leave();
+    } catch (error) {
+      setProblem((error as Error).message);
+      setSaving(false);
+    }
+  };
+
+  /** The chosen frame, with the crop and size as shown, as a PNG. */
+  const stillBytes = async (): Promise<Uint8Array> => {
+    await pause();
+    const frame = frameAt(originalBytes.current!, head, edit);
+    if (!frame) throw new Error('That frame can’t be read');
+    return toPng(frame.rgba, frame.width, frame.height);
+  };
+
+  /** Keeps the GIF as it is and adds the chosen frame as a new sticker beside it. */
+  const extract = async () => {
+    if (!record) return;
+    setSaving(true);
+    setProblem('');
+    setNote('');
+    try {
+      const bytes = await stillBytes();
+      const name = `${record.name} frame ${head + 1}`;
+      const report = await lib.add([{ name: `${name}.png`, bytes }]);
+      const [newId] = [...report.added, ...report.existing];
+      if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
+      for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+      setNote(report.added.length ? `Added “${name}” as a new sticker. The GIF is unchanged.` : 'That frame is already in your stickers.');
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Turns this GIF into a still picture of the chosen frame. The moving original stays behind it. */
+  const freeze = async () => {
+    if (!record) return;
+    setSaving(true);
+    setProblem('');
+    try {
+      const bytes = await stillBytes();
+      const undo = await lib.applyEdit(id, { bytes, recipe: { kind: 'still', edit: {} } });
+      onSaved(`Made “${record.name}” still, from frame ${head + 1}. The GIF is kept, so you can undo this.`, undo);
+      leave();
+    } catch (error) {
+      setProblem((error as Error).message);
+      setSaving(false);
+    }
+  };
+
+  if (!record || record.deletedAt !== null) return null;
+
+  const ready = !!preview && !!picture;
+  const [outW, outH] = picture ? outputSize(picture.width, picture.height, edit) : [0, 0];
+  const keptDuration = preview ? order.reduce((sum, i) => sum + scaledDelay(preview.delays[i] ?? 10, edit.speed), 0) : 0;
+  const share = (n: number) => (count > 1 ? `${(n / (count - 1)) * 100}%` : '0%');
+
+  return (
+    <div className={leaving ? 'editor leaving' : 'editor'} role="dialog" aria-modal="true" aria-label={`Edit GIF ${record.name}`}>
+      <header className="editor-bar">
+        {asking ? (
+          <>
+            <span className="grow">Throw away your changes?</span>
+            <button type="button" className="button quiet" onClick={() => setAsking(false)}>
+              Keep editing
+            </button>
+            <button type="button" className="button quiet danger" onClick={leave}>
+              Discard
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="icon-button" aria-label="Close editor" onClick={requestClose}>
+              <Icon name="close" />
+            </button>
+            <h2 className="grow">Edit GIF</h2>
+            <button type="button" className="button primary" disabled={!changed || !ready || saving} onClick={() => void save(false)}>
+              <Icon name="check" />
+              <span>{saving ? 'Saving' : 'Save'}</span>
+            </button>
+          </>
+        )}
+      </header>
+
+      <div className="stage" ref={stage}>
+        {problem && !ready && <p className="error stage-message">{problem}</p>}
+        {!ready && !problem && <p className="stage-message">Opening…</p>}
+        {ready && (
+          <div className="stage-picture" style={{ width: view.w, height: view.h }}>
+            <canvas
+              ref={canvas}
+              aria-label={playing ? 'Preview, playing. Tap to pause.' : 'Preview, paused. Tap to play.'}
+              onClick={() => !cropping && setPlaying((p) => !p)}
+            />
+            {cropping && (
+              <div className="crop" aria-label="Crop area">
+                <div
+                  className="crop-box"
+                  style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
+                  onPointerDown={begin('move')}
+                  onPointerMove={track}
+                  onPointerUp={release}
+                  onPointerCancel={release}
+                >
+                  {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                    <span
+                      key={corner}
+                      className={`crop-handle ${corner}`}
+                      role="slider"
+                      aria-label={`Resize from the ${corner === 'nw' ? 'top left' : corner === 'ne' ? 'top right' : corner === 'sw' ? 'bottom left' : 'bottom right'}`}
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                        begin(corner)(event);
+                      }}
+                      onPointerMove={track}
+                      onPointerUp={release}
+                      onPointerCancel={release}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <section className="editor-panel" aria-label={TOOLS.find((t) => t.id === tool)?.label}>
+        {(tool === 'trim' || tool === 'still') && ready && (
+          <div className="timeline">
+            <button type="button" className="icon-button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)}>
+              <Icon name={playing ? 'pause' : 'play'} />
+            </button>
+            <div className="timeline-track">
+              {tool === 'trim' && <span className="timeline-kept" style={{ left: share(from), right: `calc(100% - ${share(to)})` }} />}
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, count - 1)}
+                step={1}
+                value={head}
+                aria-label="Frame"
+                onChange={(e) => scrub(Number(e.target.value))}
+              />
+            </div>
+            <span className="timeline-count">
+              {head + 1} / {count}
+            </span>
+          </div>
+        )}
+
+        {tool === 'trim' && (
+          <>
+            <div className="tools-row">
+              <button type="button" className="button" disabled={!ready || head > to} onClick={() => patch({ from: head })}>
+                Start here
+              </button>
+              <button type="button" className="button" disabled={!ready || head < from} onClick={() => patch({ to: head === count - 1 ? null : head })}>
+                End here
+              </button>
+              <button type="button" className="button quiet" disabled={!ready || (from === 0 && to === count - 1)} onClick={() => patch({ from: 0, to: null })}>
+                Whole GIF
+              </button>
+            </div>
+            <p className="hint">
+              {ready ? `Keeping frames ${from + 1} to ${to + 1} of ${count}, ${seconds(keptDuration)}.` : ''}
+            </p>
+          </>
+        )}
+
+        {tool === 'speed' && (
+          <>
+            <div className="chips" role="group" aria-label="Speed">
+              {GIF_SPEEDS.map((speed) => (
+                <button key={speed} type="button" className="chip" aria-pressed={edit.speed === speed} onClick={() => patch({ speed })}>
+                  {speed}×
+                </button>
+              ))}
+            </div>
+            <div className="chips" role="group" aria-label="Repeats">
+              {GIF_LOOPS.map((loops) => (
+                <button key={loops.label} type="button" className="chip" aria-pressed={edit.loops === loops.value} onClick={() => patch({ loops: loops.value })}>
+                  {loops.label}
+                </button>
+              ))}
+            </div>
+            <div className="chips" role="group" aria-label="Direction">
+              <button type="button" className="chip" aria-pressed={!edit.reverse} onClick={() => patch({ reverse: false })}>
+                Forwards
+              </button>
+              <button type="button" className="chip" aria-pressed={edit.reverse} onClick={() => patch({ reverse: true })}>
+                Backwards
+              </button>
+            </div>
+          </>
+        )}
+
+        {tool === 'crop' && (
+          <>
+            <div className="chips" role="group" aria-label="Shape">
+              {ASPECTS.map((aspect) => (
+                <button key={aspect.label} type="button" className="chip" aria-pressed={ratio === aspect.ratio} onClick={() => chooseRatio(aspect.ratio)}>
+                  {aspect.label}
+                </button>
+              ))}
+            </div>
+            <p className="hint">{picture ? `${Math.round(crop.w * picture.width)} × ${Math.round(crop.h * picture.height)} px. Drag the box or its corners.` : ''}</p>
+          </>
+        )}
+
+        {tool === 'size' && (
+          <>
+            <div className="chips" role="group" aria-label="Longest side">
+              {SIZES.map((option) => (
+                <button key={option.label} type="button" className="chip" aria-pressed={edit.maxSide === option.value} onClick={() => patch({ maxSide: option.value })}>
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <p className="hint">{ready ? `${outW} × ${outH} px. Smaller GIFs send faster, and chat apps usually want 512 px.` : ''}</p>
+          </>
+        )}
+
+        {tool === 'still' && (
+          <>
+            <div className="tools-row">
+              <button type="button" className="button primary" disabled={!ready || saving} onClick={() => void extract()}>
+                <Icon name="plus" />
+                <span>Add frame as sticker</span>
+              </button>
+              <button type="button" className="button" disabled={!ready || saving} onClick={() => void freeze()}>
+                <Icon name="still" />
+                <span>Make this GIF still</span>
+              </button>
+            </div>
+            <p className="hint">
+              {note || 'Pick a frame, then add it as a new sticker and keep the GIF, or turn this GIF into that frame. The crop and size you set are used.'}
+            </p>
+          </>
+        )}
+
+        {problem && ready && (
+          <p className="error" role="alert">
+            {problem}
+          </p>
+        )}
+        <div className="tools-row editor-footer">
+          <button type="button" className="button quiet" disabled={!ready || saving || isNeutralGif(edit)} onClick={() => void save(true)}>
+            Save as copy
+          </button>
+          <button
+            type="button"
+            className="button quiet"
+            disabled={!ready || saving || (isNeutralGif(edit) && !record.source)}
+            onClick={() => {
+              setEdit(NEUTRAL_GIF);
+              setRatio(null);
+            }}
+          >
+            Reset to original
+          </button>
+        </div>
+      </section>
+
+      <nav className="editor-tools" aria-label="Editing tools">
+        {TOOLS.map((item) => (
+          <button key={item.id} type="button" aria-pressed={tool === item.id} onClick={() => choose(item.id)}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
