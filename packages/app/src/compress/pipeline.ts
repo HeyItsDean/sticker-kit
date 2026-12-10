@@ -79,7 +79,7 @@ export function retimeWebp(original: Uint8Array, speed: number, loops: GifEdit['
 
 const onlyTiming = (edit: GifEdit) => JSON.stringify({ ...edit, speed: 1, loops: 'keep' }) === JSON.stringify({ ...edit, speed: 1, loops: 'keep', from: 0, to: null, reverse: false, crop: { x: 0, y: 0, w: 1, h: 1 }, maxSide: null, out: NEUTRAL_OUTPUT });
 
-const untouched = (o: Output) => JSON.stringify({ ...o, format: 'keep', targetBytes: null }) === JSON.stringify(NEUTRAL_OUTPUT);
+export const untouched = (o: Output) => JSON.stringify({ ...o, format: 'keep', targetBytes: null }) === JSON.stringify(NEUTRAL_OUTPUT);
 
 /** The finished picture. */
 export async function renderAnimation(original: Uint8Array, edit: GifEdit, control: Control = {}): Promise<Rendered> {
@@ -109,4 +109,17 @@ export async function renderAnimation(original: Uint8Array, edit: GifEdit, contr
   }
   control.progress?.(1);
   return { bytes: encoded.bytes, mime: MIME[format], ext: EXT[format], format, width: encoded.width, height: encoded.height, frames: encoded.frames, fits, detail: encoded.detail };
+}
+
+/** One frame with the crop and size of the edit applied, as plain pixels. Null when there is no such frame. */
+export async function frameAtAny(original: Uint8Array, index: number, edit: Pick<GifEdit, 'crop' | 'maxSide'>): Promise<{ rgba: Uint8ClampedArray; width: number; height: number } | null> {
+  const anim = inspectAnimation(original);
+  if (!anim || index < 0 || index >= anim.count) return null;
+  for await (const f of eachFrameOf(original)) {
+    if (f.index !== index) continue;
+    const cut = cropFrame(f.rgba, anim.width, anim.height, edit.crop);
+    const [w, h] = outputSize(anim.width, anim.height, edit);
+    return { rgba: resize(cut.rgba, cut.width, cut.height, w, h), width: w, height: h };
+  }
+  return null;
 }

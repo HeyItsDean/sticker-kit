@@ -38,7 +38,7 @@ interface Toast {
   action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -477,6 +477,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             >
               <Icon name="shrink" />
             </button>
+            {movingChosen.length > 0 && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Convert format"
+                title="Convert moving ones: WebP, GIF, APNG"
+                onClick={() => setDialog('convert')}
+              >
+                <Icon name="refresh" />
+              </button>
+            )}
             {movingChosen.length > 0 && (
               <button
                 type="button"
@@ -1000,10 +1011,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Dialog>
       )}
 
-      {dialog === 'shrink' && (
+      {(dialog === 'shrink' || dialog === 'convert') && (
         <ShrinkSheet
           lib={lib}
-          ids={chosen}
+          ids={dialog === 'convert' ? movingChosen : chosen}
+          convert={dialog === 'convert'}
           onClose={() => setDialog(null)}
           onDone={(message, undo) => {
             setSelected(null);

@@ -2720,3 +2720,74 @@ input,
 .sheet .tools-row {
   margin-top: var(--s3);
 }
+
+/* Compression controls and the live size readout shared by both editors. */
+.compress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.compress-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: var(--s2) 0;
+}
+
+.compress-slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: var(--s2) 0;
+}
+
+.compress-slider input {
+  width: 100%;
+  accent-color: var(--cut);
+}
+
+.compress-readout {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md, 12px);
+  background: var(--sunken);
+}
+
+.compress-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s2);
+  font-variant-numeric: tabular-nums;
+}
+
+.compress-numbers strong {
+  font-size: 1.15em;
+}
+
+.compress-numbers strong.busy {
+  opacity: 0.55;
+}
+
+.compress-saved {
+  color: var(--cut);
+  font-size: var(--text-sm);
+}
+
+.compress-saved.worse {
+  color: var(--muted);
+}
+
+.compress-compare {
+  margin-top: var(--s2);
+}
+
+/* The saved result, played for real over the original while comparing. */
+.stage-after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--sunken);
+}

@@ -3,17 +3,22 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { Library, Undo } from '@stickerkit/core';
 import { ASPECTS, SIZES, dragCorner, editedName, largestRect, moveRect, type Corner, type Rect } from '../edit';
 import { GIF_LOOPS, GIF_SPEEDS, applyGifSettings } from '../gif';
-import { NEUTRAL_GIF, eachFrame, frameAt, isNeutralGif, keptRange, normaliseGifEdit, onlyTiming, outputSize, playOrder, readGif, renderGif, scaledDelay, type GifEdit, type GifPicture } from '../gifedit';
-import { useLeave } from '../hooks';
+import { NEUTRAL_GIF, isNeutralGif, keptRange, normaliseGifEdit, onlyTiming, outputSize, playOrder, scaledDelay, type GifEdit } from '../gifedit';
+import { makeEncoder, type Encoder } from '../compress/client';
+import { eachFrameOf, inspectAnimation, type Animation } from '../compress/frames';
+import { frameAtAny, type Rendered } from '../compress/pipeline';
+import { useLeave, useObjectUrl } from '../hooks';
 import { Icon, type IconName } from './Icon';
+import { MovingControls, SizeReadout } from './CompressPanel';
 
-type Tool = 'trim' | 'speed' | 'crop' | 'size' | 'still';
+type Tool = 'trim' | 'speed' | 'crop' | 'size' | 'compress' | 'still';
 
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'trim', label: 'Trim', icon: 'clock' },
   { id: 'speed', label: 'Speed', icon: 'refresh' },
   { id: 'crop', label: 'Crop', icon: 'crop' },
   { id: 'size', label: 'Size', icon: 'size' },
+  { id: 'compress', label: 'Compress', icon: 'shrink' },
   { id: 'still', label: 'Still', icon: 'still' },
 ];
 
@@ -52,7 +57,7 @@ interface Props {
 export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
-  const [picture, setPicture] = useState<GifPicture>();
+  const [picture, setPicture] = useState<Animation>();
   const [preview, setPreview] = useState<Preview>();
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
@@ -70,14 +75,18 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const started = useRef<GifEdit>(NEUTRAL_GIF);
   const originalBytes = useRef<Uint8Array | undefined>(undefined);
+  const encoder = useRef<Encoder | undefined>(undefined);
+  const [result, setResult] = useState<{ key: string; made: Rendered }>();
+  const [progress, setProgress] = useState(0);
+  const [compare, setCompare] = useState<'before' | 'after'>('before');
 
   // The original is opened, not the edited GIF, so every change can be made again from the start.
   useEffect(() => {
     let live = true;
     void lib.originalOf(id).then(async (file) => {
-      if (!file) return setProblem('This GIF is no longer in your library.');
-      const info = readGif(file.bytes);
-      if (!info) return setProblem('This GIF can’t be opened for editing.');
+      if (!file) return setProblem('This picture is no longer in your library.');
+      const info = inspectAnimation(file.bytes);
+      if (!info) return setProblem(file.sticker.mime === 'image/png' ? 'Moving PNGs can’t be edited yet. GIF and WebP can.' : 'This picture can’t be opened for editing.');
       originalBytes.current = file.bytes;
       const opened = normaliseGifEdit(file.sticker.recipe?.kind === 'gif' ? file.sticker.recipe.edit : undefined);
       started.current = opened;
@@ -92,7 +101,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
       const frames: HTMLCanvasElement[] = [];
       const delays: number[] = [];
       try {
-        for (const frame of eachFrame(file.bytes)) {
+        for await (const frame of eachFrameOf(file.bytes)) {
           if (!live) return;
           full.getContext('2d')!.putImageData(new ImageData(frame.rgba as Uint8ClampedArray<ArrayBuffer>, info.width, info.height), 0, 0);
           const small = document.createElement('canvas');
@@ -100,12 +109,13 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
           small.height = h;
           small.getContext('2d')!.drawImage(full, 0, 0, w, h);
           frames.push(small);
-          delays.push(frame.delay);
+          // Kept in hundredths of a second, as the editor's timing maths expects.
+          delays.push(frame.delay / 10);
           if (frame.index % 4 === 3) await pause();
         }
         if (live) setPreview({ frames, delays });
       } catch {
-        if (live) setProblem('This GIF can’t be opened for editing.');
+        if (live) setProblem('This picture can’t be opened for editing.');
       }
     });
     return () => {
@@ -114,6 +124,27 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   }, [lib, id]);
 
   const patch = useCallback((change: Partial<GifEdit>) => setEdit((current) => ({ ...current, ...change })), []);
+  // The size of the finished picture, made for real in the background a moment after the last change.
+  const editKey = JSON.stringify(edit);
+  useEffect(() => {
+    if (tool !== 'compress' || !originalBytes.current || !picture || result?.key === editKey) return;
+    const key = editKey;
+    setProgress(0);
+    const timer = setTimeout(() => {
+      encoder.current ??= makeEncoder();
+      encoder.current
+        .animation(originalBytes.current!, edit, setProgress)
+        .then((made) => setResult({ key, made }))
+        .catch((error: Error) => error.message !== 'Stopped' && setProblem(error.message));
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      encoder.current?.cancel();
+    };
+  }, [tool, editKey, picture, result?.key]);
+  useEffect(() => () => encoder.current?.cancel(), []);
+  const afterUrl = useObjectUrl(result?.made.bytes, result?.made.mime ?? 'image/gif');
+
   const changed = JSON.stringify(edit) !== JSON.stringify(started.current);
   const count = picture?.count ?? 0;
   const [from, to] = keptRange(edit, count);
@@ -201,6 +232,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
 
   const choose = (tab: Tool) => {
     setTool(tab);
+    setCompare('before');
     if (tab === 'crop' || tab === 'still') setPlaying(false);
   };
   const scrub = (frame: number) => {
@@ -209,12 +241,16 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   };
 
   // -------- Saving. Heavy work waits one turn so the button can show it is busy.
-  const build = async (): Promise<Uint8Array> => {
+  const build = async (): Promise<Rendered> => {
     await pause();
     const original = originalBytes.current!;
-    const bytes = onlyTiming(edit) ? applyGifSettings(original, { speed: edit.speed, loops: edit.loops }) : renderGif(original, edit);
-    if (!bytes) throw new Error('This GIF can’t be changed');
-    return bytes;
+    // Only speed or repeats changed on a GIF: the file's own timing is rewritten and no picture is touched.
+    if (picture?.kind === 'gif' && onlyTiming(edit)) {
+      const bytes = applyGifSettings(original, { speed: edit.speed, loops: edit.loops });
+      return { bytes, mime: 'image/gif', ext: 'gif', format: 'gif', width: picture.width, height: picture.height, frames: picture.count, fits: true, detail: 'GIF, pictures untouched' };
+    }
+    if (result?.key === editKey) return result.made;
+    return (encoder.current ??= makeEncoder()).animation(original, edit, setProgress);
   };
 
   const save = async (asCopy: boolean) => {
@@ -228,18 +264,19 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         leave();
         return;
       }
-      const bytes = await build();
+      const made = await build();
+      const bytes = made.bytes;
       const recipe = { kind: 'gif' as const, edit };
       if (!asCopy) {
         const undo = await lib.applyEdit(id, { bytes, recipe });
         onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
-        const report = await lib.add([{ name: `${editedName(record.name)}.gif`, bytes }]);
+        const report = await lib.add([{ name: `${editedName(record.name)}.${made.ext}`, bytes }]);
         const [newId] = [...report.added, ...report.existing];
-        if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the GIF');
+        if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
         if (report.added.length) await lib.attachSource(newId, originalBytes.current, recipe);
         for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
-        onSaved(`Saved “${editedName(record.name)}” as a new GIF.`);
+        onSaved(`Saved “${editedName(record.name)}” as a new ${made.format === 'apng' ? 'APNG' : made.format.toUpperCase()}.`);
       }
       leave();
     } catch (error) {
@@ -251,7 +288,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   /** The chosen frame, with the crop and size as shown, as a PNG. */
   const stillBytes = async (): Promise<Uint8Array> => {
     await pause();
-    const frame = frameAt(originalBytes.current!, head, edit);
+    const frame = await frameAtAny(originalBytes.current!, head, edit);
     if (!frame) throw new Error('That frame can’t be read');
     return toPng(frame.rgba, frame.width, frame.height);
   };
@@ -277,7 +314,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     }
   };
 
-  /** Turns this GIF into a still picture of the chosen frame. The moving original stays behind it. */
+  /** Turns this picture into a still of the chosen frame. The moving original stays behind it. */
   const freeze = async () => {
     if (!record) return;
     setSaving(true);
@@ -301,7 +338,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const share = (n: number) => (count > 1 ? `${(n / (count - 1)) * 100}%` : '0%');
 
   return (
-    <div className={leaving ? 'editor leaving' : 'editor'} role="dialog" aria-modal="true" aria-label={`Edit GIF ${record.name}`}>
+    <div className={leaving ? 'editor leaving' : 'editor'} role="dialog" aria-modal="true" aria-label={`Edit ${picture?.kind === 'webp' ? 'WebP' : 'GIF'} ${record.name}`}>
       <header className="editor-bar">
         {asking ? (
           <>
@@ -318,7 +355,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
             <button type="button" className="icon-button" aria-label="Close editor" onClick={requestClose}>
               <Icon name="close" />
             </button>
-            <h2 className="grow">Edit GIF</h2>
+            <h2 className="grow">{picture?.kind === 'webp' ? 'Edit WebP' : 'Edit GIF'}</h2>
             <button type="button" className="button primary" disabled={!changed || !ready || saving} onClick={() => void save(false)}>
               <Icon name="check" />
               <span>{saving ? 'Saving' : 'Save'}</span>
@@ -337,6 +374,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               aria-label={playing ? 'Preview, playing. Tap to pause.' : 'Preview, paused. Tap to play.'}
               onClick={() => !cropping && setPlaying((p) => !p)}
             />
+            {tool === 'compress' && compare === 'after' && afterUrl && <img className="stage-after" src={afterUrl} alt="The result, as it will be saved" />}
             {cropping && (
               <div className="crop" aria-label="Crop area">
                 <div
@@ -403,7 +441,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                 End here
               </button>
               <button type="button" className="button quiet" disabled={!ready || (from === 0 && to === count - 1)} onClick={() => patch({ from: 0, to: null })}>
-                Whole GIF
+                Whole picture
               </button>
             </div>
             <p className="hint">
@@ -462,6 +500,39 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               ))}
             </div>
             <p className="hint">{ready ? `${outW} × ${outH} px. Smaller GIFs send faster, and chat apps usually want 512 px.` : ''}</p>
+          </>
+        )}
+
+        {tool === 'compress' && ready && picture && (
+          <>
+            <SizeReadout
+              readout={{
+                before: record.size,
+                after: result ? result.made.bytes.length : null,
+                busy: result?.key !== editKey,
+                detail: result ? `${result.made.detail}, ${seconds(Math.round(result.made.frames ? keptDuration : 0))}` : undefined,
+                fits: result?.made.fits,
+                progress,
+              }}
+            >
+              <div className="chips compress-compare" role="group" aria-label="Preview">
+                <button type="button" className="chip" aria-pressed={compare === 'before'} onClick={() => setCompare('before')}>
+                  Before
+                </button>
+                <button
+                  type="button"
+                  className="chip"
+                  aria-pressed={compare === 'after'}
+                  disabled={!result}
+                  onClick={() => {
+                    setCompare('after');
+                  }}
+                >
+                  After
+                </button>
+              </div>
+            </SizeReadout>
+            <MovingControls value={edit.out} source={picture.kind} onChange={(out) => patch({ out })} />
           </>
         )}
 

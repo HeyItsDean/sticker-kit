@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGif, readGif } from '../src/gifedit';
-import { gifLevels, meetsTarget, shrinkGif, sideLadder, startSide } from '../src/shrink/engine';
+import { NEUTRAL_OUTPUT } from '../src/compress/options';
+import { meetsTarget, shrinkMoving, sideLadder, startSide } from '../src/shrink/engine';
 import { PRESETS, sizeLabel, targetFor } from '../src/shrink/presets';
 
 /** A GIF of coloured noise: a poor fit for GIF's compression, so it is big for its size. */
@@ -20,6 +21,8 @@ function noisyGif(side: number, frames: number): Uint8Array {
   return encodeGif(list, side, side, 0);
 }
 
+const asGif = { ...NEUTRAL_OUTPUT, format: 'gif' as const };
+const shrinkGif = (bytes: Uint8Array, target: Parameters<typeof shrinkMoving>[1], control = {}) => shrinkMoving(bytes, target, asGif, control);
 const free = { maxBytes: 1, maxSide: null, square: false, formats: ['png' as const] };
 
 describe('limits', () => {
@@ -58,9 +61,6 @@ describe('limits', () => {
     expect(ladder.every((s, i) => i === 0 || s < ladder[i - 1])).toBe(true);
     expect(ladder[ladder.length - 1]).toBeLessThan(60);
     expect(sideLadder(30)).toEqual([30]);
-    const levels = gifLevels(200);
-    expect(levels[0]).toEqual({ side: 200, colors: 256, skip: 1 });
-    expect(levels[levels.length - 1].skip).toBe(3);
   });
 });
 

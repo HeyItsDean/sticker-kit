@@ -33,7 +33,18 @@ export function buildPalette(frames: Pick<Frame, 'rgba'>[], size: number): Palet
       sample[at++] = 255;
     }
   }
-  const real = at >= 4 ? quantize(sample.subarray(0, at), Math.max(2, Math.min(255, size)), { format: 'rgb565' }).map((c) => [c[0], c[1], c[2]]) : [[0, 0, 0]];
+  // Choosing colours gets slow when there are tens of thousands of different ones (photos, noise), so those are
+  // grouped more coarsely first. Artwork with few colours keeps the finer grouping.
+  const seenBins = new Uint8Array(1 << 16);
+  let bins = 0;
+  for (let i = 0; i < at; i += 4) {
+    const bin = ((sample[i] >> 3) << 11) | ((sample[i + 1] >> 2) << 5) | (sample[i + 2] >> 3);
+    if (!seenBins[bin]) {
+      seenBins[bin] = 1;
+      bins++;
+    }
+  }
+  const real = at >= 4 ? quantize(sample.subarray(0, at), Math.max(2, Math.min(255, size)), { format: bins > 5000 ? 'rgb444' : 'rgb565' }).map((c) => [c[0], c[1], c[2]]) : [[0, 0, 0]];
   return { colors: [[0, 0, 0], ...real], lookup: new Int16Array(1 << 18).fill(-1) };
 }
 

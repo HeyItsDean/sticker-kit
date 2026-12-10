@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { inspectMedia } from '@stickerkit/core';
-import { NEUTRAL_GIF, type GifEdit } from '../src/gifedit';
+import { NEUTRAL_GIF, eachFrame, type GifEdit } from '../src/gifedit';
 import { eachFrameOf, inspectAnimation, thin } from '../src/compress/frames';
 import { NEUTRAL_OUTPUT, normaliseOutput, OUTPUT_PRESETS } from '../src/compress/options';
 import { renderAnimation } from '../src/compress/pipeline';
@@ -43,6 +43,24 @@ describe('decoding', () => {
     expect(px(0, 200, 30)[3]).toBe(0);
     expect(px(5, 20 + 35 + 32, 128)).toEqual([255, 51, 102, 255]);
     expect(px(20, 20, 128)[3]).toBe(0);
+  });
+});
+
+describe('GIF writer', () => {
+  it('writes frames that an independent decoder reads back exactly, transparency included', async () => {
+    const out = await renderAnimation(sprite.webp, edit({ out: { format: 'gif' } }));
+    const want: Uint8ClampedArray[] = [];
+    for await (const f of eachFrameOf(sprite.webp)) want.push(f.rgba);
+    let n = 0;
+    for (const got of eachFrame(out.bytes)) {
+      for (let i = 0; i < got.rgba.length; i += 4) {
+        const solid = want[n][i + 3] >= 128;
+        expect(got.rgba[i + 3] > 0).toBe(solid);
+        if (solid) expect(Array.from(got.rgba.subarray(i, i + 3))).toEqual(Array.from(want[n].subarray(i, i + 3)));
+      }
+      n++;
+    }
+    expect(n).toBe(24);
   });
 });
 

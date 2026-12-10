@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Library, Undo } from '@stickerkit/core';
 import { gifInfo } from '../gif';
+import { makeEncoder } from '../compress/client';
+import { inspectAnimation } from '../compress/frames';
+import { NEUTRAL_OUTPUT } from '../compress/options';
+import { NEUTRAL_GIF } from '../gifedit';
 import { useLeave, useObjectUrl } from '../hooks';
 import { ACTION_LABELS, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
@@ -37,6 +41,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
   const data = bytes?.id === id ? bytes.data : undefined;
   const url = useObjectUrl(data, record?.mime ?? 'image/png');
   const [tag, setTag] = useState('');
+  const [converting, setConverting] = useState(false);
   useEffect(() => setTag(''), [id]);
 
   if (!record || record.deletedAt !== null) return null;
@@ -52,6 +57,33 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
   const isGif = record.mime === 'image/gif' && record.animated;
     const gifFacts = isGif && data ? gifInfo(data) : null;
 
+
+  // GIF and animated WebP convert to each other in one tap. The result is a copy, so the original stays.
+  const moving = record.animated && data ? inspectAnimation(data) : null;
+  const convertTo = moving ? (moving.kind === 'gif' ? 'webp' : 'gif') : null;
+  const convert = async () => {
+    if (!data || !convertTo) return;
+    const label = convertTo === 'gif' ? 'GIF' : 'WebP';
+    setConverting(true);
+    const encoder = makeEncoder();
+    try {
+      const made = await encoder.animation(data, { ...NEUTRAL_GIF, out: { ...NEUTRAL_OUTPUT, format: convertTo } });
+      const report = await lib.add([{ name: `${record.name} (${label})`, bytes: made.bytes }], { tags: record.tags });
+      const newId = report.added[0] ?? report.existing[0];
+      if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save it');
+      for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+      const saved = Math.round(100 - (made.bytes.length / data.length) * 100);
+      notify(
+        `Added “${record.name} (${label})”, ${kilobytes(made.bytes.length)}${saved > 0 ? `, ${saved}% smaller` : ''}. The original is unchanged.`,
+        report.added[0] ? async () => void (await lib.remove([newId])) : undefined,
+      );
+    } catch (error) {
+      notify(`Couldn’t convert it: ${(error as Error).message}`);
+    } finally {
+      encoder.cancel();
+      setConverting(false);
+    }
+  };
 
   const addTag = () => {
     if (!tag.trim()) return;
@@ -123,8 +155,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         <button
           type="button"
           className="icon-button edit-button"
-          aria-label={record.animated ? 'Edit GIF' : 'Edit sticker'}
-          title={record.animated ? 'Edit GIF' : 'Edit sticker'}
+          aria-label={record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+          title={record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
           disabled={!file}
           onClick={onEdit}
         >
@@ -170,6 +202,12 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
               onBlur={addTag}
             />
           </section>
+          {moving && convertTo && (
+            <button type="button" className="button" disabled={converting} onClick={() => void convert()}>
+              <Icon name="refresh" />
+              <span>{converting ? 'Converting…' : `Convert to ${convertTo === 'gif' ? 'GIF' : 'WebP'}`}</span>
+            </button>
+          )}
           {gifFacts && (
             <p className="hint">{`${gifFacts.frames} frames, ${(gifFacts.duration / 100).toFixed(1)} s, ${gifFacts.repeats === null ? 'plays once' : gifFacts.repeats === 0 ? 'repeats forever' : `plays ${gifFacts.repeats + 1} times`}`}</p>
           )}
