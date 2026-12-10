@@ -70,7 +70,7 @@ Tap-to-pick subjects, effects, editing GIFs frame by frame, GIF making, syncing 
 devices, and updating the Windows app without a visit to the download page.
 
 **Each install keeps its own library.** To move stickers between them, use
-**Back up library** on one and **Restore a backup** on the other.
+**Back up library** on one and **Import a backup or collections** on the other.
 
 The subject finder runs [U²-Net](https://github.com/xuebinqin/U-2-Net),
 [Silueta](https://github.com/danielgatis/rembg) and

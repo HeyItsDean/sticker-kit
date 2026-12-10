@@ -46,6 +46,23 @@ describe('backup', () => {
     expect(await snapshot(target)).toEqual(await snapshot(lib));
   });
 
+  test('shares only the chosen collections and their stickers, and imports without duplicates', async () => {
+    const { lib, dog } = await populated();
+    const solo = await lib.createCollection('Solo');
+    await lib.addToCollection(solo.id, [dog]);
+    const zip = await exportBackup(lib, { collectionIds: [solo.id] });
+    const files = Object.keys(unzipSync(zip));
+    expect(files.filter((f) => f.startsWith('files/'))).toHaveLength(1);
+    const target = newLibrary();
+    await importArchive(target, zip);
+    expect((await target.collections()).map((c) => c.name)).toEqual(['Solo']);
+    expect((await target.list()).map((s) => s.name)).toEqual(['dog']);
+    // Receiving it again, or a library that already has the picture, adds nothing new.
+    const again = await importArchive(target, zip);
+    expect(again.added).toEqual([]);
+    expect(await target.list()).toHaveLength(1);
+  });
+
   test('leaves out deleted stickers and collections', async () => {
     const { lib, dog } = await populated();
     await lib.remove([dog]);

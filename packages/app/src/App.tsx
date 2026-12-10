@@ -34,7 +34,7 @@ interface Toast {
   action?: { label: string; run(): void };
 }
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -335,6 +335,20 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
   };
 
+  const shareCollections = async (ids: string[]) => {
+    setProgress('Preparing');
+    try {
+      const names = collections.filter((c) => ids.includes(c.id)).map((c) => c.name);
+      const label = names.length === 1 ? names[0].replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'collection' : 'collections';
+      const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportBackup(lib, { collectionIds: ids }), 'application/zip');
+      if (message) notify(message);
+    } catch (error) {
+      notify(`Couldn’t export: ${reason(error)}.`);
+    } finally {
+      setProgress('');
+    }
+  };
+
   const press = (sticker: Sticker) => {
     if (!selected) {
       setOpenId(sticker.id);
@@ -540,8 +554,14 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           </button>
           <button type="button" onClick={() => filesRef.current?.click()}>
             <Icon name="upload" />
-            Restore a backup
+            Import a backup or collections
           </button>
+          {collections.length > 0 && (
+            <button type="button" onClick={() => setDialog('share')}>
+              <Icon name="upload" />
+              Share collections
+            </button>
+          )}
           <button type="button" onClick={() => setDialog('sync')}>
             <Icon name="refresh" />
             Sync with another device
@@ -575,6 +595,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               Make {movingInCollection.length === 1 ? '1 moving sticker' : `${movingInCollection.length} moving stickers`} still
             </button>
           )}
+          <button type="button" onClick={() => void shareCollections([collection.id])}>
+            <Icon name="download" />
+            Share as a ZIP
+          </button>
           {collections.length > 1 && (
             <button type="button" onClick={() => setDialog('merge')}>
               <Icon name="folderPlus" />
@@ -862,6 +886,27 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 {c.name} <span className="count">{c.count}</span>
               </label>
             ))}
+        </Dialog>
+      )}
+
+      {dialog === 'share' && (
+        <Dialog
+          title="Share collections"
+          submitLabel="Export ZIP"
+          onClose={() => setDialog(null)}
+          onSubmit={async (data) => {
+            const picked = data.getAll('share').map(String);
+            if (!picked.length) throw new Error('Choose at least one collection');
+            await shareCollections(picked);
+          }}
+        >
+          <p>Saves a ZIP that another Sticker Kit can import with “Import a backup or collections”.</p>
+          {collections.map((c) => (
+            <label key={c.id} className="check">
+              <input type="checkbox" name="share" value={c.id} defaultChecked={collection?.id === c.id} />
+              {c.name} <span className="count">{c.count}</span>
+            </label>
+          ))}
         </Dialog>
       )}
 
