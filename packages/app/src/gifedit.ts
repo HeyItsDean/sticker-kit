@@ -1,3 +1,4 @@
+/// <reference path="./gifenc.d.ts" />
 // Editing a GIF frame by frame: which frames to keep, how fast they play, and how often they repeat. The edit is a small
 // recipe saved next to the sticker, and the finished GIF is always built again from the untouched original.
 // Everything here works on plain pixel data, so it can be tested without a browser; the screen only draws.
