@@ -144,7 +144,10 @@ To try it now:
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Choose **Load unpacked** and pick the folder.
 
-The toolbar button opens the library in the side panel. Right-click any image and
+The toolbar button opens the library as a panel on the page you are on. Drag its title
+bar to float it (drop it at a screen edge to dock), drag its edges to resize, or minimize
+it to a small bubble; right-click the toolbar button to dock it left or right, float it,
+or use the browser's own side panel instead. `Alt+Shift+S` shows and hides it. Right-click any image and
 choose **Save to Sticker Kit**. It is the same app as the web and Android versions:
 the same tabs, edits, collections, GIF settings and "make still", and holding a
 sticker copies it. A moving GIF can't be copied through a browser, so use
