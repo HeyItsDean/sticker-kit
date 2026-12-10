@@ -78,6 +78,12 @@ build that ships ffmpeg, which is a separate piece of work.
 6. **Trim the loop.** Cut dead frames at the start and end, and make the last frame lead into the first.
 7. **Keep the original.** Sticker Kit always keeps it behind an edit, so you can squeeze again later from the best copy, never from an already squeezed one.
 
+## Presets in Make smaller
+
+WhatsApp, WhatsApp tray icon, Telegram, Telegram emoji, Discord sticker, Discord emoji, Slack emoji, Signal and iMessage match the
+table above, and the moving-picture format is picked for you (WhatsApp WebP, Discord stickers and Signal APNG, Discord
+emoji and Slack GIF). Telegram's WebM and Lottie rows are the only ones the app cannot produce.
+
 ## Where it lives in the code
 
 * `packages/app/src/compress/` has the encoders (`gifout.ts`, `png.ts`, `webpout.ts`, `webp.ts` for the container, `palette.ts`), the frame tools (`frames.ts`), the size search (`encode.ts`, `still.ts`) and the worker (`worker.ts`, `client.ts`).
