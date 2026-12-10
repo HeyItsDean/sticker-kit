@@ -87,6 +87,25 @@ describe('Bluetooth link', () => {
     await Promise.all([a.close(), b.close()]);
   });
 
+  test('messages sent at the same moment arrive whole and in the order they were sent', async () => {
+    const { host, join } = adapters([ports(100)]);
+    const [a, b] = await Promise.all([openBleLink({ adapter: host, role: 'host', code: CODE }), openBleLink({ adapter: join, role: 'join', code: CODE })]);
+    const file = bytes(400_000);
+    // A big message first, then small ones started before it has finished: they must not overtake or interleave with it.
+    const sending = [
+      a.transport.send({ type: 'file', hash: 'c'.repeat(64), bytes: file }),
+      a.transport.send({ type: 'want', hashes: ['1'] }),
+      a.transport.send({ type: 'want', hashes: ['2'] }),
+      a.transport.send({ type: 'done' }),
+    ];
+    const got: Message[] = [];
+    for (let i = 0; i < 4; i++) got.push(await b.transport.receive());
+    await Promise.all(sending);
+    expect(got.map((m) => m.type)).toEqual(['file', 'want', 'want', 'done']);
+    expect((got[0] as Extract<Message, { type: 'file' }>).bytes).toEqual(file);
+    await Promise.all([a.close(), b.close()]);
+  });
+
   test('never has more packets in flight than the window allows', async () => {
     let sentByHost = 0;
     let acked = 0;
