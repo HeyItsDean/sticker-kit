@@ -161,3 +161,21 @@ export async function frameAtAny(original: Uint8Array, index: number, edit: Pick
   }
   return null;
 }
+
+/**
+ * Frames that were drawn rather than read from a file (a Lottie animation, a video) as an animated WebP, in whatever way
+ * suits what they show: flat artwork goes lossless or mixed, photographs lossy. The smallest of the quick tries is kept.
+ */
+export async function webpFromFrames(picture: Picture, control: Control = {}): Promise<Rendered> {
+  const out: Output = { ...NEUTRAL_OUTPUT, format: 'webp', quality: 85 };
+  const content = analyseFrames(picture.frames, picture.width, picture.height);
+  // The slowest libwebp setting takes minutes on a hundred big frames, and it is a one-off import: the quick settings are used.
+  const candidates = webpCandidates(content, out);
+  let encoded: Awaited<ReturnType<typeof encodeAs>> | null = null;
+  for (const override of candidates) {
+    const tried = await encodeAs('webp', picture, out, 'search', control, override);
+    if (!encoded || tried.bytes.length < encoded.bytes.length) encoded = tried;
+  }
+  const done = encoded!;
+  return { bytes: done.bytes, mime: MIME.webp, ext: 'webp', format: 'webp', width: done.width, height: done.height, frames: done.frames, fits: true, detail: done.detail, content: content.kind };
+}

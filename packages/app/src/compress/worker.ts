@@ -1,12 +1,14 @@
 // Runs the heavy encoding off the main thread, so the screen stays smooth while a picture is squeezed.
 import type { GifEdit } from '../gifedit';
-import { renderAnimation, type Rendered } from './pipeline';
+import { renderAnimation, webpFromFrames, type Rendered } from './pipeline';
+import type { Frame } from './frames';
 import { analyseContent } from './analyze';
 import { fitStill, encodeStill, encodeBest, encodeAvif, withQuality, hasAlpha, type AvifResult, type StillFit, type StillOut, type StillResult } from './still';
 
 export type Job =
   | { type: 'animation'; original: Uint8Array; edit: GifEdit }
   | { type: 'still'; rgba: Uint8ClampedArray; width: number; height: number; out: StillOut; fit: StillFit | null }
+  | { type: 'frames'; frames: Frame[]; width: number; height: number; repeats: number }
   | { type: 'avif'; rgba: Uint8ClampedArray; width: number; height: number; quality: number };
 
 export interface Done {
@@ -20,6 +22,7 @@ export type Reply = { progress: number } | { estimate: number } | Done | { ok: f
 export async function run(job: Job, progress: (fraction: number) => void, estimate: (bytes: number) => void = () => {}): Promise<Reply> {
   try {
     if (job.type === 'animation') return { ok: true, animation: await renderAnimation(job.original, job.edit, { progress, estimate }) };
+    if (job.type === 'frames') return { ok: true, animation: await webpFromFrames({ frames: job.frames, width: job.width, height: job.height, repeats: job.repeats }, { progress }) };
     const pixels = { rgba: job.rgba, width: job.width, height: job.height };
     if (job.type === 'avif') return { ok: true, avif: await encodeAvif(pixels, job.quality, analyseContent(job.rgba, job.width, job.height).kind) };
     if (job.fit) {

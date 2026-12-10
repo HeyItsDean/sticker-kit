@@ -30,6 +30,8 @@ export interface Target {
   minFrames?: number;
   /** Moving pictures: how many times it must play. `use` is what is written; 0 is forever. */
   loop?: { use: number; min: number; max: number };
+  /** Moving pictures become VP9 video (.webm) with see-through, as Telegram video stickers are. */
+  webm?: boolean;
 }
 
 /** The rules for moving pictures, which can differ from the stills. */
@@ -111,6 +113,12 @@ export function exportTargets(spec: Spec, width: number, height: number): Target
 }
 
 /** The rules for one picture: a moving one uses the platform's moving rules where it has some. */
+/** The target for a moving picture that goes to a platform as video. Empty when the platform takes no video. */
+export function videoTarget(spec: Spec, width: number, height: number): Target | null {
+  if (!spec.formats.includes('webm')) return null;
+  return { ...exportTargets({ ...spec, formats: ['webp'] }, width, height)[0], webm: true };
+}
+
 export const targetFor = (preset: Pick<Preset, 'target' | 'moving'>, animated: boolean): Target => (animated && preset.moving ? preset.moving.target : preset.target);
 
 export function presetOf(platform: Platform): Preset {

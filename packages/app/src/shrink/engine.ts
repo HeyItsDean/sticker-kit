@@ -15,6 +15,7 @@ import { defaultsFor, resolve, untouched } from '../compress/pipeline';
 import { NEUTRAL_OUTPUT, type Output } from '../compress/options';
 import { fitStill, NEUTRAL_STILL, type StillFormat as OutFormat, type StillOut } from '../compress/still';
 import type { Target } from './presets';
+import { shrinkWebm } from './webm';
 
 export type Status = 'done' | 'already' | 'toobig' | 'unsupported';
 
@@ -164,6 +165,7 @@ export async function shrink(bytes: Uint8Array, animated: boolean, target: Targe
   const info = inspectMedia(bytes);
   if (info?.animated || animated) {
     if (info && info.mime === 'image/png') return outcome({ status: 'unsupported', before: bytes.length, detail: 'Moving PNG can’t be shrunk yet' });
+    if (target.webm) return shrinkWebm(bytes, target, control);
     return shrinkMoving(bytes, target, choices.moving, control);
   }
   return shrinkStill(bytes, target, choices.still, control);

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "verified": "2026-12-10",
   "notes": "Sizes are in bytes. Where a source says KB the decimal 1000-byte KB is used, which is the safer reading. Numbers are a guide: platforms change them without notice.",
   "platforms": [
@@ -26,24 +26,24 @@
       "id": "telegram",
       "label": "Telegram",
       "group": "chat",
-      "note": "Stills: WebP or PNG, one side 512, up to 512 KB. Moving ones are WebM video, which Sticker Kit can't make yet.",
+      "note": "Stills: WebP or PNG, one side 512, up to 512 KB. Moving ones are WebM video (VP9, see-through, 3 s, 256 KB). A Lottie animation becomes a vector .tgs when it can.",
       "sources": [
         { "label": "Telegram stickers", "url": "https://core.telegram.org/stickers" },
         { "label": "Sticker import", "url": "https://core.telegram.org/import-stickers" },
         { "label": "WebM/VP9 encoding", "url": "https://core.telegram.org/stickers/webm-vp9-encoding" }
       ],
       "static": { "formats": ["webp", "png"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 512000, "alpha": "recommended" },
-      "animated": { "formats": ["webm"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 256000, "maxDurationMs": 3000, "maxFps": 30, "audio": false, "alpha": "recommended", "supported": false, "unsupportedReason": "Telegram video stickers (WebM) are coming in a later update." }
+      "animated": { "formats": ["webm"], "size": { "kind": "fit", "width": 512, "height": 512, "wantsFull": true }, "maxBytes": 256000, "maxDurationMs": 3000, "maxFps": 30, "audio": false, "alpha": "recommended" }
     },
     {
       "id": "telegram-tgs",
       "label": "Telegram animated (TGS)",
       "group": "chat",
       "listed": false,
-      "note": "Lottie vector animation, 512 × 512, up to 64 KB and 3 s. Needs vector artwork, which is a later phase.",
+      "note": "Lottie vector animation, 512 × 512, up to 64 KB and 3 s at 60 frames a second. Made from a Lottie sticker, not from a picture.",
       "sources": [{ "label": "Telegram stickers", "url": "https://core.telegram.org/stickers" }],
       "static": null,
-      "animated": { "formats": ["tgs"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 64000, "maxDurationMs": 3000, "recFps": 60, "audio": false, "alpha": "recommended", "supported": false, "unsupportedReason": "Needs vector (Lottie) artwork, coming in a later update." }
+      "animated": { "formats": ["tgs"], "size": { "kind": "exact", "sizes": [512] }, "maxBytes": 64000, "maxDurationMs": 3000, "recFps": 60, "audio": false, "alpha": "recommended" }
     },
     {
       "id": "telegram-emoji",

@@ -6,6 +6,8 @@ import {
   type Library,
 } from '@stickerkit/core';
 
+import { importSpecial, specialKind } from './importSpecial';
+
 export interface Picked {
   file: File;
   folder?: string;
@@ -60,7 +62,12 @@ export async function importPicked(
     onProgress?.(done++, picked.length);
     try {
       let report: ImportReport;
-      if (await isZip(file)) {
+      const special = specialKind(file.name, new Uint8Array(await file.slice(0, 8).arrayBuffer()));
+      if (special) {
+        report = file.size > MAX_FILE_BYTES
+          ? { added: [], existing: [], skipped: [{ name: file.name, reason: 'Larger than 25 MB' }] }
+          : await importSpecial(lib, { name: file.name, folder, bytes: new Uint8Array(await file.arrayBuffer()) }, special, options);
+      } else if (await isZip(file)) {
         report = await importArchive(lib, new Uint8Array(await file.arrayBuffer()), options);
       } else if (file.size > MAX_FILE_BYTES) {
         // Checked here so an enormous file is never read into memory.

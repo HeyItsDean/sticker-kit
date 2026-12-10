@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { Library, MAX_FILE_BYTES } from '../src/library';
+import { inspectMedia } from '../src/media';
 import { fixture } from './helpers';
 
 let lib: Library;
@@ -338,5 +339,45 @@ describe('moving stickers made still', () => {
     expect((await lib.file(cat))!.sticker.animated).toBe(true);
     await undo();
     expect((await lib.file(cat))!.sticker.animated).toBe(true);
+  });
+});
+
+describe('a Lottie animation kept behind a sticker', () => {
+  const animation = new TextEncoder().encode(JSON.stringify({ v: '5.7.0', fr: 30, ip: 0, op: 30, w: 100, h: 100, layers: [] }));
+
+  test('is kept apart from the picture and found again', async () => {
+    const [cat] = await addThree();
+    expect(await lib.vectorOf(cat)).toBeNull();
+    expect(await lib.attachVector(cat, animation)).toBe(true);
+    expect(await lib.vectorOf(cat)).toEqual(animation);
+    // The sticker is still an ordinary picture: its own file is what editors and exports start from.
+    const original = await lib.originalOf(cat);
+    expect(original?.bytes).toEqual((await lib.file(cat))!.bytes);
+  });
+
+  test('refuses bytes that are not an animation', async () => {
+    const [cat] = await addThree();
+    expect(await lib.attachVector(cat, new Uint8Array([1, 2, 3, 4]))).toBe(false);
+    expect(await lib.vectorOf(cat)).toBeNull();
+  });
+
+  test('is let go of when the picture is edited, and cannot be "reverted" to', async () => {
+    const [cat] = await addThree();
+    await lib.attachVector(cat, animation);
+    expect(await lib.revert(cat)).toBeNull();
+    await lib.applyEdit(cat, { bytes: fixture('anim.gif'), recipe: { kind: 'gif', edit: {} } });
+    expect(await lib.vectorOf(cat)).toBeNull();
+    const edited = await lib.db.stickers.get(cat);
+    // The original is now the picture it showed, not the animation.
+    expect(inspectMedia((await lib.originalOf(cat))!.bytes)).not.toBeNull();
+    expect(edited?.recipe?.kind).toBe('gif');
+  });
+
+  test('arrives from a paired device only if it matches the hash it was announced with', async () => {
+    const { sha256Hex } = await import('../src/hash');
+    const hash = await sha256Hex(animation);
+    expect(await lib.receiveFile('0'.repeat(64), animation)).toBe(false);
+    expect(await lib.receiveFile(hash, animation)).toBe(true);
+    expect((await lib.db.blobs.get(hash))?.bytes).toEqual(animation);
   });
 });

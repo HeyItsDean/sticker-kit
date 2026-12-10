@@ -3,7 +3,7 @@ import type { Library, Sticker } from '@stickerkit/core';
 import { masterOf } from '../compress/master';
 import { useObjectUrl } from '../hooks';
 import { reason, safeFileName, type Platform as Device, type StickerFile } from '../platform';
-import { makeFor, whyNot, zipEntries, type Made } from '../platforms/export';
+import { abilities, makeFor, whyNot, zipEntries, type Abilities, type Made } from '../platforms/export';
 import { describeSpec, EXPORTABLE, formatName, limitLabel, PROFILES, type Platform } from '../platforms/profiles';
 import { makeRunner, type Runner } from '../shrink/run';
 import { Icon } from './Icon';
@@ -35,7 +35,9 @@ function Row({ title, sticker, made, on, onToggle }: { title: string; sticker: S
     <li className={`shrink-row${usable ? '' : ' off'}`}>
       <label className="shrink-pick">
         <input type="checkbox" checked={usable && on} disabled={!usable} onChange={onToggle} aria-label={`Include ${title}`} />
-        <span className="shrink-thumb">{url ? <img src={url} alt="" /> : null}</span>
+        <span className="shrink-thumb">
+          {url && made?.mime === 'video/webm' ? <video src={url} muted loop autoPlay playsInline aria-hidden="true" /> : url && usable && made?.ext !== 'tgs' ? <img src={url} alt="" /> : made?.ext === 'tgs' ? <span className="export-kind">TGS</span> : null}
+        </span>
         <span className="shrink-text">
           <span className="label">{title}</span>
           <span className="hint">
@@ -45,6 +47,7 @@ function Row({ title, sticker, made, on, onToggle }: { title: string; sticker: S
                 ? ''
                 : `${sticker.name}…`}
           </span>
+          {made?.info && <span className="hint">{made.info}</span>}
           {made && (
             <span className={`export-badge ${made.level}`}>
               <Icon name={badge!.icon} />
@@ -107,6 +110,16 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const runner = useRef<Runner | null>(null);
+  // What this device can do (video needs a VP9 encoder) and which stickers came from a Lottie animation.
+  const [can, setCan] = useState<Abilities | null>(null);
+  const [vectors, setVectors] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    void abilities().then((found) => live && setCan(found));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -116,6 +129,14 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
       runner.current?.stop();
     };
   }, [lib, ids]);
+
+  useEffect(() => {
+    let live = true;
+    void Promise.all(stickers.map(async (s) => ((await lib.vectorOf(s.id)) ? s.id : null))).then((found) => live && setVectors(new Set(found.filter((x): x is string => !!x))));
+    return () => {
+      live = false;
+    };
+  }, [lib, stickers]);
 
   const chosen = useMemo(() => EXPORTABLE.filter((p) => picked.includes(p.id)), [picked]);
   const count = stickers.length;
@@ -127,7 +148,7 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
   const warnings = chosen.flatMap((p) => {
     const lines: string[] = [];
     if (moving) {
-      const why = whyNot(p, true);
+      const why = whyNot(p, true, can, stickers.filter((s) => s.animated).every((s) => vectors.has(s.id)));
       if (why) lines.push(`${p.label}: ${why}${still ? ' (moving ones only)' : ''}`);
     }
     if (still) {
@@ -153,8 +174,9 @@ export function ExportSheet({ lib, ids, device, onClose, onDone }: { lib: Librar
         // From the untouched original when the sticker was only ever compressed, so nothing is squeezed twice.
         const file = await masterOf(lib, sticker);
         if (!file) throw new Error('Not in your library any more');
+        const lottie = (await lib.vectorOf(sticker.id)) ?? undefined;
         for (const platform of chosen) {
-          const result = await makeFor({ name: sticker.name, bytes: file.bytes, animated: file.animated || sticker.animated }, platform, (bytes, animated, target, choices) => r.run(bytes, animated, target, choices));
+          const result = await makeFor({ name: sticker.name, bytes: file.bytes, animated: file.animated || sticker.animated, lottie }, platform, (bytes, animated, target, choices) => r.run(bytes, animated, target, choices));
           setMade((map) => new Map(map).set(key(sticker, platform), result));
           if (result.level === 'fail' || result.level === 'skip') setOff((set) => new Set(set).add(key(sticker, platform)));
         }

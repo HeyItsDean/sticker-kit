@@ -124,3 +124,18 @@ function jpeg(b: Uint8Array): MediaInfo | null {
   }
   return null;
 }
+
+/**
+ * Could these bytes be a Lottie animation (plain JSON, gzipped JSON as in .tgs, or a .lottie zip)? Only a look at the first
+ * bytes, to tell an animation kept beside a sticker from junk. The app checks it properly before drawing it.
+ */
+export function looksLikeVector(b: Uint8Array): boolean {
+  if (b.length > 18 && b[0] === 0x1f && b[1] === 0x8b) return true;
+  if (b.length > 30 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) return true;
+  for (let i = 0; i < Math.min(b.length, 8); i++) {
+    const c = b[i];
+    if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09 || (i === 0 && c === 0xef) || (i === 1 && c === 0xbb) || (i === 2 && c === 0xbf)) continue;
+    return c === 0x7b;
+  }
+  return false;
+}

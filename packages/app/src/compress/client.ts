@@ -1,6 +1,7 @@
 // Talks to the encoding worker. Only the newest job matters (people drag sliders), so starting one cancels the one before.
 import type { GifEdit } from '../gifedit';
 import type { Rendered } from './pipeline';
+import type { Frame } from './frames';
 import type { AvifResult, StillFit, StillOut, StillResult } from './still';
 import type { Done, Job, Reply } from './worker';
 
@@ -10,6 +11,8 @@ export interface Encoder {
   still(pixels: { rgba: Uint8ClampedArray; width: number; height: number }, out: StillOut, fit?: StillFit | null, onEstimate?: (bytes: number) => void): Promise<StillResult & { fits: boolean }>;
   /** The same picture as AVIF, for websites. The encoder (about 3.5 MB) is fetched the first time. */
   avif(pixels: { rgba: Uint8ClampedArray; width: number; height: number }, quality: number): Promise<AvifResult>;
+  /** Frames drawn rather than read from a file (Lottie, video) as an animated WebP. */
+  frames(frames: Frame[], width: number, height: number, repeats: number, onProgress?: (f: number) => void): Promise<Rendered>;
   /** Stops whatever is running. */
   cancel(): void;
 }
@@ -54,6 +57,10 @@ export function makeEncoder(): Encoder {
   return {
     async animation(original, edit, onProgress, onEstimate) {
       const reply = await send({ type: 'animation', original, edit }, onProgress, onEstimate);
+      return reply.animation!;
+    },
+    async frames(frames, width, height, repeats, onProgress) {
+      const reply = await send({ type: 'frames', frames, width, height, repeats }, onProgress);
       return reply.animation!;
     },
     async still(pixels, out, fit = null, onEstimate) {
