@@ -37,6 +37,7 @@ const PATHS = {
   shrink: 'M4 14h6v6M20 10h-6V4M10 14l-6 6M14 10l6-6',
   stickers: 'M4 4h10l6 6v10H4zM14 4v6h6',
   play: 'M8 5v14l11-7z',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   pause: 'M8 5v14M16 5v14',
   still: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01',
   collections: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3zM3 11h18l-1.6 7a2 2 0 0 1-2 1.6H6.6a2 2 0 0 1-2-1.6z',

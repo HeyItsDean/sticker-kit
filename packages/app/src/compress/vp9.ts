@@ -5,6 +5,7 @@
 // VP9 itself has no alpha. Video stickers keep it the way ffmpeg's `yuva420p` and browsers do: a second VP9 picture, made
 // of the alpha channel as if it were brightness, travels in each block (see webm.ts).
 
+import { MAX_DECODED_BYTES, MAX_EDGE, MAX_PIXELS } from '@stickerkit/core';
 import type { Frame } from './frames';
 import { readWebm, writeWebm, type WebmFile, type WebmVideoFrame } from './webm';
 
@@ -213,6 +214,7 @@ export async function decodeVp9(file: WebmFile, control: Vp9Control = {}): Promi
   if (!codec) throw new Error(`Only VP8 and VP9 video can be opened, this is ${track.codec.replace('V_', '')}`);
   if (file.frames.length > MAX_DECODED) throw new Error('Too many frames to open');
   const { width, height } = track;
+  if (width > MAX_EDGE || height > MAX_EDGE || width * height > MAX_PIXELS || width * height * 4 * file.frames.length > MAX_DECODED_BYTES) throw new Error('Too big to open safely');
 
   const decodeAll = async (pick: (f: WebmVideoFrame) => Uint8Array | null, take: (frame: VideoFrame) => Uint8ClampedArray | Uint8Array): Promise<(Uint8ClampedArray | Uint8Array)[]> => {
     const out: (Uint8ClampedArray | Uint8Array)[] = [];

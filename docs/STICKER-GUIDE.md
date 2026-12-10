@@ -240,6 +240,40 @@ keep syncing (the protocol did not change) and simply ignore what they don't kno
 Importing the ZIP (or any ZIP with our `manifest.json`) brings back stickers, tags, collections and that info; a sticker you already
 have only gains what it lacked. A plain ZIP of images still imports as before, one collection per folder.
 
+## Polish, accessibility and safe uploads
+
+**Large libraries.** The grid only holds pictures for stickers near the screen, drops them again when they scroll away, and keeps
+a bounded memory of recent ones (about 600 thumbnails or 24 MB; at most 12 full files, 32 MB). Moving stickers rest on their first
+frame (the thumbnail). Pointing at or focusing one plays it. On the GIFs page, **Live** plays only what is on screen, at most 8 at a
+time, and nothing while the tab or app is hidden. Measured on 1,000 generated stickers (700 PNG, 300 GIF), scrolling the whole
+library: decoded pictures held 460 → 36; with Live on and the list scrolled, full GIF files held 300 → 9.
+
+**Motion.** `prefers-reduced-motion`, or **Reduce motion** under More, Appearance and privacy, keeps every moving sticker on its
+first frame (the viewer shows a Play button) and turns off interface animation.
+
+**Reading and moving about.** Each sticker is announced by its name and its description (the Details field). Arrow keys, Home and
+End move between stickers; Tab stops at one sticker, not all of them. Focus has a ring on every theme. On touch screens, buttons,
+chips and swatches are at least 44 px. Contrast for every theme and accent is tested (text 7:1 on ink, 4.5:1 on the rest).
+
+**Flashing.** Moving pictures are checked on import and in Export for the general-flash rule: a brightness swing of a tenth or more,
+down and up, more than three times in any second. It uses the average brightness of the whole picture, so it can miss a flash in
+one corner and can flag a hard pulse; it is a warning, never a block. Red flashes are not checked. Pictures that can't be taken
+apart here (APNG) aren't checked.
+
+**Export checks beyond the platform rules** (warnings on the row): a first frame that is nearly empty (that is the preview people
+see), and an end that doesn't lead into the start (it will jump when it loops).
+
+**Editors.** The eye button shows the picture as it is now on light, dark and coloured backgrounds, at 128 and 64 px.
+
+**What we refuse and what we remove.** Files are identified by their bytes, never their name. Skipped, with a reason, and never a
+crash: anything that isn't a complete PNG, JPEG, GIF or WebP (so SVG and HTML are not accepted at all, and there is nothing to
+sanitize), more than 16,384 px on a side, over 64 million pixels in a frame, over 1,500 frames, more than 1 GiB once decoded,
+over 25 MB, and a ZIP with more than 5,000 files or over 500 MB inside (backups 50,000 and 2 GB). ZIP sizes are checked as it is
+read. WebM video and Lottie have their own limits (`lottie/lottie.ts`, `compress/vp9.ts`); Lottie's outside links are cut. Camera,
+location, text, editing history and thumbnails are taken out of pictures on import and when sending or exporting (colour
+profile, animation and, for JPEG, which way up it goes, stay). **Appearance and privacy → Camera and location details → Keep**
+turns that off. Sticker Kit's own sync keeps files byte for byte so both devices agree.
+
 ## Where it lives in the code
 
 * Packs: `packs/build.ts` (the bundle), `packs/check.ts` (the checklist), `packs/guide.ts` (import steps), `packs/pictures.ts`; core has `meta.ts` (fields, licences, cleaning) and `pack.ts` (manifest reading and import).
@@ -249,3 +283,4 @@ have only gains what it lacked. A plain ZIP of images still imports as before, o
 * The editors' Compress tab is `components/CompressPanel.tsx`. Bulk is `components/ShrinkSheet.tsx` with `shrink/`.
 * Platform limits are in `platforms/profiles.json` (typed by `platforms/profiles.ts`). `shrink/presets.ts` derives Make smaller's presets from it.
 * The checker is `platforms/validate.ts` (reads headers with `platforms/probe.ts`). Making a file for a platform is `platforms/export.ts`; its screen is `components/ExportSheet.tsx`. Play-time, frame-rate, frame-count and loop limits are in `shrink/limits.ts`.
+* Safety: core `safety.ts` (limits, frame count) and `strip.ts` (metadata); `settings.ts` for the motion and details choices. Speed: `thumbCache.ts`, `hooks.ts` (`useNear`, `usePlaySlot`), `components/Tile.tsx`. Checks: `flash.ts`, `compress/qa.ts` (in a worker via `qaClient.ts`). Keys: `gridKeys.ts`. Preview: `components/BackgroundPreview.tsx`.

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Library, Sticker } from '@stickerkit/core';
+import { qualityOf } from '../compress/qaClient';
+import { outgoing } from '../settings';
 import { masterOf } from '../compress/master';
 import { useObjectUrl } from '../hooks';
 import { reason, safeFileName, type Platform as Device, type StickerFile } from '../platform';
@@ -74,6 +76,14 @@ function Row({ title, sticker, made, on, onToggle }: { title: string; sticker: S
                 : `${sticker.name}…`}
           </span>
           {made?.info && <span className="hint">{made.info}</span>}
+          {made?.advice?.map((a) => (
+            <span key={a.id} className="hint advice">
+              <Icon name="info" />
+              <span>
+                {a.found}. {a.fix}.
+              </span>
+            </span>
+          ))}
           {made && (
             <span className={`export-badge ${made.level}`}>
               <Icon name={badge!.icon} />
@@ -211,7 +221,7 @@ export function ExportSheet({ lib, ids, device, packName, onClose, onDone }: { l
         if (!file) throw new Error('Not in your library any more');
         const lottie = (await lib.vectorOf(sticker.id)) ?? undefined;
         for (const platform of chosen) {
-          const result = await makeFor({ name: sticker.name, bytes: file.bytes, animated: file.animated || sticker.animated, lottie }, platform, (bytes, animated, target, choices) => r.run(bytes, animated, target, choices));
+          const result = await makeFor({ name: sticker.name, bytes: file.bytes, animated: file.animated || sticker.animated, lottie }, platform, (bytes, animated, target, choices) => r.run(bytes, animated, target, choices), qualityOf);
           setMade((map) => new Map(map).set(key(sticker, platform), result));
           if (result.level === 'fail' || result.level === 'skip') setOff((set) => new Set(set).add(key(sticker, platform)));
         }
@@ -246,7 +256,7 @@ export function ExportSheet({ lib, ids, device, packName, onClose, onDone }: { l
         const items = await Promise.all(
           stickers.map(async (sticker) => ({
             sticker,
-            file: (await lib.file(sticker.id))!.bytes,
+            file: outgoing((await lib.file(sticker.id))!.bytes),
             made: new Map(chosen.flatMap((p) => (off.has(key(sticker, p)) ? [] : [[p.id, made.get(key(sticker, p))!] as const])).filter(([, m]) => !!m)),
           })),
         );

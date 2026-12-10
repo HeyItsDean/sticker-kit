@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboard, type PointerEvent as ReactPointer } from 'react';
 import type { Library, Sticker } from '@stickerkit/core';
-import { useObjectUrl, useSeen } from '../hooks';
+import { useNear, useObjectUrl, usePageVisible, usePlaySlot } from '../hooks';
+import { useReducedMotion } from '../settings';
+import { ownPicture, restingPicture, type Resting } from '../thumbCache';
 import { safeFileName } from '../platform';
 import { Icon } from './Icon';
 
@@ -29,6 +31,9 @@ interface Props {
   selecting: boolean;
   selected: boolean;
   current: boolean;
+  /** The one tile the Tab key stops at. The others are reached with the arrow keys. */
+  tabbable?: boolean;
+  onFocused?(): void;
   onPress(): void;
   onSend(): void;
   /** Held down: copies the sticker. Not offered while selecting or reordering. */
@@ -42,39 +47,53 @@ interface Props {
 
 const kilobytes = (size: number) => (size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`);
 
-export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, selected, current, onPress, onSend, onLongPress, onNativeDrag, onDragged, sortable, index = 0 }: Props) {
+export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, selected, current, tabbable = true, onFocused, onPress, onSend, onLongPress, onNativeDrag, onDragged, sortable, index = 0 }: Props) {
   const [element, setElement] = useState<HTMLButtonElement | null>(null);
-  const seen = useSeen(element);
-  const [rest, setRest] = useState<{ bytes: Uint8Array; thumb: boolean }>();
+  // Pictures are only held while the tile is near the screen, so scrolling a big library doesn't pile them up.
+  const near = useNear(element, 700);
+  // Only watched at all when moving pictures play on their own.
+  const onScreen = useNear(live && sticker.animated ? element : null, 0);
+  const calm = useReducedMotion();
+  const awake = usePageVisible();
+  const [rest, setRest] = useState<Resting>();
   const [original, setOriginal] = useState<Uint8Array>();
   const [active, setActive] = useState(false);
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; touch: boolean } | null>(null);
 
+  // Moving pictures play on their own only while on screen, a few at a time, and never for someone who asked for calm.
+  const wantsLive = live && sticker.animated && onScreen && awake && !calm;
+  const slot = usePlaySlot(wantsLive);
+  const playing = sticker.animated && awake && !calm && (active || (wantsLive && slot));
+  const wantsOriginal = active || (wantsLive && slot);
+
   useEffect(() => {
-    if (!seen) return;
+    if (!near) {
+      setRest(undefined);
+      return;
+    }
     let live = true;
-    void (async () => {
-      const thumb = await lib.thumb(sticker.hash);
-      const bytes = thumb ?? (await lib.file(sticker.id))?.bytes;
-      if (live && bytes) setRest({ bytes, thumb: thumb !== null });
-    })();
+    void restingPicture(lib, sticker).then((found) => live && found && setRest(found));
     return () => {
       live = false;
     };
-  }, [lib, sticker.id, sticker.hash, seen]);
+  }, [lib, sticker.id, sticker.hash, near]);
 
-  // The real file is only loaded once someone points at or focuses the sticker.
+  // The real file is only loaded for what is pointed at, focused or playing, and let go of afterwards.
   useEffect(() => {
-    const wanted = active || (live && seen && sticker.animated);
-    if (!wanted || original) return;
-    void lib.file(sticker.id).then((file) => file && setOriginal(file.bytes));
-  }, [lib, sticker.id, sticker.hash, sticker.animated, active, live, seen, original]);
-  // An edit makes a different file, so what was loaded for the old one is dropped.
-  useEffect(() => setOriginal(undefined), [sticker.hash]);
+    if (!wantsOriginal) {
+      setOriginal(undefined);
+      return;
+    }
+    let live = true;
+    void ownPicture(lib, sticker).then((bytes) => live && bytes && setOriginal(bytes));
+    return () => {
+      live = false;
+    };
+  }, [lib, sticker.id, sticker.hash, wantsOriginal]);
 
-  const restUrl = useObjectUrl(rest?.bytes, rest?.thumb ? 'image/webp' : sticker.mime);
-  const originalUrl = useObjectUrl(active || (live && sticker.animated) ? original : undefined, sticker.mime);
-  const picture = originalUrl ?? restUrl;
+  const restUrl = useObjectUrl(rest?.bytes, rest?.mime ?? 'image/webp');
+  const originalUrl = useObjectUrl(original, sticker.mime);
+  const picture = originalUrl && (playing || !sticker.animated) ? originalUrl : restUrl;
 
   const cancelHold = () => {
     if (hold.current) clearTimeout(hold.current.timer);
@@ -102,7 +121,7 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
 
   const content = (
     <>
-      <span className="tile-picture">{picture && <img src={picture} alt="" draggable={false} />}</span>
+      <span className="tile-picture">{picture && <img src={picture} alt="" decoding="async" draggable={false} />}</span>
       {layout === 'list' && (
         <span className="tile-text">
           <span className="tile-name">{sticker.name}</span>
@@ -134,7 +153,7 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
       type="button"
       className={['tile', layout === 'list' && 'row-tile', sortable && 'sortable', sortable?.dragging && 'dragging'].filter(Boolean).join(' ')}
       style={{ '--i': Math.min(index, 14) } as CSSProperties}
-      aria-label={sticker.name}
+      aria-label={sticker.alt ? `${sticker.name}. ${sticker.alt}` : sticker.name}
       aria-pressed={selecting ? selected : undefined}
       aria-current={current || undefined}
       aria-roledescription={sortable ? 'sortable' : undefined}
@@ -167,7 +186,11 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
         setActive(false);
         cancelHold();
       }}
-      onFocus={() => setActive(true)}
+      tabIndex={tabbable ? 0 : -1}
+      onFocus={() => {
+        setActive(true);
+        onFocused?.();
+      }}
       onBlur={() => setActive(false)}
       draggable={!selecting && !sortable}
       onDragStart={(event) => {

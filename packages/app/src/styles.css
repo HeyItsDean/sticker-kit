@@ -2886,3 +2886,97 @@ input,
   padding: 0;
   list-style: none;
 }
+
+/* Looking at a sticker on other backgrounds. */
+.bg-preview {
+  display: grid;
+  gap: var(--s3);
+}
+
+.bg-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin: 0;
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+}
+
+.bg-sizes {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s4);
+}
+
+.bg-sizes img {
+  object-fit: contain;
+}
+
+.bg-card figcaption {
+  font-weight: 600;
+}
+
+.advice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  color: var(--ink);
+}
+
+.advice .icon {
+  flex: none;
+  margin-top: 0.15em;
+}
+
+.play-poster {
+  position: absolute;
+  inset-inline-end: var(--s3);
+  inset-block-end: var(--s3);
+}
+
+.preview {
+  position: relative;
+}
+
+/* A clear ring around the sticker that has the keyboard, on every theme. */
+.tile:focus-visible {
+  outline: 3px solid var(--cut);
+  outline-offset: 2px;
+}
+
+/* "Reduce motion" chosen in the app, whatever the device says. */
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Fingers need at least 44 px to hit: chips, colour swatches, small buttons and the one action on a message. */
+@media (pointer: coarse) {
+  :root .chip,
+  :root .editor-panel .button,
+  :root .editor-panel .editor-footer .button,
+  :root .toast button {
+    min-height: var(--hit);
+  }
+
+  :root .toast button {
+    min-width: var(--hit);
+  }
+
+  :root .sheet .appearance button.swatch,
+  :root .swatch {
+    width: var(--hit);
+    height: var(--hit);
+  }
+
+  :root .sheet button.chip {
+    min-height: var(--hit);
+  }
+}

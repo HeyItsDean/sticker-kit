@@ -3,6 +3,8 @@ import { sha256Hex } from './hash';
 import { inspectMedia, looksLikeVector, type MediaInfo } from './media';
 import { cleanMeta, metaSearchText, META_KEYS, type StickerMeta } from './meta';
 import { fold, matches, normalizeTags } from './search';
+import { whyUnsafe } from './safety';
+import { stripMetadata } from './strip';
 import type {
   Collection,
   CollectionSummary,
@@ -57,7 +59,14 @@ export class Library {
         report.skipped.push({ name: file.name, reason: 'Not a PNG, JPEG, GIF or WebP image' });
         continue;
       }
-      const { id, isNew } = await this.store(file, info, options.tags ?? []);
+      const unsafe = whyUnsafe(file.bytes, info);
+      if (unsafe) {
+        report.skipped.push({ name: file.name, reason: unsafe });
+        continue;
+      }
+      // Camera, location and text details come out by default. The picture itself is not touched.
+      const clean = options.keepMetadata ? file : { ...file, bytes: stripMetadata(file.bytes, info) };
+      const { id, isNew } = await this.store(clean, info, options.tags ?? []);
       (isNew ? report.added : report.existing).push(id);
       if (options.collectionId) await this.addToCollection(options.collectionId, [id]);
       if (file.folder?.trim()) {
@@ -72,6 +81,8 @@ export class Library {
     const hash = await sha256Hex(file.bytes);
     const bytes = new Uint8Array(file.bytes);
     const { stickers, blobs } = this.db;
+    // The small picture for the grid is made before the sticker shows up, so the grid never has to show (or play) the full file.
+    if (!(await this.db.thumbs.get(hash))) await this.saveThumbnail(hash, bytes, info);
 
     // One transaction, so two imports of the same file cannot both insert it.
     const result = await this.db.transaction('rw', stickers, blobs, async () => {
@@ -106,7 +117,6 @@ export class Library {
       return { id: sticker.id, isNew: true };
     });
 
-    if (result.isNew) await this.saveThumbnail(hash, bytes, info);
     return result;
   }
 
@@ -122,7 +132,7 @@ export class Library {
       if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes: new Uint8Array(bytes) });
       return true;
     }
-    if (!info || (await sha256Hex(bytes)) !== hash) return false;
+    if (!info || whyUnsafe(bytes, info) || (await sha256Hex(bytes)) !== hash) return false;
     const copy = new Uint8Array(bytes);
     if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes: copy });
     await this.ensureThumbnail(hash, copy, info);

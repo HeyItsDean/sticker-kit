@@ -1,9 +1,12 @@
 import { useId } from 'react';
 import { MODES, accentColor, deviceIsDark, ensureContrast, onColor, type Mode, type ThemeChoice } from '../theme';
 import { ACCENT_PRESETS, CREDITS, DARK_THEMES, LIGHT_THEMES, findTheme, type Theme } from '../themes';
+import { useDetailsSetting, useMotionSetting, type Details, type Motion } from '../settings';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
+const MOTION_LABELS: Record<Motion, string> = { system: 'Match device', reduce: 'Reduce motion' };
+const DETAILS_LABELS: Record<Details, string> = { remove: 'Remove', keep: 'Keep' };
 const MODE_LABELS: Record<Mode, string> = { system: 'Match device', light: 'Light', dark: 'Dark' };
 
 interface Props {
@@ -42,6 +45,8 @@ function ThemeCard({ theme, selected, onPick }: { theme: Theme; selected: boolea
 /** Pick a theme for light and for dark, whether to follow the device, and an accent colour. Changes show at once and are kept on this device. */
 export function AppearanceSheet({ choice, onChange, onClose }: Props) {
   const colorId = useId();
+  const [motion, setMotion] = useMotionSetting();
+  const [details, setDetails] = useDetailsSetting();
   const active = choice.mode === 'system' ? (deviceIsDark() ? 'dark' : 'light') : choice.mode;
   const current = findTheme(active === 'dark' ? choice.dark : choice.light, active);
   const custom = /^#[0-9a-f]{6}$/i.test(choice.accent);
@@ -56,7 +61,7 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
   const accentOf = (id: string) => ensureContrast(accentColor(current, id), [current.sheet, current.panel, current.sunken]);
 
   return (
-    <Sheet label="Appearance" kind="panel" onClose={onClose}>
+    <Sheet label="Appearance and privacy" kind="panel" onClose={onClose}>
       <div className="appearance">
         <div className="chips" role="group" aria-label="Light or dark">
           {MODES.map((id) => (
@@ -114,6 +119,30 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
               {custom && <Icon name="check" />}
             </label>
           </div>
+        </section>
+
+        <section>
+          <h3>Motion</h3>
+          <div className="chips" role="group" aria-label="Motion">
+            {(Object.keys(MOTION_LABELS) as Motion[]).map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={motion === id} onClick={() => setMotion(id)}>
+                {MOTION_LABELS[id]}
+              </button>
+            ))}
+          </div>
+          <p className="hint">Moving stickers rest on their first frame until you open them. Match device follows your phone or computer’s own setting.</p>
+        </section>
+
+        <section>
+          <h3>Camera and location details</h3>
+          <div className="chips" role="group" aria-label="Camera and location details in pictures">
+            {(Object.keys(DETAILS_LABELS) as Details[]).map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={details === id} onClick={() => setDetails(id)}>
+                {DETAILS_LABELS[id]}
+              </button>
+            ))}
+          </div>
+          <p className="hint">Taken out of pictures you add and send, so a photo doesn’t give away where it was taken. The picture itself isn’t changed.</p>
         </section>
 
         <p className="credits">Palettes from {CREDITS.join(', ')}.</p>
