@@ -437,6 +437,12 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
             <button type="button" className="icon-button" aria-label="Preview on light, dark and colour backgrounds" title="Preview on other backgrounds" disabled={!canvas.current} onClick={() => setPreviewing(true)}>
               <Icon name="eye" />
             </button>
+            <button type="button" className="icon-button" aria-label="Save as copy" title="Save as copy" disabled={!full || saving || (isPlain(current()) && !originalMoves.current && plainStill)} onClick={() => void save(true)}>
+              <Icon name="copy" />
+            </button>
+            <button type="button" className="icon-button" aria-label="Reset to original" title="Reset to original" disabled={!full || saving || (!edited && isPlain(current()) && plainStill)} onClick={resetAll}>
+              <Icon name="undo" />
+            </button>
             <button type="button" className="button primary" disabled={!changed || !full || saving} onClick={() => void save(false)}>
               <Icon name="check" />
               <span>{saving ? 'Saving' : 'Save'}</span>
@@ -738,14 +744,6 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
             {problem}
           </p>
         )}
-        <div className="tools-row editor-footer">
-          <button type="button" className="button quiet" disabled={!full || saving || (isPlain(current()) && !originalMoves.current && plainStill)} onClick={() => void save(true)}>
-            Save as copy
-          </button>
-          <button type="button" className="button quiet" disabled={!full || saving || (!edited && isPlain(current()) && plainStill)} onClick={resetAll}>
-            Reset to original
-          </button>
-        </div>
       </section>
 
       <nav className="editor-tools" aria-label="Editing tools">
