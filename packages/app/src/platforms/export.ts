@@ -9,6 +9,8 @@ import { isSupported, platformById, specFor, type Platform, type Spec } from './
 import { vp9Support, type Vp9Support } from '../compress/vp9';
 import { LottieError, readLottie } from '../lottie/lottie';
 import { makeTgs } from '../lottie/tgs';
+import { getDetails, outgoing } from '../settings';
+import { adviceFor, type Advice, type Quality } from '../compress/qa';
 import { probe, type Probe } from './probe';
 import { summary, validate, type Level, type Report } from './validate';
 
@@ -36,6 +38,8 @@ export interface Made {
   untouched: boolean;
   /** A second line worth showing: what was changed or why a better kind wasn't possible. */
   info?: string;
+  /** Things worth a look in a moving sticker that no platform rule covers: flashing, a blank first frame, a jump when it loops. Never blocks. */
+  advice?: Advice[];
 }
 
 /** Runs the engine. Passed in so the work can happen in a worker. */
@@ -103,7 +107,22 @@ function tryTgs(source: Source): { made: Made | null; why: string } {
  * The sticker as this platform wants it, checked. A file that already meets every rule is left exactly as it is;
  * otherwise it is converted and squeezed from the file given, and the result is checked again.
  */
-export async function makeFor(source: Source, platform: Platform, run: Run): Promise<Made> {
+export async function makeFor(source: Source, platform: Platform, run: Run, look?: Look): Promise<Made> {
+  let result = await makeOne(source, platform, run);
+  // A file that was already fine is sent as it is, so take private details out of it here; anything re-encoded has none.
+  if (result.untouched && result.bytes && getDetails() !== 'keep') result = { ...result, bytes: outgoing(result.bytes) };
+  // The checklist from the guidebook that has no platform rule: flashing, a recognisable first frame, a clean loop.
+  if (look && result.bytes && result.level !== 'skip' && result.report?.facts?.animated && (result.ext === 'gif' || result.ext === 'webp')) {
+    const advice = adviceFor(await look(result.bytes));
+    if (advice.length) return { ...result, advice };
+  }
+  return result;
+}
+
+/** Looks at a finished picture's frames. Passed in so it can run in a worker. */
+export type Look = (bytes: Uint8Array) => Promise<Quality | null>;
+
+async function makeOne(source: Source, platform: Platform, run: Run): Promise<Made> {
   const rule = specFor(platform, source.animated);
   // Telegram takes a vector .tgs for a Lottie sticker, which is smaller and sharper than video, when it is allowed.
   let noVector = '';

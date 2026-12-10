@@ -8,6 +8,7 @@ import { makeEncoder, type Encoder } from '../compress/client';
 import { eachFrameOf, inspectAnimation, type Animation } from '../compress/frames';
 import { frameAtAny, type Rendered } from '../compress/pipeline';
 import { useLeave, useObjectUrl } from '../hooks';
+import { BackgroundPreview } from './BackgroundPreview';
 import { Icon, type IconName } from './Icon';
 import { MovingControls, SizeReadout } from './CompressPanel';
 
@@ -72,6 +73,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const started = useRef<GifEdit>(NEUTRAL_GIF);
   const originalBytes = useRef<Uint8Array | undefined>(undefined);
@@ -358,6 +360,9 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               <Icon name="close" />
             </button>
             <h2 className="grow">{picture?.kind === 'webp' ? 'Edit WebP' : 'Edit GIF'}</h2>
+            <button type="button" className="icon-button" aria-label="Preview on light, dark and colour backgrounds" title="Preview on other backgrounds" disabled={!canvas.current} onClick={() => setPreviewing(true)}>
+              <Icon name="eye" />
+            </button>
             <button type="button" className="button primary" disabled={!changed || !ready || saving} onClick={() => void save(false)}>
               <Icon name="check" />
               <span>{saving ? 'Saving' : 'Save'}</span>
@@ -365,6 +370,8 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
           </>
         )}
       </header>
+
+      {previewing && <BackgroundPreview canvas={canvas.current} onClose={() => setPreviewing(false)} />}
 
       <div className="stage" ref={stage}>
         {problem && !ready && <p className="error stage-message">{problem}</p>}

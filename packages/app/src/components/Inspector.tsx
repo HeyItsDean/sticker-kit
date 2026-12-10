@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { LICENSES, parseEmoji, type CollectionSummary, type Library, type Undo } from '@stickerkit/core';
-import { gifInfo } from '../gif';
+import { firstFrame, gifInfo } from '../gif';
+import { outgoing, useReducedMotion } from '../settings';
 import { makeEncoder } from '../compress/client';
 import { inspectAnimation } from '../compress/frames';
 import { NEUTRAL_OUTPUT } from '../compress/options';
@@ -37,10 +38,26 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
   const [bytes, setBytes] = useState<{ id: string; data: Uint8Array }>();
   // Again whenever the picture changes, as it does when a GIF's speed is changed.
   useEffect(() => {
-    void lib.file(id).then((file) => file && setBytes({ id, data: file.bytes }));
+    void lib.file(id).then((file) => file && setBytes({ id, data: outgoing(file.bytes) }));
   }, [lib, id, record?.hash]);
   const data = bytes?.id === id ? bytes.data : undefined;
-  const url = useObjectUrl(data, record?.mime ?? 'image/png');
+  const full = useObjectUrl(data, record?.mime ?? 'image/png');
+  // People who ask for less motion see the first frame, with a button to play it.
+  const calm = useReducedMotion();
+  const [played, setPlayed] = useState(false);
+  useEffect(() => setPlayed(false), [id]);
+  const [poster, setPoster] = useState<{ id: string; bytes: Uint8Array }>();
+  const holdStill = calm && !!record?.animated && !played;
+  useEffect(() => {
+    if (!holdStill || !data || !record) return;
+    let live = true;
+    void firstFrame(data, record.mime).then((bytes) => live && setPoster({ id, bytes }), () => live && setPlayed(true));
+    return () => {
+      live = false;
+    };
+  }, [holdStill, data, record?.mime, id]);
+  const posterUrl = useObjectUrl(poster?.id === id ? poster.bytes : undefined, 'image/png');
+  const url = holdStill ? posterUrl : full;
   const [tag, setTag] = useState('');
   const [converting, setConverting] = useState(false);
   useEffect(() => setTag(''), [id]);
@@ -105,7 +122,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         {url && (
           <img
             src={url}
-            alt={record.name}
+            alt={record.alt || record.name}
             draggable
             onDragStart={(event) => {
               if (platform.startDrag && file) {
@@ -114,10 +131,16 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
                 return;
               }
               event.dataTransfer.setData(DRAG_TYPE, id);
-              event.dataTransfer.setData('DownloadURL', `${record.mime}:${file?.fileName}:${url}`);
+              event.dataTransfer.setData('DownloadURL', `${record.mime}:${file?.fileName}:${full}`);
             }}
             onDragEnd={(event) => event.dataTransfer.dropEffect !== 'none' && onDragged()}
           />
+        )}
+        {holdStill && (
+          <button type="button" className="button quiet play-poster" onClick={() => setPlayed(true)}>
+            <Icon name="play" />
+            <span>Play</span>
+          </button>
         )}
       </div>
 

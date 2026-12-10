@@ -1,0 +1,87 @@
+// Choices kept on this device that several parts of the app need to hear about at once: motion and photo details.
+import { useCallback, useSyncExternalStore } from 'react';
+import { inspectMedia, stripMetadata } from '@stickerkit/core';
+
+const MOTION = 'sticker-kit.motion';
+const DETAILS = 'sticker-kit.photo-details';
+
+export type Motion = 'system' | 'reduce';
+export type Details = 'remove' | 'keep';
+
+const listeners = new Set<() => void>();
+const memory = new Map<string, string>();
+
+function read<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
+  let saved: string | null | undefined = memory.get(key);
+  if (saved === undefined) {
+    try {
+      saved = localStorage.getItem(key);
+    } catch {
+      saved = null;
+    }
+  }
+  return allowed.includes(saved as T) ? (saved as T) : fallback;
+}
+
+// Read once and kept: every sticker tile asks on every render, and the storage is slow to ask a thousand times.
+let motion: Motion = 'system';
+let details: Details = 'remove';
+const refresh = () => {
+  motion = read(MOTION, 'system', ['system', 'reduce']);
+  details = read(DETAILS, 'remove', ['remove', 'keep']);
+  listeners.forEach((l) => l());
+};
+if (typeof window !== 'undefined') {
+  refresh();
+  window.addEventListener('storage', refresh);
+}
+
+function write(key: string, value: string) {
+  memory.set(key, value);
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not kept after the app closes; the choice still holds until then.
+  }
+  refresh();
+}
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export const getMotion = (): Motion => motion;
+export const getDetails = (): Details => details;
+
+export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {
+  const value = useSyncExternalStore(subscribe, getMotion, () => 'system' as Motion);
+  return [value, useCallback((next: Motion) => write(MOTION, next), [])] as const;
+}
+
+export function useDetailsSetting(): readonly [Details, (next: Details) => void] {
+  const value = useSyncExternalStore(subscribe, getDetails, () => 'remove' as Details);
+  return [value, useCallback((next: Details) => write(DETAILS, next), [])] as const;
+}
+
+// One watcher of the device's own setting, shared by every tile.
+const deviceQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+const deviceCalm = () => deviceQuery?.matches ?? false;
+const watchDevice = (listener: () => void) => {
+  deviceQuery?.addEventListener('change', listener);
+  return () => deviceQuery?.removeEventListener('change', listener);
+};
+
+/** True when the person (or their device) asks for less motion. */
+export function useReducedMotion(): boolean {
+  const [setting] = useMotionSetting();
+  const device = useSyncExternalStore(watchDevice, deviceCalm, () => false);
+  return setting === 'reduce' || device;
+}
+
+/** A sticker's bytes as they leave the app: private details taken out, unless the person chose to keep them. */
+export function outgoing(bytes: Uint8Array): Uint8Array {
+  if (getDetails() === 'keep') return bytes;
+  const info = inspectMedia(bytes);
+  return info ? stripMetadata(bytes, info) : bytes;
+}

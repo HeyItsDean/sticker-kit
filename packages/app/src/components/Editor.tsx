@@ -29,6 +29,7 @@ import { NEUTRAL_STILL, hasAlpha, type AvifResult, type StillOut, type StillResu
 import { useLeave, useObjectUrl } from '../hooks';
 import { SizeReadout, StillControls } from './CompressPanel';
 import { downloadFile } from '../platform';
+import { BackgroundPreview } from './BackgroundPreview';
 import { Icon, type IconName } from './Icon';
 
 /** The pixels of a drawn picture, for the encoder. */
@@ -118,6 +119,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [room, setRoom] = useState({ w: 0, h: 0 });
 
   // What the editor opened with, to tell whether anything has changed since. The original's bytes are kept for "Save as copy".
@@ -432,6 +434,9 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
               <Icon name="close" />
             </button>
             <h2 className="grow">Edit</h2>
+            <button type="button" className="icon-button" aria-label="Preview on light, dark and colour backgrounds" title="Preview on other backgrounds" disabled={!canvas.current} onClick={() => setPreviewing(true)}>
+              <Icon name="eye" />
+            </button>
             <button type="button" className="button primary" disabled={!changed || !full || saving} onClick={() => void save(false)}>
               <Icon name="check" />
               <span>{saving ? 'Saving' : 'Save'}</span>
@@ -439,6 +444,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
           </>
         )}
       </header>
+
+      {previewing && <BackgroundPreview canvas={canvas.current} onClose={() => setPreviewing(false)} />}
 
       <div className="stage" ref={stage}>
         {problem && !full && <p className="error stage-message">{problem}</p>}

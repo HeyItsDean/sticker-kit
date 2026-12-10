@@ -15,8 +15,11 @@ import { ExportSheet } from './components/ExportSheet';
 import { ShrinkSheet } from './components/ShrinkSheet';
 import { Sheet } from './components/Sheet';
 import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
+import { MOVES, nextTile, type Move } from './gridKeys';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
+import { getDetails, outgoing, useMotionSetting } from './settings';
+import { qualityOf } from './compress/qaClient';
 import { useTheme } from './useTheme';
 import { AppearanceSheet } from './components/AppearanceSheet';
 import { fromDrop, fromFiles, importPicked, summarize, type Picked } from './import';
@@ -80,8 +83,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [options, setOptions] = useState(false);
   const [styling, setStyling] = useState(false);
   const [reordering, setReordering] = useState(false);
+  // The one sticker the Tab key stops at; the arrow keys go from there.
+  const [rover, setRover] = useState<string | null>(null);
   const [layout, setLayout] = usePersistent<Layout>('sticker-kit.layout', 'grid', ['grid', 'list']);
   const [themeChoice, changeTheme] = useTheme();
+  // The "reduce motion" choice is read by the stylesheet from the page itself.
+  const [motionSetting] = useMotionSetting();
+  useEffect(() => {
+    document.documentElement.dataset.motion = motionSetting;
+  }, [motionSetting]);
   // Moving pictures on the GIFs page play on their own, or only when pointed at.
   const [gifLive, setGifLive] = usePersistent<'on' | 'off'>('sticker-kit.gif-live', 'off', ['on', 'off']);
   const [editId, setEditId] = useState<string | null>(null);
@@ -140,9 +150,25 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     setOptions(false);
   };
 
+  const warnAboutFlashing = useCallback(
+    async (candidates: Sticker[]) => {
+      const flagged: string[] = [];
+      for (const sticker of candidates) {
+        const file = await lib.file(sticker.id);
+        if (!file) continue;
+        const quality = await qualityOf(file.bytes);
+        if (quality?.flash.risky) flagged.push(sticker.name);
+      }
+      if (flagged.length) {
+        notify(`${flagged.length === 1 ? `“${flagged[0]}” flashes` : `${flagged.length} stickers flash`} quickly, which can bother people who are sensitive to flashing. They were added; you may want to slow ${flagged.length === 1 ? 'it' : 'them'} down.`);
+      }
+    },
+    [lib, notify],
+  );
+
   const addPicked = useCallback(
     async (picked: Picked[], collectionId?: string, unreadable: IncomingProblem[] = []) => {
-      const options = collectionId ? { collectionId } : {};
+      const options = { ...(collectionId && { collectionId }), keepMetadata: getDetails() === 'keep' };
       const report = await importPicked(lib, picked, options, (done, count) =>
         setProgress(count > 1 ? `Adding ${done + 1} of ${count}` : 'Adding'),
       );
@@ -165,6 +191,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             }
           : undefined,
       );
+      // Quickly flashing pictures get a warning, never a block. Looked at after the message is up, in a worker.
+      if (moving) void warnAboutFlashing(records.filter((s) => s.animated).slice(0, 12));
       // Show where they went: GIFs have their own tab. Files added inside a collection stay in that collection.
       if (!collectionId && records.length && (moving === 0 || moving === records.length)) {
         setView({ type: moving === 0 ? 'stickers' : 'gifs' });
@@ -173,7 +201,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       // Ask the browser not to clear the library when the disk runs low.
       if (report.added.length) void navigator.storage?.persist?.();
     },
-    [lib, notify],
+    [lib, notify, warnAboutFlashing],
   );
 
   // Files dropped or picked while a collection is open go into that collection.
@@ -286,7 +314,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     const stored = await lib.file(sticker.id);
     if (!stored) return null;
     const { name, mime, animated, ext } = sticker;
-    return { name, mime, animated, fileName: safeFileName(name, ext), bytes: stored.bytes };
+    return { name, mime, animated, fileName: safeFileName(name, ext), bytes: outgoing(stored.bytes) };
   };
 
   const quickSend = async (sticker: Sticker) => {
@@ -642,7 +670,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <hr />
           <button type="button" onClick={() => setDialog('appearance')}>
             <Icon name="palette" />
-            Appearance
+            Appearance and privacy
           </button>
           <button type="button" onClick={() => setDialog('about')}>
             <Icon name="info" />
@@ -882,6 +910,22 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               className={['grid', layout === 'list' && 'list', reordering && canReorder && 'reordering'].filter(Boolean).join(' ')}
               ref={sorter.container}
               key={view.type === 'collection' ? view.id : view.type}
+              role="group"
+              aria-label="Stickers"
+              onKeyDown={(event) => {
+                // Arrow keys move between stickers. Reordering has its own use of them.
+                const target = event.target as HTMLElement;
+                if (reordering || !MOVES.includes(event.key) || !target.classList.contains('tile') || event.altKey || event.ctrlKey || event.metaKey) return;
+                const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(':scope > .tile'));
+                const boxes = tiles.map((tile) => tile.getBoundingClientRect());
+                const rows = Math.max(1, Math.floor(window.innerHeight / Math.max(1, boxes[0]?.height ?? 100)) - 1);
+                const to = nextTile(boxes, tiles.indexOf(target), event.key as Move, rows);
+                if (to >= 0) {
+                  event.preventDefault();
+                  tiles[to].focus();
+                  tiles[to].scrollIntoView({ block: 'nearest' });
+                }
+              }}
             >
               {shown.map((sticker, index) => (
                 <Tile
@@ -894,6 +938,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                   selecting={selected !== null}
                   selected={selected?.has(sticker.id) ?? false}
                   current={openId === sticker.id}
+                  tabbable={(rover && shown.some((x) => x.id === rover) ? rover : shown[0]?.id) === sticker.id}
+                  onFocused={() => setRover(sticker.id)}
                   onPress={() => press(sticker)}
                   onSend={() => void quickSend(sticker)}
                   onLongPress={() => void quickCopy(sticker)}
