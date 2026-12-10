@@ -31,10 +31,29 @@ interface Manifest {
   collections: { name: string; members: string[] }[];
 }
 
-export async function exportBackup(lib: Library): Promise<Uint8Array> {
+export interface ExportOptions {
+  /** Share only these collections, with the stickers in them. Leave out for the whole library. */
+  collectionIds?: string[];
+}
+
+/**
+ * Packs the library, or just some collections of it, into a ZIP that `importArchive` restores. A shared set of
+ * collections is the same file format as a backup, so importing it never duplicates what the other library has.
+ */
+export async function exportBackup(lib: Library, options: ExportOptions = {}): Promise<Uint8Array> {
   const files: Zippable = {};
   const manifest: Manifest = { version: 2, stickers: [], collections: [] };
+  const chosen = options.collectionIds && new Set(options.collectionIds);
+  const inChosen = new Set<string>();
+  const shared = (await lib.collections()).filter((c) => !chosen || chosen.has(c.id));
+  const members = new Map<string, string[]>();
+  for (const collection of shared) {
+    const list = (await lib.list({ view: { type: 'collection', id: collection.id } })).map((s) => s.id);
+    members.set(collection.id, list);
+    for (const id of list) inChosen.add(id);
+  }
   for (const sticker of await lib.list()) {
+    if (chosen && !inChosen.has(sticker.id)) continue;
     const stored = await lib.file(sticker.id);
     if (!stored) continue;
     const { id, name, hash, ext, tags, favorite, createdAt, usedAt, recipe } = sticker;
@@ -51,9 +70,8 @@ export async function exportBackup(lib: Library): Promise<Uint8Array> {
     }
     manifest.stickers.push(entry);
   }
-  for (const collection of await lib.collections()) {
-    const members = await lib.list({ view: { type: 'collection', id: collection.id } });
-    manifest.collections.push({ name: collection.name, members: members.map((s) => s.id) });
+  for (const collection of shared) {
+    manifest.collections.push({ name: collection.name, members: members.get(collection.id) ?? [] });
   }
   files[MANIFEST] = strToU8(JSON.stringify(manifest));
   return zipSync(files);
