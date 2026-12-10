@@ -19,6 +19,7 @@ interface Props {
   onSend(file: StickerFile, action: SendAction): void;
   onDelete(): void;
   onEdit(): void;
+  onExport(): void;
   onDragged(): void;
   onClose(): void;
   /** Says something short, with a way back where there is one. */
@@ -28,7 +29,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onDelete, onEdit, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onDelete, onEdit, onExport, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -163,6 +164,10 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
           <Icon name="edit" />
         </button>
       </div>
+      <button type="button" className="button convert-button" disabled={!file} onClick={onExport}>
+        <Icon name="share" />
+        <span>Export for…</span>
+      </button>
       {moving && convertTo && (
         <button type="button" className="button convert-button" disabled={converting} onClick={() => void convert()}>
           <Icon name="refresh" />

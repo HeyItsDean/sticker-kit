@@ -79,6 +79,8 @@ export interface Fit {
   maxSide: number | null;
   /** A square canvas of exactly maxSide, with the picture centred. */
   square: boolean;
+  /** A picture smaller than maxSide is made bigger to reach it. */
+  grow?: boolean;
   /** The smallest longest-side it may shrink to. */
   floor?: number;
 }
@@ -103,9 +105,9 @@ function place(rgba: Uint8ClampedArray, w: number, h: number, canvas: [number, n
 }
 
 /** The picture at a smaller (or square-canvas) size. */
-export function scaled(picture: Picture, side: number, square: boolean): Picture {
+export function scaled(picture: Picture, side: number, square: boolean, grow = false): Picture {
   const longest = Math.max(picture.width, picture.height);
-  const scale = square ? side / longest : Math.min(1, side / longest);
+  const scale = square || grow ? side / longest : Math.min(1, side / longest);
   const w = Math.max(1, Math.round(picture.width * scale));
   const h = Math.max(1, Math.round(picture.height * scale));
   const canvas: [number, number] = square ? [side, side] : [w, h];
@@ -151,7 +153,7 @@ export function roughness(format: Format, o: Output): Roughness[] {
  */
 export async function fitInto(picture: Picture, format: Format, o: Output, fit: Fit, control: Control = {}): Promise<{ result: Encoded; fits: boolean }> {
   const longest = Math.max(picture.width, picture.height);
-  const start = fit.maxSide ? (fit.square ? fit.maxSide : Math.min(longest, fit.maxSide)) : longest;
+  const start = fit.maxSide ? (fit.square || fit.grow ? fit.maxSide : Math.min(longest, fit.maxSide)) : longest;
   const ladder = sides(start, fit.floor ?? 48);
   const rough = roughness(format, o);
   const rungs: { rung: Rung; r: Roughness }[] = [];
@@ -165,7 +167,7 @@ export async function fitInto(picture: Picture, format: Format, o: Output, fit: 
   const at = (side: number) => {
     let p = cache.get(side);
     if (!p) {
-      p = scaled(picture, side, fit.square);
+      p = scaled(picture, side, fit.square, fit.grow);
       cache.set(side, p);
     }
     return p;

@@ -2,7 +2,7 @@
 
 import type { Library, Recipe, Sticker, Undo } from '@stickerkit/core';
 import { shrink, type Choices, type Outcome } from './engine';
-import { targetFor, type Target } from './presets';
+import { movingFormatFor, type MovingFormat, type MovingRule, type Target } from './presets';
 
 /** One sticker's result. `outcome.bytes` is held in memory until the person applies it. */
 export interface Item {
@@ -76,13 +76,17 @@ export function makeRunner(): Runner {
 }
 
 export interface Settings {
+  /** For still pictures. */
   target: Target;
-  /** A moving picture's own limit, when the platform has one. */
-  movingBytes?: number;
-  /** The format moving pictures must have, when the platform needs one. */
-  movingFormat?: 'gif' | 'webp' | 'apng';
+  /** For moving pictures, when the platform has rules of its own for them. */
+  moving?: MovingRule;
+  /** A format chosen by hand for moving pictures. It wins over the platform's. */
+  movingFormat?: MovingFormat;
   choices: Choices;
 }
+
+/** The moving format a sticker is stored as now. */
+export const ownMovingFormat = (mime: string): MovingFormat | null => (mime === 'image/gif' ? 'gif' : mime === 'image/webp' ? 'webp' : mime === 'image/png' ? 'apng' : null);
 
 /** Works through the stickers one by one, reporting each as it finishes. Stopping keeps what is already done. */
 export async function shrinkAll(
@@ -96,8 +100,10 @@ export async function shrinkAll(
     try {
       const file = await lib.file(sticker.id);
       if (!file) throw new Error('Not in your library any more');
-      const choices = settings.movingFormat ? { ...settings.choices, moving: { ...settings.choices.moving, format: settings.movingFormat } } : settings.choices;
-      const outcome = await runner.run(file.bytes, sticker.animated, targetFor(settings.target, settings.movingBytes, sticker.animated), choices);
+      const rule = sticker.animated ? settings.moving : undefined;
+      const format = settings.movingFormat ?? (rule ? movingFormatFor(rule, ownMovingFormat(sticker.mime)) : undefined);
+      const choices = format ? { ...settings.choices, moving: { ...settings.choices.moving, format } } : settings.choices;
+      const outcome = await runner.run(file.bytes, sticker.animated, rule?.target ?? settings.target, choices);
       onItem(index, { sticker, outcome });
     } catch (error) {
       if ((error as Error).message === 'Stopped') return;

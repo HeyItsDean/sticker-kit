@@ -8,6 +8,8 @@
 import { inspectMedia } from '@stickerkit/core';
 import { fitInto, sides, type Format } from '../compress/encode';
 import { breathe, eachFrameOf, inspectAnimation, thin, type Frame } from '../compress/frames';
+import { probe } from '../platforms/probe';
+import { applyLimits, loopAccepted, repeatsForPlays } from './limits';
 import { defaultsFor, resolve, untouched } from '../compress/pipeline';
 import { NEUTRAL_OUTPUT, type Output } from '../compress/options';
 import { fitStill, NEUTRAL_STILL, type StillFormat as OutFormat, type StillOut } from '../compress/still';
@@ -40,6 +42,18 @@ export interface Choices {
 
 export const DEFAULT_CHOICES: Choices = { moving: NEUTRAL_OUTPUT, still: NEUTRAL_STILL };
 
+/** True when a moving picture already plays within the target's time, speed, frame and loop limits. */
+export function withinLimits(bytes: Uint8Array, target: Target): boolean {
+  const facts = probe(bytes);
+  if (!facts?.animated) return true;
+  if (target.maxDurationMs && facts.durationMs > target.maxDurationMs) return false;
+  if (target.maxFps && (facts.frames * 1000) / Math.max(1, facts.durationMs) > target.maxFps + 0.5) return false;
+  if (target.maxFrames && facts.frames > target.maxFrames) return false;
+  if (target.minFrames && facts.frames < target.minFrames) return false;
+  if (target.loop && !loopAccepted(facts.plays, target.loop)) return false;
+  return true;
+}
+
 /** Longest side the work will shrink to before it gives up. */
 export const FLOOR_SIDE = 48;
 /** Moving pictures this big in memory are left alone (all frames are held as pixels). */
@@ -60,9 +74,10 @@ const outcome = (o: Partial<Outcome> & Pick<Outcome, 'status' | 'before'>): Outc
 });
 
 /** The longest side a picture starts from before any shrinking: the platform's side, or its own. */
-export function startSide(width: number, height: number, target: Pick<Target, 'maxSide' | 'square'>): number {
+export function startSide(width: number, height: number, target: Pick<Target, 'maxSide' | 'square' | 'grow'>): number {
   const longest = Math.max(width, height);
   if (!target.maxSide) return longest;
+  if (target.grow) return target.maxSide;
   return target.square ? target.maxSide : Math.min(longest, target.maxSide);
 }
 
@@ -71,6 +86,7 @@ export function meetsTarget(width: number, height: number, size: number, target:
   if (size > target.maxBytes) return false;
   if (target.maxSide && Math.max(width, height) > target.maxSide) return false;
   if (target.square && target.maxSide && (width !== target.maxSide || height !== target.maxSide)) return false;
+  if (target.grow && target.maxSide && Math.max(width, height) !== target.maxSide) return false;
   return true;
 }
 
@@ -84,7 +100,7 @@ export async function shrinkMoving(bytes: Uint8Array, target: Target, choices: O
   if (!anim) return outcome({ status: 'unsupported', before, detail: 'Not a moving picture Sticker Kit can read' });
   const { format, out } = resolve(choices, anim);
   const sameKind = format === anim.kind;
-  if (sameKind && meetsTarget(anim.width, anim.height, before, target) && !choices.targetBytes) {
+  if (sameKind && meetsTarget(anim.width, anim.height, before, target) && withinLimits(bytes, target) && !choices.targetBytes) {
     return outcome({ status: 'already', before, width: anim.width, height: anim.height, detail: choices.format !== 'keep' ? `Already ${anim.kind === 'gif' ? 'a GIF' : 'a WebP'}` : 'Already small enough' });
   }
   if (anim.width * anim.height * 4 * anim.count > MAX_PIXEL_BYTES) return outcome({ status: 'unsupported', before, detail: 'Too many frames at this size' });
@@ -97,9 +113,10 @@ export async function shrinkMoving(bytes: Uint8Array, target: Target, choices: O
       check(control);
     }
   }
+  frames = applyLimits(frames, target);
   if (out.fps || out.every > 1) frames = thin(frames, out.fps, out.every);
-  const picture = { frames, width: anim.width, height: anim.height, repeats: anim.repeats };
-  const fit = { maxBytes: target.maxBytes, maxSide: target.maxSide, square: target.square, floor: FLOOR_SIDE };
+  const picture = { frames, width: anim.width, height: anim.height, repeats: target.loop ? repeatsForPlays(target.loop.use) : anim.repeats };
+  const fit = { maxBytes: target.maxBytes, maxSide: target.maxSide, square: target.square, grow: target.grow, floor: target.floor ?? FLOOR_SIDE };
   let { result, fits } = await fitInto(picture, format, out, fit, control);
   // Flat artwork is often smaller lossless. When nothing was chosen by hand, that is tried too and the smaller file kept.
   if (format === 'webp' && !out.lossless && untouched(choices)) {
@@ -131,7 +148,7 @@ export async function shrinkStill(bytes: Uint8Array, target: Target, choices: St
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     ctx.drawImage(bitmap, 0, 0);
     const pixels = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-    const found = await fitStill({ rgba: pixels.data, width: pixels.width, height: pixels.height }, choices, { maxBytes: target.maxBytes, maxSide: target.maxSide, square: target.square, formats, floor: FLOOR_SIDE }, control.stopped);
+    const found = await fitStill({ rgba: pixels.data, width: pixels.width, height: pixels.height }, choices, { maxBytes: target.maxBytes, maxSide: target.maxSide, square: target.square, grow: target.grow, formats, floor: target.floor ?? FLOOR_SIDE }, control.stopped);
     if (!found) return outcome({ status: 'unsupported', before, detail: 'That platform needs a format that can’t hold see-through areas' });
     const { result, fits } = found;
     return outcome({ status: fits ? 'done' : 'toobig', before, bytes: result.bytes, mime: MIME[result.format], width: result.width, height: result.height, detail: result.detail });
