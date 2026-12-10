@@ -7,6 +7,7 @@ import { GifReader } from 'omggif';
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { FULL, type Rect } from './edit';
 import { GIF_LOOPS, normaliseGifSettings, type GifSettings } from './gif';
+import { NEUTRAL_OUTPUT, normaliseOutput, type Output } from './compress/options';
 
 export interface GifEdit extends GifSettings {
   /** First and last frame kept (0 is the first). `to` null means "to the end". */
@@ -17,9 +18,11 @@ export interface GifEdit extends GifSettings {
   crop: Rect;
   /** Longest side in pixels after resizing. null leaves the size alone. */
   maxSide: number | null;
+  /** How the finished picture is stored: format, quality, palette, frame rate. Plain means as it is. */
+  out: Output;
 }
 
-export const NEUTRAL_GIF: GifEdit = { speed: 1, loops: 'keep', from: 0, to: null, reverse: false, crop: FULL, maxSide: null };
+export const NEUTRAL_GIF: GifEdit = { speed: 1, loops: 'keep', from: 0, to: null, reverse: false, crop: FULL, maxSide: null, out: NEUTRAL_OUTPUT };
 
 const finite = (value: unknown, fallback: number, low: number, high: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback;
@@ -38,6 +41,7 @@ export function normaliseGifEdit(raw: unknown): GifEdit {
     reverse: saved.reverse === true,
     crop: { x, y, w: finite(crop.w, 1, 0.01, 1 - x), h: finite(crop.h, 1, 0.01, 1 - y) },
     maxSide: typeof saved.maxSide === 'number' && saved.maxSide >= 16 ? Math.min(4096, Math.round(saved.maxSide)) : null,
+    out: normaliseOutput(saved.out),
   };
 }
 

@@ -1,0 +1,112 @@
+// Making the finished moving picture from an original and an edit: take the frames apart, keep the chosen ones, crop,
+// resize, change the speed, thin them out if asked, and store the result in the chosen format (searching for a size
+// when one is wanted). Works for GIFs and animated WebPs, and runs in a worker.
+
+import { cropFrame, outputSize, resize, type GifEdit } from '../gifedit';
+import { check, EXT, MIME, encodeAs, fitInto, type Control, type Format, type Picture } from './encode';
+import { breathe, eachFrameOf, inspectAnimation, thin, type Animation, type Frame } from './frames';
+import { NEUTRAL_OUTPUT, isPlainOutput, type Output } from './options';
+import { buildWebp, parseWebp } from './webp';
+
+export interface Rendered {
+  bytes: Uint8Array;
+  mime: (typeof MIME)[Format];
+  ext: (typeof EXT)[Format];
+  format: Format;
+  width: number;
+  height: number;
+  frames: number;
+  /** False when a wanted file size could not be reached. */
+  fits: boolean;
+  detail: string;
+}
+
+/** Sensible settings for a format when the person has not picked any: a conversion should just work and come out small. */
+export function defaultsFor(format: Format, source: Animation): Output {
+  const base = NEUTRAL_OUTPUT;
+  if (format === 'webp') return { ...base, quality: 85, lossless: source.kind === 'webp' && source.lossless };
+  if (format === 'gif') return { ...base, colors: 256, dither: source.kind === 'webp' ? 'diffuse' : 'none', smoothing: source.kind === 'webp' ? 2 : 0 };
+  return { ...base, colors: 256, dither: 'none', lossless: false };
+}
+
+/** The settings to use, filling in defaults for the "as is" choices. */
+export function resolve(out: Output, source: Animation): { format: Format; out: Output } {
+  const format: Format = out.format === 'keep' ? source.kind : out.format;
+  return { format, out: untouched(out) ? { ...defaultsFor(format, source), targetBytes: out.targetBytes } : out };
+}
+
+export const repeatsFor = (loops: GifEdit['loops'], original: number): number => {
+  if (loops === 'keep') return original;
+  if (loops === 'forever') return 0;
+  return loops - 1 === 0 ? -1 : loops - 1;
+};
+
+/** The edit's frames: kept, in play order, cropped, resized and at the chosen speed. */
+export async function collect(original: Uint8Array, edit: GifEdit, anim: Animation, control: Control = {}): Promise<Picture> {
+  const last = Math.max(0, anim.count - 1);
+  const from = Math.min(last, Math.max(0, edit.from));
+  const to = Math.min(last, Math.max(from, edit.to ?? last));
+  const [w, h] = outputSize(anim.width, anim.height, edit);
+  let frames: Frame[] = [];
+  for await (const f of eachFrameOf(original)) {
+    if (f.index < from) continue;
+    if (f.index > to) break;
+    check(control);
+    const cut = cropFrame(f.rgba, anim.width, anim.height, edit.crop);
+    // A delay under 20 ms plays as 100 in browsers for GIF, so GIFs keep that rule; WebP keeps what it says (at least 10 ms).
+    const base = anim.kind === 'gif' && f.delay < 20 ? 100 : Math.max(10, f.delay);
+    frames.push({ rgba: resize(cut.rgba, cut.width, cut.height, w, h), delay: Math.max(10, Math.round(base / edit.speed)) });
+    control.progress?.(0.1 * ((f.index - from + 1) / (to - from + 1)));
+    if (frames.length % 4 === 0) await breathe();
+  }
+  if (edit.reverse) frames = frames.reverse();
+  return { frames, width: w, height: h, repeats: repeatsFor(edit.loops, anim.repeats) };
+}
+
+/** Changing only speed or repeats on a WebP rewrites its timing and leaves the pictures untouched. */
+export function retimeWebp(original: Uint8Array, speed: number, loops: GifEdit['loops']): Uint8Array | null {
+  const file = parseWebp(original);
+  if (!file || !file.animated) return null;
+  const anim = inspectAnimation(original)!;
+  const repeats = repeatsFor(loops, anim.repeats);
+  return buildWebp(
+    file.width,
+    file.height,
+    repeats < 0 ? 1 : repeats === 0 ? 0 : repeats + 1,
+    file.frames.map((f) => ({ ...f, duration: Math.max(10, Math.round(f.duration / speed)), hasAlpha: f.hasAlpha })),
+  );
+}
+
+const onlyTiming = (edit: GifEdit) => JSON.stringify({ ...edit, speed: 1, loops: 'keep' }) === JSON.stringify({ ...edit, speed: 1, loops: 'keep', from: 0, to: null, reverse: false, crop: { x: 0, y: 0, w: 1, h: 1 }, maxSide: null, out: NEUTRAL_OUTPUT });
+
+const untouched = (o: Output) => JSON.stringify({ ...o, format: 'keep', targetBytes: null }) === JSON.stringify(NEUTRAL_OUTPUT);
+
+/** The finished picture. */
+export async function renderAnimation(original: Uint8Array, edit: GifEdit, control: Control = {}): Promise<Rendered> {
+  const anim = inspectAnimation(original);
+  if (!anim) throw new Error('This picture can’t be edited');
+  if (anim.kind === 'webp' && isPlainOutput(edit.out) && onlyTiming(edit)) {
+    const bytes = retimeWebp(original, edit.speed, edit.loops);
+    if (bytes) return { bytes, mime: MIME.webp, ext: 'webp', format: 'webp', width: anim.width, height: anim.height, frames: anim.count, fits: true, detail: 'WebP, pictures untouched' };
+  }
+  const picture = await collect(original, edit, anim, control);
+  const { format, out } = resolve(edit.out, anim);
+  const thinned = out.fps || out.every > 1 ? { ...picture, frames: thin(picture.frames, out.fps, out.every) } : picture;
+  control.progress?.(0.15);
+  let encoded;
+  let fits = true;
+  if (out.targetBytes) {
+    const r = await fitInto(thinned, format, out, { maxBytes: out.targetBytes, maxSide: null, square: false }, control);
+    encoded = r.result;
+    fits = r.fits;
+  } else {
+    encoded = await encodeAs(format, thinned, out, 'final', control);
+    // Flat artwork is usually smaller lossless, photos lossy. When nothing was chosen, both are tried and the smaller kept.
+    if (format === 'webp' && untouched(edit.out) && !out.lossless) {
+      const lossless = await encodeAs(format, thinned, { ...out, lossless: true }, 'final', control);
+      if (lossless.bytes.length < encoded.bytes.length) encoded = lossless;
+    }
+  }
+  control.progress?.(1);
+  return { bytes: encoded.bytes, mime: MIME[format], ext: EXT[format], format, width: encoded.width, height: encoded.height, frames: encoded.frames, fits, detail: encoded.detail };
+}
