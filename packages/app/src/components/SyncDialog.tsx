@@ -136,7 +136,7 @@ function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect
   const canJoin = mode.type === 'send' ? false : !bluetooth || adapter.roles.join;
   const hint = bluetooth
     ? canShow && canJoin
-      ? 'Bluetooth, no internet needed. Keep the two devices close. Show a code on one, and scan or type it on the other.'
+      ? 'Bluetooth, no internet needed. Keep the two devices close. Quickest: show a code on one device and scan it with the other.'
       : canShow
         ? 'Bluetooth, no internet needed. Keep the two devices close. Show the code here, then open Sync on the other device, choose Bluetooth and type it there.'
         : 'Bluetooth, no internet needed. Keep the two devices close. Show the code on your phone (Sync, then Bluetooth), then type it here.'
@@ -148,6 +148,7 @@ function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect
   return (
     <>
       <p className="hint">{hint}</p>
+      {bluetooth && adapter.needsTap && normalizeCode(typed) && <p className="update-status">Code ready. Tap Connect, then pick the other device from the list.</p>}
       <div className="row">
         {canShow && (
           <button type="button" className="button primary" onClick={onShow}>
@@ -174,11 +175,13 @@ function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
           />
-          <div className="row">
-            <button type="button" className="button" disabled={!normalizeCode(typed)} onClick={onConnect}>
-              {bluetooth ? 'Connect over Bluetooth' : 'Connect'}
-            </button>
-          </div>
+          {normalizeCode(typed) && (
+            <div className="row">
+              <button type="button" className="button primary" onClick={onConnect}>
+                {bluetooth ? 'Connect over Bluetooth' : 'Connect'}
+              </button>
+            </div>
+          )}
         </>
       )}
       {adapter && (
@@ -390,11 +393,12 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: 
             <p className="update-status">Point the camera at the code on the other device.</p>
             <QrScanner
               onCode={(code) => {
-                // The browser only opens its Bluetooth picker from a tap, so a scanned code waits for one.
-                if (via === 'bluetooth') {
+                // A scan is the quick way in. Where the Bluetooth picker opens only from a tap (browsers), the scanned
+                // code waits for one tap on Connect; the Android app connects at once.
+                if (via === 'bluetooth' && adapter?.needsTap) {
                   setTyped(code);
                   setPhase({ step: 'choose' });
-                } else void start(code);
+                } else void start(code, false);
               }}
             />
             <div className="row">

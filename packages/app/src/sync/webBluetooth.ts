@@ -84,6 +84,7 @@ async function open(device: BluetoothDeviceLike): Promise<BlePort> {
 /** Looks for the device showing the code. The browser asks the person to pick it from its own list. */
 export const webBluetooth: BleAdapter = {
   roles: { host: false, join: true },
+  needsTap: true,
   async connect(role, { reuse, log }) {
     const api = bluetooth();
     if (role !== 'join' || !api) throw new Error('This browser cannot connect over Bluetooth');

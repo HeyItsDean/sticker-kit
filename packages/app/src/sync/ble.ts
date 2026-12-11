@@ -1,3 +1,4 @@
+import { sha256Hex } from '@stickerkit/core';
 import { normalizeCode } from './code';
 import { WAIT_MS, roomTransport, type Link, type LinkLog, type RoomLike, type Visibility } from './link';
 
@@ -22,6 +23,11 @@ export const BLE_RX = 'f5c0a8e0-6b3a-4c52-9a51-5b1c8c6e2d02';
 /** The peripheral notifies here. */
 export const BLE_TX = 'f5c0a8e0-6b3a-4c52-9a51-5b1c8c6e2d03';
 
+/** 4 bytes (8 hex digits) made from the code: advertised by the host so a joining phone finds exactly that device. */
+export async function codeTag(plainCode: string): Promise<string> {
+  return (await sha256Hex(new TextEncoder().encode(`sticker-kit ble tag v1 ${plainCode}`))).slice(0, 8);
+}
+
 export type BleRole = 'host' | 'join';
 
 export interface BlePort {
@@ -37,11 +43,13 @@ export interface BlePort {
 /** What one platform can do. Absent roles are hidden in the UI rather than failing later. */
 export interface BleAdapter {
   roles: Record<BleRole, boolean>;
+  /** The device-picker only opens from a tap (browsers). A scanned code then has to wait for one. */
+  needsTap?: boolean;
   /**
    * `host`: advertises and resolves when something connects. `join`: finds the device (asking the person to pick,
    * where the platform insists) and resolves once connected. `reuse` asks to reconnect to the device used last.
    */
-  connect(role: BleRole, options: { signal?: AbortSignal; log?: LinkLog; reuse?: boolean }): Promise<BlePort>;
+  connect(role: BleRole, options: { signal?: AbortSignal; log?: LinkLog; reuse?: boolean; tag?: string }): Promise<BlePort>;
 }
 
 const HELLO = 1;
@@ -308,7 +316,7 @@ export async function openBleLink({ adapter, role, code, signal, log, timeoutMs 
     let proving = false;
     try {
       log?.(role === 'host' ? 'Waiting for a Bluetooth connection' : 'Looking for the other device over Bluetooth');
-      port = await adapter.connect(role, { signal: both, log, reuse });
+      port = await adapter.connect(role, { signal: both, log, reuse, tag: await codeTag(plain) });
       log?.('Bluetooth connected, checking the code');
       const { mine, theirs, packetSize, early } = await greet(port, role, both);
       const [host, join] = role === 'host' ? [mine, theirs] : [theirs, mine];
