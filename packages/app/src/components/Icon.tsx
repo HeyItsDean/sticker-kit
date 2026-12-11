@@ -34,6 +34,7 @@ const PATHS = {
   flip: 'M12 3v18M8 7 3 12l5 5zM16 7l5 5-5 5z',
   text: 'M5 6V4h14v2M12 4v16M9 20h6',
   outline: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h8v8H8z',
+  shape: 'M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z',
   size: 'M4 14v6h6M20 10V4h-6M4 20 11 13M20 4l-7 7',
   shrink: 'M4 14h6v6M20 10h-6V4M10 14l-6 6M14 10l6-6',
   stickers: 'M4 4h10l6 6v10H4zM14 4v6h6',

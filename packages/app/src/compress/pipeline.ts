@@ -3,6 +3,7 @@
 // when one is wanted). Works for GIFs and animated WebPs, and runs in a worker.
 
 import { cropFrame, outputSize, resize, type GifEdit } from '../gifedit';
+import { shaper } from '../shapes';
 import { check, EXT, MIME, encodeAs, fitInto, type Control, type Format, type Picture } from './encode';
 import { breathe, eachFrameOf, inspectAnimation, thin, type Animation, type Frame } from './frames';
 import { NEUTRAL_OUTPUT, isPlainOutput, type Output } from './options';
@@ -75,6 +76,7 @@ export async function collect(original: Uint8Array, edit: GifEdit, anim: Animati
   const to = Math.min(last, Math.max(from, edit.to ?? last));
   const [w, h] = outputSize(anim.width, anim.height, edit);
   let frames: Frame[] = [];
+  const shape = shaper(edit.shape, w, h);
   for await (const f of eachFrameOf(original)) {
     if (f.index < from) continue;
     if (f.index > to) break;
@@ -82,7 +84,9 @@ export async function collect(original: Uint8Array, edit: GifEdit, anim: Animati
     const cut = cropFrame(f.rgba, anim.width, anim.height, edit.crop);
     // A delay under 20 ms plays as 100 in browsers for GIF, so GIFs keep that rule; WebP keeps what it says (at least 10 ms).
     const base = anim.kind === 'gif' && f.delay < 20 ? 100 : Math.max(10, f.delay);
-    frames.push({ rgba: resize(cut.rgba, cut.width, cut.height, w, h), delay: Math.max(10, Math.round(base / edit.speed)) });
+    const rgba = resize(cut.rgba, cut.width, cut.height, w, h);
+    if (shape) shape(rgba);
+    frames.push({ rgba, delay: Math.max(10, Math.round(base / edit.speed)) });
     control.progress?.(0.1 * ((f.index - from + 1) / (to - from + 1)));
     if (frames.length % 4 === 0) await breathe();
   }
@@ -150,14 +154,16 @@ export async function renderAnimation(original: Uint8Array, edit: GifEdit, contr
 }
 
 /** One frame with the crop and size of the edit applied, as plain pixels. Null when there is no such frame. */
-export async function frameAtAny(original: Uint8Array, index: number, edit: Pick<GifEdit, 'crop' | 'maxSide'>): Promise<{ rgba: Uint8ClampedArray; width: number; height: number } | null> {
+export async function frameAtAny(original: Uint8Array, index: number, edit: Pick<GifEdit, 'crop' | 'maxSide'> & Partial<Pick<GifEdit, 'shape'>>): Promise<{ rgba: Uint8ClampedArray; width: number; height: number } | null> {
   const anim = inspectAnimation(original);
   if (!anim || index < 0 || index >= anim.count) return null;
   for await (const f of eachFrameOf(original)) {
     if (f.index !== index) continue;
     const cut = cropFrame(f.rgba, anim.width, anim.height, edit.crop);
     const [w, h] = outputSize(anim.width, anim.height, edit);
-    return { rgba: resize(cut.rgba, cut.width, cut.height, w, h), width: w, height: h };
+    const rgba = resize(cut.rgba, cut.width, cut.height, w, h);
+    if (edit.shape) shaper(edit.shape, w, h)?.(rgba);
+    return { rgba, width: w, height: h };
   }
   return null;
 }
