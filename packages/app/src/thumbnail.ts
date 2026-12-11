@@ -1,4 +1,4 @@
-import type { Thumbnailer } from '@stickerkit/core';
+import { isVideoMime, type Thumbnailer } from '@stickerkit/core';
 import { toBlob } from './platform';
 
 const EDGE = 256;
@@ -8,6 +8,11 @@ const EDGE = 256;
  * stickers, which only move on hover or focus. Works in a service worker.
  */
 export const makeThumbnail: Thumbnailer = async (bytes, info) => {
+  if (isVideoMime(info.mime)) {
+    // A video's picture for the grid is one frame near the start; a device that can't decode it gets a plain card.
+    const { videoFrame, videoCard } = await import('./video/frames');
+    return videoFrame(bytes, info.mime, { side: EDGE, type: 'image/webp', quality: 0.85, second: 0.1 }).catch(() => videoCard(EDGE));
+  }
   const scale = Math.min(1, EDGE / Math.max(info.width, info.height));
   // Small stills are already their own thumbnail.
   if (!info.animated && scale === 1 && bytes.length < 100_000) return null;

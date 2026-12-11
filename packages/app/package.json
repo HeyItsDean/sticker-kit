@@ -1,6 +1,6 @@
 {
   "name": "@stickerkit/app",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -25,6 +25,7 @@
     "gifenc": "1.0.3",
     "jsqr": "^1.4.0",
     "lottie-web": "5.13.0",
+    "mediabunny": "^1.66.7",
     "omggif": "^1.0.10",
     "onnxruntime-web": "^1.31.1",
     "react": "^19.3.0",

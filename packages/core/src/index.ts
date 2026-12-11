@@ -11,3 +11,4 @@ export * from './meta';
 export * from './pack';
 export * from './safety';
 export { stripMetadata } from './strip';
+export { inspectVideo, type VideoInfo } from './video';

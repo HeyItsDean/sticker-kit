@@ -37,7 +37,7 @@ describe('saveFromUrl', () => {
 
   test.each([
     ['a refusal', serve('no', { status: 403 }), 'The site wouldn’t send that image (403)'],
-    ['a web page', serve('<html></html>'), 'Not a PNG, JPEG, GIF or WebP image'],
+    ['a web page', serve('<html></html>'), 'Not a PNG, JPEG, GIF, WebP, MP4 or WebM file'],
     ['a huge file', serve('x', { headers: { 'content-length': '99999999' } }), 'Larger than 25 MB'],
     [
       'a failed download',

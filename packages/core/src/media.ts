@@ -1,5 +1,7 @@
-export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
-export type Ext = 'png' | 'jpg' | 'gif' | 'webp';
+import { inspectVideo } from './video';
+
+export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'video/mp4' | 'video/webm';
+export type Ext = 'png' | 'jpg' | 'gif' | 'webp' | 'mp4' | 'webm';
 
 export interface MediaInfo {
   mime: Mime;
@@ -7,14 +9,18 @@ export interface MediaInfo {
   width: number;
   height: number;
   animated: boolean;
+  /** Video stickers only: whether the file carries a soundtrack. */
+  hasAudio?: boolean;
+  /** Video stickers only, when the file says how long it runs. */
+  durationMs?: number;
 }
 
 /**
  * Identifies a sticker file from its bytes. Returns null for anything that is
- * not a complete PNG, JPEG, GIF or WebP, whatever its file name claims.
+ * not a complete PNG, JPEG, GIF, WebP, MP4 or WebM, whatever its file name claims.
  */
 export function inspectMedia(bytes: Uint8Array): MediaInfo | null {
-  const info = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes);
+  const info = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes) ?? video(bytes);
   return info && info.width > 0 && info.height > 0 ? info : null;
 }
 
@@ -26,6 +32,23 @@ const be32 = (b: Uint8Array, at: number) => be16(b, at) * 0x10000 + be16(b, at +
 const le16 = (b: Uint8Array, at: number) => b[at] | (b[at + 1] << 8);
 const le24 = (b: Uint8Array, at: number) => le16(b, at) | (b[at + 2] << 16);
 const le32 = (b: Uint8Array, at: number) => le16(b, at) + le16(b, at + 2) * 0x10000;
+
+/** A short video sticker. It always counts as moving; `hasAudio` says whether it has sound. */
+function video(b: Uint8Array): MediaInfo | null {
+  const v = inspectVideo(b);
+  if (!v) return null;
+  return {
+    mime: v.mime,
+    ext: v.ext,
+    width: v.width,
+    height: v.height,
+    animated: true,
+    hasAudio: v.hasAudio,
+    ...(v.durationMs !== null && { durationMs: v.durationMs }),
+  };
+}
+
+export const isVideoMime = (mime: string): boolean => mime === 'video/mp4' || mime === 'video/webm';
 
 function png(b: Uint8Array): MediaInfo | null {
   if (b.length < 33 || be32(b, 0) !== 0x89504e47 || be32(b, 4) !== 0x0d0a1a0a) return null;

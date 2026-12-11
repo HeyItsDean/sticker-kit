@@ -171,6 +171,9 @@ export function stripMetadata(bytes: Uint8Array, info: Pick<MediaInfo, 'mime'>):
         return gif(bytes);
       case 'image/webp':
         return webp(bytes);
+      default:
+        // Video files are kept as they are.
+        return bytes;
     }
   } catch {
     // A file that can't be walked is kept as it is rather than lost.

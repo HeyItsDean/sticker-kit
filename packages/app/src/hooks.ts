@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Mime } from '@stickerkit/core';
 import { toBlob } from './platform';
 import { getMotion } from './settings';
 
 /** A URL for bytes held in memory, released when they change or go away. */
-export function useObjectUrl(bytes: Uint8Array | null | undefined, mime: Mime | 'image/webp'): string | undefined {
+export function useObjectUrl(bytes: Uint8Array | null | undefined, mime: string): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!bytes) {

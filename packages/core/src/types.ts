@@ -16,7 +16,7 @@ export interface StoredMask {
  * the app decides what `edit` and `refine` hold, and tells pictures from GIFs by `kind`.
  */
 export interface Recipe {
-  kind: 'picture' | 'gif' | 'still' | 'lottie';
+  kind: 'picture' | 'gif' | 'still' | 'lottie' | 'video';
   edit: unknown;
   mask?: StoredMask;
   refine?: unknown;
@@ -32,6 +32,9 @@ export interface Sticker extends StickerMeta {
   height: number;
   size: number;
   animated: boolean;
+  /** Video stickers: whether there is sound, and how long it runs. */
+  hasAudio?: boolean;
+  durationMs?: number;
   /** Hash of the untouched original file, when this sticker is an edit of one. `hash` is then the edited result. */
   source?: string;
   recipe?: Recipe;

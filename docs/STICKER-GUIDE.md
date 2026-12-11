@@ -191,6 +191,38 @@ bookkeeping dropped, numbers rounded to 3 places) only when nothing on that list
 different canvas is fitted onto 512 × 512 and anything past 3 s is cut. Telegram asks for 60 fps; an animation at another rate is
 still written, with a warning. When it can't be a `.tgs`, Export falls back to video and says why.
 
+## Video stickers with sound
+
+**What WhatsApp does.** WhatsApp is rolling out sound stickers on Android and iOS. You make one inside WhatsApp: pick a video from
+your gallery in the sticker keyboard, WhatsApp turns it into an animated sticker, and you choose its sound (the video's own, a
+preset, a file or a voice note). Taps play it; it is muted until tapped ([WABetaInfo](https://wabetainfo.com/whatsapp-launches-sound-sticker-messages-on-android-and-ios/)).
+An animated WebP cannot carry sound, so the sound lives in a video file (MP4 or WebM). WhatsApp has not published file limits for
+this, so none are enforced here; keep clips short (community tools use 5 to 10 seconds).
+
+**What Sticker Kit does.** MP4 and WebM files are accepted as video stickers, kept exactly as they are (no re-encoding on import) and
+marked with a small speaker when they have sound. A WebM *without* sound still becomes an animated WebP as before (Telegram stickers);
+a WebM *with* sound stays a video. On Android, a shared video with sound stays a video; one without (how chat apps send GIFs) is turned
+into a GIF as before. Videos play on hover or tap, muted in the grid and with controls in the viewer. They are never decoded in bulk:
+the grid shows one still frame, made with the browser's own player.
+
+**The video editor** (Edit on a video sticker; `components/VideoEditor.tsx`, `video/edit.ts`):
+
+| Tool | What it does |
+| --- | --- |
+| Sound | Keep, Remove, Replace or Mix a sound file in (MP3, M4A, WAV, OGG and what the browser can decode), with volume sliders from 0 to 200 %. Louder than 100 % goes through a soft limiter so it doesn't crackle. |
+| Trim | Start here, End here; the kept part plays on a loop in the preview. |
+| Size | Longest side (original, 720, 512, 384, 256 px), quality (Keep, High, Balanced, Small) and, where the device can write both, MP4 or WebM. "Check size" makes the real result so the size and the picture are shown before saving. |
+
+Everything runs on the device with WebCodecs through [mediabunny](https://mediabunny.dev) (MPL-2.0), a lazy chunk of about 770 KB that
+is only loaded when a video is opened for editing. When only the sound, the trim or nothing about the picture changes, the video
+packets are copied across untouched, so the picture is not degraded and saving is quick. MP4 output is H.264 and AAC; WebM is VP9 and
+Opus. If a device cannot encode MP4 it writes WebM instead (Chrome and Edge on desktop and Android WebView can; Firefox and Safari
+editing is limited by what their WebCodecs can encode). The edit is stored with the sticker and the original is kept, like other edits;
+a sound that was added is not stored, so reopening the edit starts without it.
+
+Video stickers are left out of Export for…, Make smaller and the WhatsApp still-pack builder, which only understand pictures. The
+file itself can be saved or shared from the viewer. Metadata (camera, location) inside a video is not stripped.
+
 ## Plain-language advice
 
 1. **Pick the format the place wants first**, then squeeze. WhatsApp: animated WebP. Discord stickers: APNG. Slack and Slides: GIF.

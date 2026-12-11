@@ -4,6 +4,9 @@ import type { Mime } from '@stickerkit/core';
 import type { BleAdapter } from './sync/ble';
 import type { UpdateAsset, UpdateInfo } from './update';
 
+/** Whether a shared video carries sound. Android keeps those as video stickers. */
+export { inspectVideo } from '@stickerkit/core';
+
 export type SendAction = 'copy' | 'copyFile' | 'share' | 'save';
 
 export interface FileMeta {

@@ -56,7 +56,7 @@ export class Library {
       }
       const info = inspectMedia(file.bytes);
       if (!info) {
-        report.skipped.push({ name: file.name, reason: 'Not a PNG, JPEG, GIF or WebP image' });
+        report.skipped.push({ name: file.name, reason: 'Not a PNG, JPEG, GIF, WebP, MP4 or WebM file' });
         continue;
       }
       const unsafe = whyUnsafe(file.bytes, info);
@@ -384,8 +384,8 @@ export class Library {
 
   /** Brings back what an edit changed. Only the picture's own fields, so later renames and tags stay. */
   private async setState(id: string, state: Sticker): Promise<void> {
-    const { hash, mime, ext, width, height, size, animated, source, recipe } = state;
-    await this.db.stickers.update(id, { hash, mime, ext, width, height, size, animated, source, recipe, updatedAt: this.now() });
+    const { hash, mime, ext, width, height, size, animated, hasAudio, durationMs, source, recipe } = state;
+    await this.db.stickers.update(id, { hash, mime, ext, width, height, size, animated, hasAudio, durationMs, source, recipe, updatedAt: this.now() });
   }
 
   private async ensureThumbnail(hash: string, bytes: Uint8Array, info: MediaInfo) {

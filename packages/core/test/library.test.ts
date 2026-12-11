@@ -56,7 +56,7 @@ describe('importing', () => {
     ]);
     expect(report.added).toHaveLength(1);
     expect(report.skipped).toEqual([
-      { name: 'notes.png', reason: 'Not a PNG, JPEG, GIF or WebP image' },
+      { name: 'notes.png', reason: 'Not a PNG, JPEG, GIF, WebP, MP4 or WebM file' },
       { name: 'huge.png', reason: 'Larger than 25 MB' },
     ]);
   });

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 import { incomingName, setVideoConverter, watchIncoming, type IncomingSource } from '../src/incoming';
 import type { IncomingBatch } from '../src/native';
@@ -194,5 +195,18 @@ describe('videos shared as GIFs', () => {
     const [files, skipped] = handler.mock.calls[0]!;
     expect(files).toEqual([]);
     expect(skipped).toHaveLength(1);
+  });
+
+  test('a video with sound stays a video sticker and is not converted', async () => {
+    const convert = vi.fn(async () => new Blob([]));
+    setVideoConverter(convert);
+    const mp4 = new Uint8Array(readFileSync(new URL('../../../packages/core/test/fixtures/sound.mp4', import.meta.url)));
+    const { made } = source([[batch({ files: [{ name: 'Sound.mp4', mime: 'video/mp4', uri: 'file:///v' }] })]], { read: vi.fn(async () => new Blob([mp4])) });
+    const handler = vi.fn();
+    watchIncoming(made, handler);
+    await new Promise((r) => setTimeout(r, 10));
+    const [files] = handler.mock.calls[0]!;
+    expect(files.map((f: File) => [f.name, f.type])).toEqual([['Sound.mp4', 'video/mp4']]);
+    expect(convert).not.toHaveBeenCalled();
   });
 });
