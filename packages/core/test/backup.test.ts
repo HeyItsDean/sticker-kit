@@ -129,7 +129,7 @@ describe('plain ZIP of images', () => {
       { tags: ['imported'] },
     );
     expect(report.added).toHaveLength(2);
-    expect(report.skipped).toEqual([{ name: 'readme.txt', reason: 'Not a PNG, JPEG, GIF or WebP image' }]);
+    expect(report.skipped).toEqual([{ name: 'readme.txt', reason: 'Not a PNG, JPEG, GIF, WebP, MP4 or WebM file' }]);
     expect((await lib.collections()).map((c) => [c.name, c.count])).toEqual([['Memes', 1]]);
     expect((await lib.list()).every((s) => s.tags.includes('imported'))).toBe(true);
   });

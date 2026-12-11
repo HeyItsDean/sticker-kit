@@ -60,8 +60,10 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
   const [active, setActive] = useState(false);
   const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; touch: boolean } | null>(null);
 
+  const isVideo = sticker.mime.startsWith('video/');
+  // Videos only play when pointed at: decoding many at once would slow the grid.
   // Moving pictures play on their own only while on screen, a few at a time, and never for someone who asked for calm.
-  const wantsLive = live && sticker.animated && onScreen && awake && !calm;
+  const wantsLive = live && sticker.animated && !isVideo && onScreen && awake && !calm;
   const slot = usePlaySlot(wantsLive);
   const playing = sticker.animated && awake && !calm && (active || (wantsLive && slot));
   const wantsOriginal = active || (wantsLive && slot);
@@ -121,7 +123,18 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
 
   const content = (
     <>
-      <span className="tile-picture">{picture && <img src={picture} alt="" decoding="async" draggable={false} />}</span>
+      <span className="tile-picture">
+        {isVideo && originalUrl && playing ? (
+          <video src={originalUrl} poster={restUrl} autoPlay loop muted playsInline />
+        ) : (
+          picture && <img src={isVideo ? restUrl : picture} alt="" decoding="async" draggable={false} />
+        )}
+        {sticker.hasAudio && (
+          <span className="tile-sound" aria-hidden="true">
+            <Icon name="sound" />
+          </span>
+        )}
+      </span>
       {layout === 'list' && (
         <span className="tile-text">
           <span className="tile-name">{sticker.name}</span>

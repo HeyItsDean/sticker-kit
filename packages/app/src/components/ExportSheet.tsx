@@ -163,7 +163,7 @@ export function ExportSheet({ lib, ids, device, packName, onClose, onDone }: { l
 
   useEffect(() => {
     let live = true;
-    void lib.db.stickers.bulkGet(ids).then((found) => live && setStickers(found.filter((s): s is Sticker => !!s && s.deletedAt === null)));
+    void lib.db.stickers.bulkGet(ids).then((found) => live && setStickers(found.filter((s): s is Sticker => !!s && s.deletedAt === null && !s.mime.startsWith('video/'))));
     return () => {
       live = false;
       runner.current?.stop();

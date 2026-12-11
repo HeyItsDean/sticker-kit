@@ -31,7 +31,7 @@ function Chips<T>({ label, value, options, onPick }: { label: string; value: T; 
   );
 }
 
-function Slider({ label, value, min, max, step = 1, format, onChange, disabled }: { label: string; value: number; min: number; max: number; step?: number; format?: (v: number) => string; onChange(v: number): void; disabled?: boolean }) {
+export function Slider({ label, value, min, max, step = 1, format, onChange, disabled }: { label: string; value: number; min: number; max: number; step?: number; format?: (v: number) => string; onChange(v: number): void; disabled?: boolean }) {
   return (
     <label className="compress-slider">
       <span className="hint">

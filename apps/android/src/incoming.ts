@@ -1,4 +1,4 @@
-import { safeFileName, type IncomingProblem } from '@stickerkit/app/platform';
+import { inspectVideo, safeFileName, type IncomingProblem } from '@stickerkit/app/platform';
 import type { IncomingBatch, ShareReceiverPlugin } from './native';
 import { isVideo, videoToGif } from './videoToGif';
 
@@ -8,9 +8,9 @@ const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
-  // WhatsApp and others send GIFs as short videos. They are converted to GIFs on arrival.
-  'video/mp4': 'gif',
-  'video/webm': 'gif',
+  // WhatsApp and others send GIFs as short videos. Those without sound are converted to GIFs on arrival.
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
   'video/3gpp': 'gif',
   'application/zip': 'zip',
   'application/x-zip-compressed': 'zip',
@@ -55,7 +55,8 @@ async function open(batch: IncomingBatch, source: IncomingSource): Promise<Deliv
     const name = incomingName(item.name, item.mime, index);
     try {
       const bytes = await source.read(item.uri);
-      if (isVideo(item.mime)) {
+      // A video with sound stays a video sticker, so its sound is kept. One without (how chat apps send GIFs) becomes a GIF.
+      if (isVideo(item.mime) && !inspectVideo(new Uint8Array(await bytes.arrayBuffer()))?.hasAudio) {
         const gif = await convert(bytes);
         files.push(new File([gif], safeFileName(name.replace(/\.[^.]+$/, ''), 'gif'), { type: 'image/gif' }));
       } else {

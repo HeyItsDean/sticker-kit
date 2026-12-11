@@ -77,7 +77,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
 
 
   // GIF and animated WebP convert to each other in one tap. The result is a copy, so the original stays.
-  const moving = record.animated && data ? inspectAnimation(data) : null;
+  const isVideo = record.mime.startsWith('video/');
+  const moving = record.animated && data && !isVideo ? inspectAnimation(data) : null;
   const convertTo = moving ? (moving.kind === 'gif' ? 'webp' : 'gif') : null;
   const convert = async () => {
     if (!data || !convertTo) return;
@@ -119,7 +120,19 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
       </button>
 
       <div className="preview">
-        {url && (
+        {url && isVideo && !holdStill && (
+          <video
+            src={url}
+            aria-label={record.alt || record.name}
+            controls
+            loop
+            muted
+            playsInline
+            autoPlay={!holdStill}
+            onPlay={() => setPlayed(true)}
+          />
+        )}
+        {url && (!isVideo || holdStill) && (
           <img
             src={url}
             alt={record.alt || record.name}
@@ -179,25 +192,33 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
         <button
           type="button"
           className="icon-button edit-button"
-          aria-label={record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
-          title={record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+          aria-label={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+          title={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
           disabled={!file}
           onClick={onEdit}
         >
           <Icon name="edit" />
         </button>
       </div>
-      <button type="button" className="button convert-button" disabled={!file} onClick={onExport}>
-        <Icon name="share" />
-        <span>Export for…</span>
-      </button>
+      {!isVideo && (
+        <button type="button" className="button convert-button" disabled={!file} onClick={onExport}>
+          <Icon name="share" />
+          <span>Export for…</span>
+        </button>
+      )}
+      {isVideo && (
+        <p className="hint">
+          {record.hasAudio ? 'This video has sound. ' : 'This video has no sound. '}
+          WhatsApp makes sound stickers from a video: save it, then pick it from the sticker keyboard in WhatsApp. Keep it short.
+        </p>
+      )}
       {moving && convertTo && (
         <button type="button" className="button convert-button" disabled={converting} onClick={() => void convert()}>
           <Icon name="refresh" />
           <span>{converting ? 'Converting…' : `Convert to ${convertTo === 'gif' ? 'GIF' : 'WebP'}`}</span>
         </button>
       )}
-      {record.animated && actions.includes('save') && !actions.includes('copyFile') && (
+      {record.animated && !isVideo && actions.includes('save') && !actions.includes('copyFile') && (
         <p className="hint">This one moves. Copying a picture would freeze it, so send the file itself.</p>
       )}
 

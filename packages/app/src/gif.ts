@@ -151,6 +151,10 @@ export function applyGifSettings(original: Uint8Array, settings: GifSettings): U
 
 /** The first frame as a still PNG. Needs a browser. */
 export async function firstFrame(picture: Uint8Array, mime = 'image/gif'): Promise<Uint8Array> {
+  if (mime.startsWith('video/')) {
+    const { videoFrame } = await import('./video/frames');
+    return videoFrame(picture, mime as 'video/mp4' | 'video/webm');
+  }
   const bitmap = await createImageBitmap(new Blob([picture as Uint8Array<ArrayBuffer>], { type: mime }));
   try {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
