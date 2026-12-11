@@ -64,6 +64,8 @@ public class BlePlugin extends Plugin {
     private static final UUID SERVICE = UUID.fromString("f5c0a8e0-6b3a-4c52-9a51-5b1c8c6e2d01");
     private static final UUID RX = UUID.fromString("f5c0a8e0-6b3a-4c52-9a51-5b1c8c6e2d02");
     private static final UUID TX = UUID.fromString("f5c0a8e0-6b3a-4c52-9a51-5b1c8c6e2d03");
+    /** Carries a short tag made from the pairing code, so the joining phone finds the right device at once. */
+    private static final UUID TAG_SERVICE = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb");
     private static final UUID CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final int WANT_MTU = 247;
     private static final long SCAN_MS = 20_000;
@@ -76,6 +78,8 @@ public class BlePlugin extends Plugin {
     private PluginCall writing;
     private int mtu = 23;
     private boolean open = false;
+    // 4 bytes from the pairing code (or null): advertised by the host, searched for by the joiner.
+    private byte[] tag;
 
     // Peripheral side
     private BluetoothGattServer server;
@@ -122,6 +126,17 @@ public class BlePlugin extends Plugin {
     }
 
     /** Checks Bluetooth is usable, asking for permission first if needed. Returns true when ready to go on. */
+    private static byte[] parseTag(String hex) {
+        if (hex == null || hex.length() != 8) return null;
+        try {
+            byte[] out = new byte[4];
+            for (int i = 0; i < 4; i++) out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+            return out;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private boolean ready(PluginCall call, String callback) {
         if (adapter() == null || !getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
             call.reject("This phone has no Bluetooth Low Energy");
@@ -157,6 +172,7 @@ public class BlePlugin extends Plugin {
         if (!ready(call, "hostPermission")) return;
         stop("Replaced by a new connection");
         connecting = call;
+        tag = parseTag(call.getString("tag"));
         BluetoothManager manager = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
         server = manager.openGattServer(getContext(), serverCallback);
         if (server == null) {
@@ -189,7 +205,9 @@ public class BlePlugin extends Plugin {
             .setTimeout(0)
             .build();
         // The service id alone: the name would only make the phone easier to track.
-        AdvertiseData data = new AdvertiseData.Builder().setIncludeDeviceName(false).addServiceUuid(new ParcelUuid(SERVICE)).build();
+        AdvertiseData.Builder builder = new AdvertiseData.Builder().setIncludeDeviceName(false).addServiceUuid(new ParcelUuid(SERVICE));
+        if (tag != null) builder.addServiceData(new ParcelUuid(TAG_SERVICE), tag);
+        AdvertiseData data = builder.build();
         advertising = new AdvertiseCallback() {
             @Override
             public void onStartFailure(int errorCode) {
@@ -259,12 +277,16 @@ public class BlePlugin extends Plugin {
         if (!ready(call, "joinPermission")) return;
         stop("Replaced by a new connection");
         connecting = call;
+        tag = parseTag(call.getString("tag"));
         scanner = adapter().getBluetoothLeScanner();
         if (scanner == null) {
             fail("Couldn’t start looking for devices");
             return;
         }
-        ScanFilter filter = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build();
+        ScanFilter.Builder wanted = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE));
+        // With a tag, only the device showing this very code is picked, even with other phones around.
+        if (tag != null) wanted.setServiceData(new ParcelUuid(TAG_SERVICE), tag, new byte[] { -1, -1, -1, -1 });
+        ScanFilter filter = wanted.build();
         ScanSettings settings = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
         scanning = new ScanCallback() {
             @Override

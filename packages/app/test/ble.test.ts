@@ -159,3 +159,13 @@ describe('Bluetooth link', () => {
     await Promise.all([x.close(), y.close()]);
   });
 });
+
+describe('Bluetooth quick connect tag', () => {
+  test('is the same on both devices, short, and does not reveal the code', async () => {
+    const { codeTag } = await import('../src/sync/ble');
+    const tag = await codeTag(CODE);
+    expect(tag).toMatch(/^[0-9a-f]{8}$/);
+    expect(await codeTag(CODE)).toBe(tag);
+    expect(await codeTag(OTHER)).not.toBe(tag);
+  });
+});

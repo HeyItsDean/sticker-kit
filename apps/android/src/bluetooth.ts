@@ -9,7 +9,7 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCo
 
 export const androidBluetooth: BleAdapter = {
   roles: { host: true, join: true },
-  async connect(role, { signal, log }) {
+  async connect(role, { signal, log, tag }) {
     const { supported, enabled } = await StickerBle.capabilities();
     if (!supported) throw new Error('This phone has no Bluetooth Low Energy');
     if (!enabled) log?.('Bluetooth looks switched off. Turn it on if the connection fails.', 'warn');
@@ -37,7 +37,7 @@ export const androidBluetooth: BleAdapter = {
 
     let maxPacket: number;
     try {
-      ({ maxPacket } = await (role === 'host' ? StickerBle.host() : StickerBle.join()));
+      ({ maxPacket } = await (role === 'host' ? StickerBle.host({ tag }) : StickerBle.join({ tag })));
     } catch (error) {
       cleanUp();
       throw signal?.aborted ? new Error('Cancelled') : error;

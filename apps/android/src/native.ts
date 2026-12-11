@@ -49,9 +49,9 @@ export interface KeepAwakePlugin {
 export interface StickerBlePlugin {
   capabilities(): Promise<{ supported: boolean; enabled: boolean }>;
   /** Waits to be found by another device. Resolves when one has connected. */
-  host(): Promise<{ maxPacket: number }>;
+  host(options?: { tag?: string }): Promise<{ maxPacket: number }>;
   /** Looks for a device that is waiting. Resolves when connected. */
-  join(): Promise<{ maxPacket: number }>;
+  join(options?: { tag?: string }): Promise<{ maxPacket: number }>;
   /** One packet, base64. Resolves when it has gone out. */
   write(options: { value: string }): Promise<void>;
   close(): Promise<void>;
