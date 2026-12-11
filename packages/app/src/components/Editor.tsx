@@ -18,6 +18,7 @@ import {
   type Source,
 } from '../edit';
 import { OutlineControls, Swatches } from './OutlineControls';
+import { ShapeControls } from './ShapeControls';
 import { fromRecipe, isPlain, previewSize, renderPicture, toRecipe, type PictureEdit } from '../recipe';
 import { toPngBytes } from '../edit';
 import { findSubject, warmUp } from '../cutout/ai';
@@ -38,7 +39,7 @@ function pixelsOf2(canvas: HTMLCanvasElement) {
   return { rgba: data.data, width: data.width, height: data.height };
 }
 
-export type Tool = 'cutout' | 'crop' | 'rotate' | 'text' | 'outline' | 'size' | 'compress';
+export type Tool = 'cutout' | 'crop' | 'shape' | 'rotate' | 'text' | 'outline' | 'size' | 'compress';
 type Method = 'subject' | 'edges' | 'colour' | 'brush';
 
 const METHODS: { id: Method; label: string }[] = [
@@ -51,6 +52,7 @@ const METHODS: { id: Method; label: string }[] = [
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'cutout', label: 'Cutout', icon: 'cutout' },
   { id: 'crop', label: 'Crop', icon: 'crop' },
+  { id: 'shape', label: 'Shape', icon: 'shape' },
   { id: 'rotate', label: 'Turn', icon: 'rotate' },
   { id: 'text', label: 'Text', icon: 'text' },
   { id: 'outline', label: 'Outline', icon: 'outline' },
@@ -699,6 +701,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
             {edit.text.value.trim() && <p className="hint">Drag on the picture to move the words.</p>}
           </>
         )}
+
+        {tool === 'shape' && <ShapeControls value={edit.shape} onChange={(change) => patch({ shape: { ...edit.shape, ...change } })} />}
 
         {tool === 'outline' && <OutlineControls value={edit} onChange={patch} />}
 

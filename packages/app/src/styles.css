@@ -1732,8 +1732,13 @@ input,
   border-top: 1px solid var(--line);
 }
 
+.editor-tools {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 .editor-tools button {
-  flex: 1;
+  flex: 1 0 60px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2974,4 +2979,65 @@ input,
   :root .sheet button.chip {
     min-height: var(--hit);
   }
+}
+
+/* Shape picker */
+
+.shape-tabs {
+  display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.shape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: var(--s2);
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.shape-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: var(--s1) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 12px);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+
+.shape-pick svg {
+  width: 36px;
+  height: 36px;
+  fill: currentColor;
+}
+
+.shape-pick[aria-pressed='true'] {
+  border-color: var(--cut);
+  color: var(--cut);
+}
+
+.shape-pick:active {
+  transform: scale(0.95);
+}
+
+.slider.labelled span:first-child {
+  min-width: 88px;
+}
+
+.slider output {
+  min-width: 40px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }

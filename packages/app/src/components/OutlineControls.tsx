@@ -19,10 +19,10 @@ export const COLORS = [
   { name: 'Green', value: '#22c55e' },
 ];
 
-export function Swatches({ label, value, onPick }: { label: string; value: string; onPick(color: string): void }) {
+export function Swatches({ label, value, onPick, colors = COLORS }: { label: string; value: string; onPick(color: string): void; colors?: { name: string; value: string }[] }) {
   return (
     <div className="swatches" role="group" aria-label={label}>
-      {COLORS.map((color) => (
+      {colors.map((color) => (
         <button
           key={color.value}
           type="button"
