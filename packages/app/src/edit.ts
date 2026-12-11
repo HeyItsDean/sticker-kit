@@ -2,6 +2,7 @@
 // Everything is kept as fractions of the picture, so the same edit fits a preview and the full-size file.
 
 import { buildOutline, outlineSizes, parseColour, type OutlineStyle } from './outline';
+import { NO_SHAPE, applyShapeLayer, buildShapeLayer, type ShapeSpec } from './shapes';
 
 export interface Rect {
   x: number;
@@ -29,6 +30,8 @@ export interface Edit {
   flipV: boolean;
   /** The part kept, as fractions of the turned and flipped picture. */
   crop: Rect;
+  /** The shape the picture is cut into (a circle, a postage stamp, a frame…), after the crop. */
+  shape: ShapeSpec;
   /** Thickness of the die-cut border as a fraction of the shorter side. 0 for none. */
   outline: number;
   outlineColor: string;
@@ -47,6 +50,7 @@ export const NEUTRAL_EDIT: Edit = {
   flipH: false,
   flipV: false,
   crop: FULL,
+  shape: NO_SHAPE,
   outline: 0,
   outlineColor: '#ffffff',
   outlineStyle: 'sticker',
@@ -91,6 +95,7 @@ export function isNeutral(edit: Edit): boolean {
     crop.y === 0 &&
     crop.w === 1 &&
     crop.h === 1 &&
+    edit.shape.id === '' &&
     edit.outline === 0 &&
     edit.text.value.trim() === '' &&
     edit.maxSide === null
@@ -240,15 +245,31 @@ export function render(source: Source, edit: Edit): HTMLCanvasElement {
   const { band, pad } = outlineSizes(sw, sh, edit.outline, edit.outlineStyle);
   const [canvas, ctx] = canvasOf(sw + pad * 2, sh + pad * 2);
 
+  // The crop, cut into its shape. The outline is then drawn round the shape, not round the box.
+  let from: HTMLCanvasElement = base;
+  let fx = sx;
+  let fy = sy;
+  const layer = buildShapeLayer(edit.shape, sw, sh);
+  if (layer || pad > 0) {
+    const [cropped, cropCtx] = canvasOf(sw, sh);
+    cropCtx.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
+    if (layer) {
+      const image = cropCtx.getImageData(0, 0, sw, sh);
+      applyShapeLayer(image.data, layer);
+      cropCtx.putImageData(image, 0, 0);
+    }
+    from = cropped;
+    fx = 0;
+    fy = 0;
+  }
+
   if (pad > 0) {
     // The outline is worked out from how far each pixel is from the subject, so its edge is exact.
-    const [, cropCtx] = canvasOf(sw, sh);
-    cropCtx.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
-    const { data } = cropCtx.getImageData(0, 0, sw, sh);
+    const { data } = from.getContext('2d')!.getImageData(0, 0, sw, sh);
     const alpha = new Uint8ClampedArray(sw * sh);
     for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
     const colour = parseColour(edit.outlineColor);
-    const layer = buildOutline(alpha, sw, sh, pad, {
+    const outline = buildOutline(alpha, sw, sh, pad, {
       style: edit.outlineStyle,
       band,
       colour,
@@ -256,10 +277,10 @@ export function render(source: Source, edit: Edit): HTMLCanvasElement {
       smooth: edit.outlineSmooth,
     });
     const image = ctx.createImageData(canvas.width, canvas.height);
-    image.data.set(layer);
+    image.data.set(outline);
     ctx.putImageData(image, 0, 0);
   }
-  ctx.drawImage(base, sx, sy, sw, sh, pad, pad, sw, sh);
+  ctx.drawImage(from, fx, fy, sw, sh, pad, pad, sw, sh);
   drawText(ctx, edit.text, canvas.width, canvas.height);
 
   const [w, h] = fitSize(canvas.width, canvas.height, edit.maxSide);

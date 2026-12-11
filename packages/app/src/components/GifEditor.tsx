@@ -10,14 +10,17 @@ import { frameAtAny, type Rendered } from '../compress/pipeline';
 import { useLeave, useObjectUrl } from '../hooks';
 import { BackgroundPreview } from './BackgroundPreview';
 import { Icon, type IconName } from './Icon';
+import { ShapeControls } from './ShapeControls';
+import { applyShapeLayer, buildShapeLayer } from '../shapes';
 import { MovingControls, SizeReadout } from './CompressPanel';
 
-type Tool = 'trim' | 'speed' | 'crop' | 'size' | 'compress' | 'still';
+type Tool = 'trim' | 'speed' | 'crop' | 'shape' | 'size' | 'compress' | 'still';
 
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'trim', label: 'Trim', icon: 'clock' },
   { id: 'speed', label: 'Speed', icon: 'refresh' },
   { id: 'crop', label: 'Crop', icon: 'crop' },
+  { id: 'shape', label: 'Shape', icon: 'shape' },
   { id: 'size', label: 'Size', icon: 'size' },
   { id: 'compress', label: 'Compress', icon: 'shrink' },
   { id: 'still', label: 'Still', icon: 'still' },
@@ -205,8 +208,16 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     if (!target || !frame) return;
     target.width = shownW;
     target.height = shownH;
-    target.getContext('2d')!.drawImage(frame, Math.round(size[0] * area.x), Math.round(size[1] * area.y), shownW, shownH, 0, 0, shownW, shownH);
-  }, [preview, head, shownW, shownH, area.x, area.y, view.w]);
+    const ctx = target.getContext('2d')!;
+    ctx.drawImage(frame, Math.round(size[0] * area.x), Math.round(size[1] * area.y), shownW, shownH, 0, 0, shownW, shownH);
+    // The shape shows on the result, not while the crop is being set (the crop shows the whole picture).
+    const layer = cropping ? null : buildShapeLayer(edit.shape, shownW, shownH);
+    if (layer) {
+      const image = ctx.getImageData(0, 0, shownW, shownH);
+      applyShapeLayer(image.data, layer);
+      ctx.putImageData(image, 0, 0);
+    }
+  }, [preview, head, shownW, shownH, area.x, area.y, view.w, cropping, edit.shape]);
 
   // -------- Moving the crop
   const drag = useRef<{ kind: 'move' | Corner; start: { x: number; y: number }; origin: Rect } | null>(null);
@@ -514,6 +525,8 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
             <p className="hint">{picture ? `${Math.round(crop.w * picture.width)} × ${Math.round(crop.h * picture.height)} px. Drag the box or its corners.` : ''}</p>
           </>
         )}
+
+        {tool === 'shape' && <ShapeControls value={edit.shape} onChange={(change) => patch({ shape: { ...edit.shape, ...change } })} />}
 
         {tool === 'size' && (
           <>

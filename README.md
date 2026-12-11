@@ -29,6 +29,13 @@ extension, and an Android app.
   and **Trim edge** and **Soften** tidy the outline. Fast ships with the app (about
   20 MB with the runtime); the others download once, when first used, and are kept.
   After adding a picture, the **Cut out** button on the message opens the tool.
+- Shapes: the **Shape** tool in the picture and GIF editors cuts a sticker into one of about 40
+  shapes. **Basic** has circles, rounded squares, stars, hearts, a moon, a cloud, a speech bubble and more;
+  **Stamps** has postage stamp perforations, scallops, zigzag, wave, torn paper, tickets and coupons;
+  **Frames** has gallery, wood, modern and antique frames, a porthole, a photo print and a film strip.
+  Each shape has its own setting (points, teeth, rounding), and you can change its size, turn it, move
+  it, stretch it to fill the picture, add a border, a mat and a thin line, or cut it out as a hole instead.
+  An outline drawn after a shape follows the shape. Works on every frame of a GIF or animated WebP.
 - Outlines come in five styles: **Sticker** (a solid die-cut border), **Line**
   (a thin ring), **Double** (a border with an inner line), **Shadow** and **Glow**,
   with thickness and colour, and an edge that is **Smooth** or **Follows the shape**.

@@ -6,6 +6,7 @@
 import { GifReader } from 'omggif';
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { FULL, type Rect } from './edit';
+import { NO_SHAPE, normaliseShape, shaper, type ShapeSpec } from './shapes';
 import { GIF_LOOPS, normaliseGifSettings, type GifSettings } from './gif';
 import { NEUTRAL_OUTPUT, normaliseOutput, type Output } from './compress/options';
 
@@ -16,13 +17,15 @@ export interface GifEdit extends GifSettings {
   reverse: boolean;
   /** The part of each frame kept, as fractions of the whole. */
   crop: Rect;
+  /** The shape every frame is cut into, after the crop. */
+  shape: ShapeSpec;
   /** Longest side in pixels after resizing. null leaves the size alone. */
   maxSide: number | null;
   /** How the finished picture is stored: format, quality, palette, frame rate. Plain means as it is. */
   out: Output;
 }
 
-export const NEUTRAL_GIF: GifEdit = { speed: 1, loops: 'keep', from: 0, to: null, reverse: false, crop: FULL, maxSide: null, out: NEUTRAL_OUTPUT };
+export const NEUTRAL_GIF: GifEdit = { speed: 1, loops: 'keep', from: 0, to: null, reverse: false, crop: FULL, shape: NO_SHAPE, maxSide: null, out: NEUTRAL_OUTPUT };
 
 const finite = (value: unknown, fallback: number, low: number, high: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback;
@@ -40,6 +43,7 @@ export function normaliseGifEdit(raw: unknown): GifEdit {
     to: typeof saved.to === 'number' && saved.to >= from ? Math.round(Math.min(saved.to, 100000)) : null,
     reverse: saved.reverse === true,
     crop: { x, y, w: finite(crop.w, 1, 0.01, 1 - x), h: finite(crop.h, 1, 0.01, 1 - y) },
+    shape: normaliseShape(saved.shape),
     maxSide: typeof saved.maxSide === 'number' && saved.maxSide >= 16 ? Math.min(4096, Math.round(saved.maxSide)) : null,
     out: normaliseOutput(saved.out),
   };
@@ -212,23 +216,28 @@ export function renderGif(original: Uint8Array, edit: GifEdit): Uint8Array | nul
   const found = new Map<number, DecodedFrame>();
   for (const frame of eachFrame(original)) if (keep.has(frame.index)) found.set(frame.index, { rgba: frame.rgba, delay: frame.delay });
   const [w, h] = outputSize(picture.width, picture.height, edit);
+  const shape = shaper(edit.shape, w, h);
   const frames = order.map((index) => {
     const frame = found.get(index)!;
     const cut = cropFrame(frame.rgba, picture.width, picture.height, edit.crop);
-    return { rgba: resize(cut.rgba, cut.width, cut.height, w, h), delay: scaledDelay(frame.delay, edit.speed) };
+    const rgba = resize(cut.rgba, cut.width, cut.height, w, h);
+    if (shape) shape(rgba);
+    return { rgba, delay: scaledDelay(frame.delay, edit.speed) };
   });
   return encodeGif(frames, w, h, repeatFor(edit.loops, picture.repeats));
 }
 
 /** One frame with the crop and size of `edit` applied, as plain pixels. Null if the GIF can't be read or has no such frame. */
-export function frameAt(original: Uint8Array, index: number, edit: Pick<GifEdit, 'crop' | 'maxSide'>): { rgba: Uint8ClampedArray; width: number; height: number } | null {
+export function frameAt(original: Uint8Array, index: number, edit: Pick<GifEdit, 'crop' | 'maxSide'> & Partial<Pick<GifEdit, 'shape'>>): { rgba: Uint8ClampedArray; width: number; height: number } | null {
   const picture = readGif(original);
   if (!picture || index < 0 || index >= picture.count) return null;
   for (const frame of eachFrame(original)) {
     if (frame.index !== index) continue;
     const cut = cropFrame(frame.rgba, picture.width, picture.height, edit.crop);
     const [w, h] = outputSize(picture.width, picture.height, edit);
-    return { rgba: resize(cut.rgba, cut.width, cut.height, w, h), width: w, height: h };
+    const rgba = resize(cut.rgba, cut.width, cut.height, w, h);
+    if (edit.shape) shaper(edit.shape, w, h)?.(rgba);
+    return { rgba, width: w, height: h };
   }
   return null;
 }

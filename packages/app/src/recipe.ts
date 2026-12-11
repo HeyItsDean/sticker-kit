@@ -6,6 +6,7 @@ import { decodeMask, encodeMask, type Recipe } from '@stickerkit/core';
 import { cutOut } from './cutout/draw';
 import { NO_REFINE, type Mask, type Refine } from './cutout/mask';
 import { FULL, NEUTRAL_EDIT, isNeutral, render, type Edit, type Source } from './edit';
+import { normaliseShape } from './shapes';
 import { OUTLINE_STYLES, type OutlineStyle } from './outline';
 
 /** Previews are drawn from a smaller copy so dragging stays smooth. The mask lives at this size. */
@@ -34,6 +35,7 @@ export function normaliseEdit(raw: unknown): Edit {
     flipH: saved.flipH === true,
     flipV: saved.flipV === true,
     crop: { x, y, w: finite(crop.w, FULL.w, 0.01, 1 - x), h: finite(crop.h, FULL.h, 0.01, 1 - y) },
+    shape: normaliseShape(saved.shape),
     outline: finite(saved.outline, 0, 0, 0.3),
     outlineColor: colour(saved.outlineColor, NEUTRAL_EDIT.outlineColor),
     outlineStyle: OUTLINE_STYLES.some((s) => s.id === saved.outlineStyle) ? (saved.outlineStyle as OutlineStyle) : NEUTRAL_EDIT.outlineStyle,
