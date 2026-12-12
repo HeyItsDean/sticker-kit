@@ -1,11 +1,11 @@
 // Choices kept on this device that several parts of the app need to hear about at once: motion and photo details.
 import { useCallback, useSyncExternalStore } from 'react';
-import { inspectMedia, stripMetadata } from '@stickerkit/core';
+import { embedMeta, inspectMedia, stripMetadata, type Described } from '@stickerkit/core';
 import { PREVIEW_MODES, type PreviewMode } from './collectionPreview';
 import { DEFAULT_SHARE, readShareChoice, type ShareChoice } from './shareTargets';
 
 const MOTION = 'sticker-kit.motion';
-const DETAILS = 'sticker-kit.photo-details';
+const EMBED = 'sticker-kit.embed-tags';
 const SVG_SIZE = 'sticker-kit.svg-size';
 const PREVIEW = 'sticker-kit.collection-preview';
 const SHARE = 'sticker-kit.share-targets';
@@ -13,8 +13,9 @@ const PACKS = 'sticker-kit.pack-opening';
 const PACK_SOUND = 'sticker-kit.pack-sound';
 
 export type Motion = 'system' | 'reduce';
-export type Details = 'remove' | 'keep';
 export type Toggle = 'on' | 'off';
+/** Whether the tags, description and creator the person typed are written into files they share. Off unless chosen. */
+export type Embed = 'off' | 'on';
 /** The longest side, in pixels, that an imported SVG is drawn at. Stored as text. */
 export type SvgSizeChoice = '512' | '1024' | '2048';
 
@@ -35,7 +36,7 @@ function read<T extends string>(key: string, fallback: T, allowed: readonly T[])
 
 // Read once and kept: every sticker tile asks on every render, and the storage is slow to ask a thousand times.
 let motion: Motion = 'system';
-let details: Details = 'remove';
+let embed: Embed = 'off';
 let svgSize: SvgSizeChoice = '1024';
 let preview: PreviewMode = '2x2';
 // Not kept: the scattered look is dealt afresh each time the app opens, and again whenever Shuffle is pressed.
@@ -45,7 +46,7 @@ let packs: Toggle = 'on';
 let packSound: Toggle = 'off';
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
-  details = read(DETAILS, 'remove', ['remove', 'keep']);
+  embed = read(EMBED, 'off', ['off', 'on']);
   svgSize = read(SVG_SIZE, '1024', ['512', '1024', '2048']);
   preview = read(PREVIEW, '2x2', PREVIEW_MODES);
   packs = read(PACKS, 'on', ['on', 'off']);
@@ -78,9 +79,9 @@ const subscribe = (listener: () => void) => {
 };
 
 export const getMotion = (): Motion => motion;
-export const getDetails = (): Details => details;
 export const getPackOpening = (): Toggle => packs;
 export const getPackSound = (): Toggle => packSound;
+export const getEmbed = (): Embed => embed;
 export const getSvgSize = (): number => Number(svgSize);
 
 export function useSvgSizeSetting(): readonly [SvgSizeChoice, (next: SvgSizeChoice) => void] {
@@ -123,9 +124,9 @@ export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {
   return [value, useCallback((next: Motion) => write(MOTION, next), [])] as const;
 }
 
-export function useDetailsSetting(): readonly [Details, (next: Details) => void] {
-  const value = useSyncExternalStore(subscribe, getDetails, () => 'remove' as Details);
-  return [value, useCallback((next: Details) => write(DETAILS, next), [])] as const;
+export function useEmbedSetting(): readonly [Embed, (next: Embed) => void] {
+  const value = useSyncExternalStore(subscribe, getEmbed, () => 'off' as Embed);
+  return [value, useCallback((next: Embed) => write(EMBED, next), [])] as const;
 }
 
 // One watcher of the device's own setting, shared by every tile.
@@ -143,9 +144,14 @@ export function useReducedMotion(): boolean {
   return setting === 'reduce' || device;
 }
 
-/** A sticker's bytes as they leave the app: private details taken out, unless the person chose to keep them. */
-export function outgoing(bytes: Uint8Array): Uint8Array {
-  if (getDetails() === 'keep') return bytes;
+/**
+ * A sticker's bytes as they leave the app. Private details (camera, location, time, software, text, thumbnails) are ALWAYS
+ * taken out; there is no setting to keep them. When the person has chosen to, the description they wrote for this sticker
+ * is then written in (nothing else). See docs/PRIVACY.md.
+ */
+export function outgoing(bytes: Uint8Array, described?: Described): Uint8Array {
   const info = inspectMedia(bytes);
-  return info ? stripMetadata(bytes, info) : bytes;
+  if (!info) return bytes;
+  const clean = stripMetadata(bytes, info);
+  return described && embed === 'on' ? embedMeta(clean, info, described) : clean;
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { receiveCollections, runSync, sendCollections, type Library, type Offer, type SyncProgress, type SyncReport } from '@stickerkit/core';
+import { exportBackup, receiveCollections, runSync, sendCollections, type Library, type Offer, type SyncProgress, type SyncReport } from '@stickerkit/core';
 import { makeCode, normalizeCode, pairingPayload } from '../sync/code';
 import { qrImage } from '../sync/qr';
-import { LINGER_MS, openLink, type Link } from '../sync/link';
+import { FIRST_MESSAGE_MS, LINGER_MS, openLink, type Link } from '../sync/link';
+import { APP_VERSION } from '../version';
 import { openBleLink, type BleAdapter } from '../sync/ble';
 import { webBluetooth, webBluetoothAvailable } from '../sync/webBluetooth';
 import { runWithResume, MAX_RESUMES } from '../sync/resume';
@@ -86,7 +87,9 @@ function Progress({ now, progress, lines, running, meter, note }: { now: LogLine
 function LogView({ lines }: { lines: LogLine[] }) {
   const [copied, setCopied] = useState(false);
   if (!lines.length) return null;
-  const text = lines.map((l) => `${clock(l.at)}  ${l.text}`).join('\n');
+  // The header says which build and device this log came from, so one pasted log is enough to work from.
+  const header = `Sticker Kit ${APP_VERSION} · ${typeof navigator === 'undefined' ? '' : navigator.userAgent}\nOnline: ${typeof navigator === 'undefined' ? '?' : navigator.onLine}`;
+  const text = `${header}\n${lines.map((l) => `${clock(l.at)}  ${l.level === 'info' ? '' : `[${l.level}] `}${l.text}`).join('\n')}`;
   return (
     <details className="sync-log">
       <summary>Details ({lines.length})</summary>
@@ -102,7 +105,7 @@ function LogView({ lines }: { lines: LogLine[] }) {
         className="button"
         onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined)}
       >
-        {copied ? 'Copied' : 'Copy log'}
+        {copied ? 'Copied' : 'Copy diagnostics'}
       </button>
     </details>
   );
@@ -131,10 +134,12 @@ interface ChooseProps {
   onScan(): void;
   onConnect(): void;
   onVia(via: Via): void;
+  /** Hands the stickers over as a file instead (left out when receiving). */
+  onFile?(): void;
 }
 
 /** First screen: show a code, or scan or type one. Over Bluetooth only the roles this device can play are offered. */
-function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect, onVia }: ChooseProps) {
+function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect, onVia, onFile }: ChooseProps) {
   const bluetooth = via === 'bluetooth' && adapter;
   const canShow = mode.type !== 'receive' && (!bluetooth || adapter.roles.host);
   const canJoin = mode.type === 'send' ? false : !bluetooth || adapter.roles.join;
@@ -195,12 +200,19 @@ function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect
           </button>
         </div>
       )}
+      {onFile && (
+        <div className="row">
+          <button type="button" className="button quiet" onClick={onFile}>
+            Or send as a file (any app)
+          </button>
+        </div>
+      )}
     </>
   );
 }
 
 /** Whether an error is the kind another road (Bluetooth) could get round. */
-const connectionTrouble = (message: string) => /direct connection|No other device joined|introduction servers|disconnected|Nothing has arrived|Could not reach/i.test(message);
+const connectionTrouble = (message: string) => /direct connection|No other device joined|introduction servers|disconnected|Nothing has arrived|Could not reach|nothing came through|did not answer|got stuck/i.test(message);
 
 /** Pairs with another device by a short code and brings both libraries to the same state. */
 export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived, onPreview, onClose }: Props) {
@@ -244,10 +256,13 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
     // A phone that dozes off mid-transfer drops the connection, so the screen is held on until this ends.
     release.current?.();
     release.current = keepAwake({ native: platform.keepAwake });
+    // The other device's hello is a few bytes. In a full sync and in receiving, silence right after connecting means the
+    // route is dead, so it fails fast and tries again. A one-time send waits on a person's answer, so it never does.
+    const firstMs = mode.type === 'send' ? undefined : FIRST_MESSAGE_MS;
     const open = (waitMs: number | undefined, attempt: number) =>
       how === 'bluetooth' && adapter
-        ? openBleLink({ adapter, role: host ? 'host' : 'join', code, signal, log, timeoutMs: waitMs, reuse: attempt > 0 })
-        : openLink(code, { signal, log, timeoutMs: waitMs });
+        ? openBleLink({ adapter, role: host ? 'host' : 'join', code, signal, log, timeoutMs: waitMs, reuse: attempt > 0, firstMs })
+        : openLink(code, { signal, log, timeoutMs: waitMs, firstMs });
     let finished = false;
     try {
       const onConnected = (l: Link) => {
@@ -324,6 +339,20 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
     void finished;
   }
 
+  /** The route that always works: the same stickers as a file, handed to the other device by the phone's own sharing. */
+  async function sendAsFile() {
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      const ids = mode.type === 'send' ? mode.ids : undefined;
+      const bytes = await exportBackup(lib, ids ? { collectionIds: ids } : {});
+      const message = await platform.saveFile(`sticker-kit-${ids ? 'collections' : 'library'}-${date}.zip`, bytes, 'application/zip');
+      if (message) setPhase({ step: 'sent', message: `${message} On the other device, open the file with Sticker Kit (or use Add and pick it). Nothing it already has is added twice.` });
+    } catch (problem) {
+      log((problem as Error).message, 'error');
+      setPhase({ step: 'error', message: `Couldn’t make the file: ${(problem as Error).message}`, code: '', host: false, via: 'internet' });
+    }
+  }
+
   function startOver() {
     abort.current?.abort();
     release.current?.();
@@ -360,6 +389,7 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
             onScan={() => setPhase({ step: 'scanning' })}
             onConnect={() => void start(typed, false)}
             onVia={(next) => setVia(next)}
+            onFile={mode.type === 'receive' ? undefined : () => void sendAsFile()}
           />
         )}
 
@@ -481,6 +511,11 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
               <button type="button" className="button" onClick={startOver}>
                 Start over
               </button>
+              {mode.type !== 'receive' && (
+                <button type="button" className="button" onClick={() => void sendAsFile()}>
+                  Send as a file instead
+                </button>
+              )}
             </div>
             <LogView lines={lines} />
           </>

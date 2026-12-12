@@ -221,7 +221,7 @@ editing is limited by what their WebCodecs can encode). The edit is stored with 
 a sound that was added is not stored, so reopening the edit starts without it.
 
 Video stickers are left out of Export for…, Make smaller and the WhatsApp still-pack builder, which only understand pictures. The
-file itself can be saved or shared from the viewer. Metadata (camera, location) inside a video is not stripped.
+file itself can be saved or shared from the viewer. Camera, location and date details inside a video are blanked on import and on every send (see docs/PRIVACY.md).
 
 ## Plain-language advice
 
@@ -301,9 +301,8 @@ see), and an end that doesn't lead into the start (it will jump when it loops).
 crash: anything that isn't a complete PNG, JPEG, GIF or WebP, or an SVG that passes the cleaning described under Phase 6 below (HTML is never accepted), more than 16,384 px on a side, over 64 million pixels in a frame, over 1,500 frames, more than 1 GiB once decoded,
 over 25 MB, and a ZIP with more than 5,000 files or over 500 MB inside (backups 50,000 and 2 GB). ZIP sizes are checked as it is
 read. WebM video and Lottie have their own limits (`lottie/lottie.ts`, `compress/vp9.ts`); Lottie's outside links are cut. Camera,
-location, text, editing history and thumbnails are taken out of pictures on import and when sending or exporting (colour
-profile, animation and, for JPEG, which way up it goes, stay). **Appearance and privacy → Camera and location details → Keep**
-turns that off. Sticker Kit's own sync keeps files byte for byte so both devices agree.
+location, text, editing history and thumbnails are always taken out of pictures and videos on import and when sending or
+exporting; there is no option to keep them. What stays and what is added is in docs/PRIVACY.md. Sticker Kit's own sync keeps files byte for byte so both devices agree.
 
 ## Phase 6: cutouts, SVG and JPEG XL
 

@@ -9,7 +9,7 @@ import { isSupported, platformById, specFor, type Platform, type Spec } from './
 import { vp9Support, type Vp9Support } from '../compress/vp9';
 import { LottieError, readLottie } from '../lottie/lottie';
 import { makeTgs } from '../lottie/tgs';
-import { getDetails, outgoing } from '../settings';
+import { outgoing } from '../settings';
 import { adviceFor, type Advice, type Quality } from '../compress/qa';
 import { probe, type Probe } from './probe';
 import { summary, validate, type Level, type Report } from './validate';
@@ -110,7 +110,7 @@ function tryTgs(source: Source): { made: Made | null; why: string } {
 export async function makeFor(source: Source, platform: Platform, run: Run, look?: Look): Promise<Made> {
   let result = await makeOne(source, platform, run);
   // A file that was already fine is sent as it is, so take private details out of it here; anything re-encoded has none.
-  if (result.untouched && result.bytes && getDetails() !== 'keep') result = { ...result, bytes: outgoing(result.bytes) };
+  if (result.untouched && result.bytes) result = { ...result, bytes: outgoing(result.bytes) };
   // The checklist from the guidebook that has no platform rule: flashing, a recognisable first frame, a clean loop.
   if (look && result.bytes && result.level !== 'skip' && result.report?.facts?.animated && (result.ext === 'gif' || result.ext === 'webp')) {
     const advice = adviceFor(await look(result.bytes));

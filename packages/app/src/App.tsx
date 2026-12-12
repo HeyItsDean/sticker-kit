@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
+import { exportBackup, LICENSES, parseEmoji, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
 import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
@@ -21,7 +21,7 @@ import { MOVES, nextTile, type Move } from './gridKeys';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
 import { buildPack, emitPackOpened, packOpenedDetail, type Pack, type PackSource } from './packs/opening';
-import { getDetails, getPackOpening, outgoing, useMotionSetting, usePreviewSetting, useShuffle } from './settings';
+import { getPackOpening, outgoing, useMotionSetting, usePreviewSetting, useShuffle } from './settings';
 import { previewCapacity } from './collectionPreview';
 import { qualityOf } from './compress/qaClient';
 import { useTheme } from './useTheme';
@@ -49,7 +49,7 @@ interface Toast {
 // Loaded only the first time a pack is opened, so the animation costs nothing until then.
 const PackOpening = lazy(() => import('./components/PackOpening'));
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections' };
@@ -210,7 +210,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
   const addPicked = useCallback(
     async (picked: Picked[], collectionId?: string, unreadable: IncomingProblem[] = []) => {
-      const options = { ...(collectionId && { collectionId }), keepMetadata: getDetails() === 'keep' };
+      const options = { ...(collectionId && { collectionId }) };
       const report = await importPicked(lib, picked, options, (done, count) =>
         setProgress(count > 1 ? `Adding ${done + 1} of ${count}` : 'Adding'),
       );
@@ -358,7 +358,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     const stored = await lib.file(sticker.id);
     if (!stored) return null;
     const { name, mime, animated, ext } = sticker;
-    return { name, mime, animated, fileName: safeFileName(name, ext), bytes: outgoing(stored.bytes) };
+    return { name, mime, animated, fileName: safeFileName(name, ext), bytes: outgoing(stored.bytes, sticker) };
   };
 
   const quickSend = async (sticker: Sticker) => {
@@ -567,6 +567,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               onClick={() => setExportIds(chosen)}
             >
               <Icon name="share" />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Add tags and details"
+              title="Tags, emoji, creator and licence for all selected"
+              disabled={!selected.size}
+              onClick={() => setDialog('describe')}
+            >
+              <Icon name="tag" />
             </button>
             <button
               type="button"
@@ -1182,6 +1192,41 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
       {dialog === 'send' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'send', ids: sendIds }} onPreview={(ids) => void previewPack(ids)} onClose={() => setDialog(null)} />}
       {dialog === 'receive' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'receive' }} onReceived={(ids, source) => void receivePack(ids, source)} onClose={() => setDialog(null)} />}
+
+      {dialog === 'describe' && (
+        <Dialog
+          title={`Tags and details for ${chosen.length} ${chosen.length === 1 ? 'sticker' : 'stickers'}`}
+          submitLabel="Apply"
+          onClose={() => setDialog(null)}
+          onSubmit={async (data) => {
+            const text = (key: string) => String(data.get(key) ?? '').trim();
+            const addTags = text('tags').split(',').map((t) => t.trim()).filter(Boolean);
+            const changes: Parameters<Library['describeMany']>[1] = { ...(addTags.length && { addTags }) };
+            if (text('emoji')) changes.emoji = parseEmoji(text('emoji'));
+            if (text('alt')) changes.alt = text('alt');
+            if (text('author')) changes.author = text('author');
+            if (text('license')) changes.license = text('license');
+            if (!Object.keys(changes).length) throw new Error('Fill in at least one thing to apply');
+            const count = await lib.describeMany(chosen, changes);
+            setSelected(null);
+            notify(`Updated ${count} ${count === 1 ? 'sticker' : 'stickers'}.`);
+          }}
+        >
+          <p className="hint">Only the boxes you fill in are changed. Tags are added to the ones a sticker already has. Nothing here is shared unless you export it or turn on writing tags into files.</p>
+          <input className="field" name="tags" aria-label="Add tags" placeholder="Add tags, separated by commas" />
+          <input className="field" name="emoji" aria-label="Emoji" placeholder="Emoji (up to 3)" />
+          <input className="field" name="alt" aria-label="Description" placeholder="Description for screen readers" maxLength={500} />
+          <input className="field" name="author" aria-label="Creator" placeholder="Creator name (optional)" maxLength={120} />
+          <select className="field" name="license" aria-label="Licence" defaultValue="">
+            <option value="">Licence: leave as is</option>
+            {LICENSES.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </Dialog>
+      )}
 
       {dialog === 'add-to' && (
         <Dialog

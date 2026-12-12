@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { Library, runSync } from '@stickerkit/core';
 import { fixture } from '../../core/test/helpers';
 import type { Message } from '@stickerkit/core';
-import { BAD_CODE, WINDOW, openBleLink, type BleAdapter, type BlePort, type BleRole } from '../src/sync/ble';
+import { BAD_CODE, STEP_STUCK, WINDOW, openBleLink, type BleAdapter, type BlePort, type BleRole } from '../src/sync/ble';
 
 const CODE = 'ABCDEFGHJK';
 const OTHER = 'ZZZZZ22222';
@@ -167,5 +167,24 @@ describe('Bluetooth quick connect tag', () => {
     expect(tag).toMatch(/^[0-9a-f]{8}$/);
     expect(await codeTag(CODE)).toBe(tag);
     expect(await codeTag(OTHER)).not.toBe(tag);
+  });
+});
+
+describe('a Bluetooth link that is up but silent', () => {
+  test('the joiner says so within the step time instead of waiting for minutes', async () => {
+    const { join } = ports(100);
+    const adapter: BleAdapter = { roles: { host: false, join: true }, connect: async () => join };
+    const started = Date.now();
+    await expect(openBleLink({ adapter, role: 'join', code: CODE, stepMs: 60 })).rejects.toThrow(STEP_STUCK);
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  test('a host that hears nothing from a stranger keeps waiting, then gives up at its own deadline', async () => {
+    const { host } = ports(100);
+    let calls = 0;
+    const adapter: BleAdapter = { roles: { host: true, join: false }, connect: async (_role, { signal }) => (calls++ === 0 ? host : new Promise<BlePort>((_, reject) => signal?.addEventListener('abort', () => reject(new Error('Cancelled'))))) };
+    const lines: string[] = [];
+    await expect(openBleLink({ adapter, role: 'host', code: CODE, stepMs: 40, timeoutMs: 400, log: (t) => lines.push(t) })).rejects.toThrow(/No other device connected over Bluetooth in time/);
+    expect(lines.join('\n')).toMatch(/did not answer. Still waiting/);
   });
 });

@@ -4,7 +4,7 @@ import { inspectMedia, looksLikeVector, type MediaInfo } from './media';
 import { cleanMeta, metaSearchText, META_KEYS, type StickerMeta } from './meta';
 import { fold, matches, normalizeTags } from './search';
 import { whyUnsafe } from './safety';
-import { stripMetadata } from './strip';
+import { stripLottie, stripMetadata } from './strip';
 import type {
   Collection,
   CollectionSummary,
@@ -64,8 +64,8 @@ export class Library {
         report.skipped.push({ name: file.name, reason: unsafe });
         continue;
       }
-      // Camera, location and text details come out by default. The picture itself is not touched.
-      const clean = options.keepMetadata ? file : { ...file, bytes: stripMetadata(file.bytes, info) };
+      // Camera, location, time and text details always come out, before anything is stored. The picture is not touched.
+      const clean = { ...file, bytes: stripMetadata(file.bytes, info) };
       const { id, isNew } = await this.store(clean, info, options.tags ?? []);
       (isNew ? report.added : report.existing).push(id);
       if (options.collectionId) await this.addToCollection(options.collectionId, [id]);
@@ -241,6 +241,23 @@ export class Library {
     await this.db.stickers.update(id, { tags: normalizeTags(tags), updatedAt: this.now() });
   }
 
+  /**
+   * Describes many stickers at once. Tags are added to what each already has; every other field given replaces that
+   * field on all of them, and a field left out stays. Returns how many stickers changed.
+   */
+  async describeMany(ids: string[], changes: { addTags?: string[] } & { [K in keyof StickerMeta]?: StickerMeta[K] | null | '' }): Promise<number> {
+    const { addTags, ...meta } = changes;
+    let changed = 0;
+    for (const id of ids) {
+      const found = await this.db.stickers.get(id);
+      if (!found || found.deletedAt !== null) continue;
+      if (addTags?.length) await this.setTags(id, [...found.tags, ...addTags]);
+      if (Object.keys(meta).length) await this.setMeta(id, meta);
+      changed++;
+    }
+    return changed;
+  }
+
   /** Changes some of a sticker's metadata. A field given empty (or as undefined) is cleared; one left out stays. */
   async setMeta(id: string, changes: { [K in keyof StickerMeta]?: StickerMeta[K] | null | '' }): Promise<void> {
     const found = await this.db.stickers.get(id);
@@ -348,8 +365,9 @@ export class Library {
   /** For a sticker whose edited picture already exists: stores the original and the recipe behind it. */
   async attachSource(id: string, original: Uint8Array, recipe: Recipe): Promise<void> {
     const sticker = await this.db.stickers.get(id);
-    if (!sticker || !inspectMedia(original)) return;
-    const bytes = new Uint8Array(original);
+    const info = inspectMedia(original);
+    if (!sticker || !info) return;
+    const bytes = new Uint8Array(stripMetadata(original, info));
     const hash = await sha256Hex(bytes);
     if (hash === sticker.hash) return;
     await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
@@ -365,7 +383,7 @@ export class Library {
   async attachVector(id: string, animation: Uint8Array): Promise<boolean> {
     const sticker = await this.db.stickers.get(id);
     if (!sticker || !looksLikeVector(animation) || animation.length > MAX_FILE_BYTES) return false;
-    const bytes = new Uint8Array(animation);
+    const bytes = new Uint8Array(stripLottie(animation));
     const hash = await sha256Hex(bytes);
     await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
       if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });

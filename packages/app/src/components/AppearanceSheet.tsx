@@ -2,13 +2,13 @@ import { useId } from 'react';
 import { MODES, accentColor, deviceIsDark, ensureContrast, onColor, type Mode, type ThemeChoice } from '../theme';
 import { ACCENT_PRESETS, CREDITS, DARK_THEMES, LIGHT_THEMES, findTheme, type Theme } from '../themes';
 import { PREVIEW_LABELS, PREVIEW_MODES } from '../collectionPreview';
-import { usePreviewSetting, useShuffle, useDetailsSetting, useMotionSetting, usePackSettings, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
+import { usePreviewSetting, useShuffle, useEmbedSetting, useMotionSetting, usePackSettings, useSvgSizeSetting, type Embed, type Motion, type SvgSizeChoice } from '../settings';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 import { ShareSettings } from './ShareSettings';
 
 const MOTION_LABELS: Record<Motion, string> = { system: 'Match device', reduce: 'Reduce motion' };
-const DETAILS_LABELS: Record<Details, string> = { remove: 'Remove', keep: 'Keep' };
+const EMBED_LABELS: Record<Embed, string> = { off: 'Off', on: 'On' };
 const MODE_LABELS: Record<Mode, string> = { system: 'Match device', light: 'Light', dark: 'Dark' };
 
 interface Props {
@@ -50,7 +50,7 @@ const SVG_CHOICES: SvgSizeChoice[] = ['512', '1024', '2048'];
 export function AppearanceSheet({ choice, onChange, onClose }: Props) {
   const colorId = useId();
   const [motion, setMotion] = useMotionSetting();
-  const [details, setDetails] = useDetailsSetting();
+  const [embed, setEmbed] = useEmbedSetting();
   const [packs, setPacks, packSound, setPackSound] = usePackSettings();
   const [preview, setPreview] = usePreviewSetting();
   const [, shuffle] = useShuffle();
@@ -180,15 +180,17 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
         </section>
 
         <section>
-          <h3>Camera and location details</h3>
-          <div className="chips" role="group" aria-label="Camera and location details in pictures">
-            {(Object.keys(DETAILS_LABELS) as Details[]).map((id) => (
-              <button key={id} type="button" className="chip" aria-pressed={details === id} onClick={() => setDetails(id)}>
-                {DETAILS_LABELS[id]}
+          <h3>Privacy of shared pictures</h3>
+          <p className="hint">Camera, location, dates, software and hidden text are always removed from pictures and videos you add or send. The picture itself isn’t changed.</p>
+          <h3>Write my tags into shared files</h3>
+          <div className="chips" role="group" aria-label="Write my tags, description and creator into shared files">
+            {(Object.keys(EMBED_LABELS) as Embed[]).map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={embed === id} onClick={() => setEmbed(id)}>
+                {EMBED_LABELS[id]}
               </button>
             ))}
           </div>
-          <p className="hint">Taken out of pictures you add and send, so a photo doesn’t give away where it was taken. The picture itself isn’t changed.</p>
+          <p className="hint">When on, the name, description, tags, emoji, creator and licence you typed for a sticker are saved inside the PNG, JPEG or WebP you share, so other apps can read them. Only what you typed. Off by default.</p>
         </section>
 
         <section>

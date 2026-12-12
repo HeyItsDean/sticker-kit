@@ -256,7 +256,7 @@ export function ExportSheet({ lib, ids, device, packName, onClose, onDone }: { l
         const items = await Promise.all(
           stickers.map(async (sticker) => ({
             sticker,
-            file: outgoing((await lib.file(sticker.id))!.bytes),
+            file: outgoing((await lib.file(sticker.id))!.bytes, sticker),
             made: new Map(chosen.flatMap((p) => (off.has(key(sticker, p)) ? [] : [[p.id, made.get(key(sticker, p))!] as const])).filter(([, m]) => !!m)),
           })),
         );
