@@ -3485,3 +3485,81 @@ input,
   min-height: 40px;
   padding-inline: var(--s4);
 }
+
+/* Denser views: more tiles on each screen. Gallery is the plain .grid above; these only shrink the squares. */
+.grid.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+}
+
+.grid.is-dense {
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 2px;
+}
+
+.grid.is-tiny {
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 2px;
+}
+
+.grid.is-compact .tile,
+.grid.is-dense .tile,
+.grid.is-tiny .tile {
+  padding: var(--s1);
+  contain-intrinsic-size: auto 68px;
+}
+
+.grid.is-tiny .tile {
+  padding: 2px;
+  border-radius: var(--r-md);
+}
+
+@media (max-width: 640px) {
+  .grid.is-compact {
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  }
+
+  .grid.is-dense {
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  }
+
+  .grid.is-tiny {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+}
+
+.folders.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--s3) var(--s2);
+}
+
+.folders.is-dense {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: var(--s2);
+}
+
+.folders.is-tiny {
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: var(--s1);
+}
+
+.folders.is-compact .folder-name,
+.folders.is-dense .folder-name,
+.folders.is-tiny .folder-name {
+  font-size: 0.8rem;
+}
+
+.folders.is-dense .folder-count,
+.folders.is-tiny .folder-count,
+.folders.is-tiny .folder-name {
+  /* Hidden to the eye, still read out as the folder's name. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.muted {
+  opacity: 0.65;
+}

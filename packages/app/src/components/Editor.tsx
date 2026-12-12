@@ -7,7 +7,7 @@ import {
   dragCorner,
   editedName,
   largestRect,
-  moveRect,
+  panRect,
   render,
   turned,
   turnEdit,
@@ -53,8 +53,8 @@ const METHODS: { id: Method; label: string }[] = [
 ];
 
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
-  { id: 'cutout', label: 'Cutout', icon: 'cutout' },
   { id: 'reshape', label: 'Reshape', icon: 'crop' },
+  { id: 'cutout', label: 'Cutout', icon: 'cutout' },
   { id: 'text', label: 'Text', icon: 'text' },
   { id: 'outline', label: 'Outline', icon: 'outline' },
   { id: 'size', label: 'Size', icon: 'size' },
@@ -271,7 +271,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
   }, [shown, view.w]);
 
   // -------- Pointer work on the picture: moving the crop, and moving the text.
-  const drag = useRef<{ kind: 'move' | Corner | 'text' | 'shape'; start: { x: number; y: number }; origin: Rect; text: { x: number; y: number }; shape: { x: number; y: number } } | null>(null);
+  const drag = useRef<{ kind: 'move' | Corner | 'text' | 'shape'; start: { x: number; y: number }; client: { x: number; y: number; w: number; h: number; slides: boolean }; origin: Rect; text: { x: number; y: number }; shape: { x: number; y: number } } | null>(null);
 
   const point = (event: ReactPointer) => {
     const box = canvas.current!.getBoundingClientRect();
@@ -280,9 +280,12 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
 
   const begin = (kind: 'move' | Corner | 'text' | 'shape') => (event: ReactPointer) => {
     event.preventDefault();
-    setDragging(true);
+    const picture = canvas.current!.getBoundingClientRect();
+    const slides = kind === 'move' && zoom.scale > 1.001;
+    // Panning a zoomed picture lets the zoom follow the crop live, so the frame stays still and the picture slides.
+    if (!slides) setDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { kind, start: point(event), origin: edit.crop, text: { x: edit.text.x, y: edit.text.y }, shape: { x: edit.shape.x, y: edit.shape.y } };
+    drag.current = { kind, start: point(event), client: { x: event.clientX, y: event.clientY, w: picture.width, h: picture.height, slides }, origin: edit.crop, text: { x: edit.text.x, y: edit.text.y }, shape: { x: edit.shape.x, y: edit.shape.y } };
   };
 
   const track = (event: ReactPointer) => {
@@ -290,7 +293,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
     if (!active || !shown) return;
     const now = point(event);
     if (active.kind === 'move') {
-      patch({ crop: moveRect(active.origin, now.x - active.start.x, now.y - active.start.y) });
+      const c = active.client;
+      patch({ crop: panRect(active.origin, event.clientX - c.x, event.clientY - c.y, c.w, c.h, c.slides) });
     } else if (active.kind === 'shape') {
       // The stage shows the finished picture, so a drag on it is turned into a share of the kept part.
       const keptW = Math.max(1, Math.round(edit.crop.w * (cut ? turnedSize(cut.width, cut.height, edit.turns)[0] : 1)));

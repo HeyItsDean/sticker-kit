@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Library, Undo } from '@stickerkit/core';
-import { SIZES, dragCorner, editedName, largestRect, moveRect, type Corner, type Rect } from '../edit';
+import { SIZES, dragCorner, editedName, largestRect, panRect, type Corner, type Rect } from '../edit';
 import { GIF_LOOPS, GIF_SPEEDS, applyGifSettings } from '../gif';
 import { NEUTRAL_GIF, isNeutralGif, keptRange, normaliseGifEdit, onlyTiming, outputSize, playOrder, scaledDelay, type GifEdit } from '../gifedit';
 import { makeEncoder, type Encoder } from '../compress/client';
@@ -230,7 +230,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   }, [preview, head, shownW, shownH, area.x, area.y, view.w, cropping, edit.shape]);
 
   // -------- Moving the crop
-  const drag = useRef<{ kind: 'move' | Corner | 'shape'; start: { x: number; y: number }; origin: Rect; shape: { x: number; y: number } } | null>(null);
+  const drag = useRef<{ kind: 'move' | Corner | 'shape'; start: { x: number; y: number }; client: { x: number; y: number; w: number; h: number; slides: boolean }; origin: Rect; shape: { x: number; y: number } } | null>(null);
   const point = (event: ReactPointer) => {
     const box = canvas.current!.getBoundingClientRect();
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
@@ -238,15 +238,17 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const begin = (kind: 'move' | Corner | 'shape') => (event: ReactPointer) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    setDragging(true);
-    drag.current = { kind, start: point(event), origin: edit.crop, shape: { x: edit.shape.x, y: edit.shape.y } };
+    const picture = canvas.current!.getBoundingClientRect();
+    const slides = kind === 'move' && zoom.scale > 1.001;
+    if (!slides) setDragging(true);
+    drag.current = { kind, start: point(event), client: { x: event.clientX, y: event.clientY, w: picture.width, h: picture.height, slides }, origin: edit.crop, shape: { x: edit.shape.x, y: edit.shape.y } };
   };
   const track = (event: ReactPointer) => {
     const active = drag.current;
     if (!active || !size[0]) return;
     const now = point(event);
     if (active.kind === 'shape') return;
-    if (active.kind === 'move') patch({ crop: moveRect(active.origin, now.x - active.start.x, now.y - active.start.y) });
+    if (active.kind === 'move') patch({ crop: panRect(active.origin, event.clientX - active.client.x, event.clientY - active.client.y, active.client.w, active.client.h, active.client.slides) });
     else patch({ crop: dragCorner(active.origin, active.kind, { x: Math.min(1, Math.max(0, now.x)), y: Math.min(1, Math.max(0, now.y)) }, size[0], size[1], ratio) });
   };
   const release = () => {
