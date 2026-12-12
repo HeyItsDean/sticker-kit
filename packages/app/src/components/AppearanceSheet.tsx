@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { MODES, accentColor, deviceIsDark, ensureContrast, onColor, type Mode, type ThemeChoice } from '../theme';
 import { ACCENT_PRESETS, CREDITS, DARK_THEMES, LIGHT_THEMES, findTheme, type Theme } from '../themes';
-import { useDetailsSetting, useMotionSetting, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
+import { PREVIEW_LABELS, PREVIEW_MODES } from '../collectionPreview';
+import { usePreviewSetting, useShuffle, useDetailsSetting, useMotionSetting, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
@@ -49,6 +50,8 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
   const colorId = useId();
   const [motion, setMotion] = useMotionSetting();
   const [details, setDetails] = useDetailsSetting();
+  const [preview, setPreview] = usePreviewSetting();
+  const [, shuffle] = useShuffle();
   const [svgSize, setSvgSize] = useSvgSizeSetting();
   const active = choice.mode === 'system' ? (deviceIsDark() ? 'dark' : 'light') : choice.mode;
   const current = findTheme(active === 'dark' ? choice.dark : choice.light, active);
@@ -122,6 +125,23 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
               {custom && <Icon name="check" />}
             </label>
           </div>
+        </section>
+
+        <section>
+          <h3>Collection pictures</h3>
+          <div className="chips" role="group" aria-label="Collection pictures">
+            {PREVIEW_MODES.map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={preview === id} onClick={() => setPreview(id)}>
+                {PREVIEW_LABELS[id]}
+              </button>
+            ))}
+            {preview === 'scatter' && (
+              <button type="button" className="chip" onClick={shuffle}>
+                Shuffle
+              </button>
+            )}
+          </div>
+          <p className="hint">How many stickers each collection shows. A grid is rows by columns, so 2 × 3 is two rows of three. Scatter piles them up across the folder; Shuffle deals them again.</p>
         </section>
 
         <section>

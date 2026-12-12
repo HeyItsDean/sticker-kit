@@ -2,17 +2,21 @@ import type { CollectionSummary, Library, Sticker } from '@stickerkit/core';
 import { Icon } from './Icon';
 import type { Layout } from './Tile';
 import { Thumb } from './Thumb';
+import { gridFor, scatterPlaces, type PreviewMode } from '../collectionPreview';
 
 interface Props {
   lib: Library;
   collections: CollectionSummary[];
   covers: Map<string, Sticker[]>;
   layout: Layout;
+  /** How each folder shows its stickers, and the number that re-deals the scattered look. */
+  preview: PreviewMode;
+  shuffle: string;
   onOpen(id: string): void;
 }
 
 /** Each collection as a folder with some of its stickers showing, or as a row in a list. */
-export function CollectionsOverview({ lib, collections, covers, layout, onOpen }: Props) {
+export function CollectionsOverview({ lib, collections, covers, layout, preview, shuffle, onOpen }: Props) {
   return (
     <ul className={layout === 'list' ? 'folders list' : 'folders'} aria-label="Collections">
       {collections.map((collection, index) => {
@@ -26,11 +30,7 @@ export function CollectionsOverview({ lib, collections, covers, layout, onOpen }
                     <Icon name="folder" />
                   </span>
                 ) : (
-                  <span className={`folder-mosaic n${Math.min(cover.length, 4)}`}>
-                    {cover.slice(0, layout === 'list' ? 1 : 4).map((sticker) => (
-                      <Thumb key={sticker.id} lib={lib} sticker={sticker} className="thumb" />
-                    ))}
-                  </span>
+                  <Mosaic lib={lib} stickers={cover} list={layout === 'list'} preview={preview} seed={`${collection.id}:${shuffle}`} />
                 )}
               </span>
               <span className="folder-text">
@@ -44,5 +44,43 @@ export function CollectionsOverview({ lib, collections, covers, layout, onOpen }
         );
       })}
     </ul>
+  );
+}
+
+function Mosaic({ lib, stickers, list, preview, seed }: { lib: Library; stickers: Sticker[]; list: boolean; preview: PreviewMode; seed: string }) {
+  // The small list row has room for one picture whatever the choice.
+  if (list) {
+    return (
+      <span className="folder-mosaic" style={{ '--cols': 1, '--rows': 1 } as React.CSSProperties}>
+        <Thumb lib={lib} sticker={stickers[0]!} className="thumb" />
+      </span>
+    );
+  }
+  if (preview === 'scatter') {
+    const places = scatterPlaces(stickers.length, seed);
+    return (
+      <span className="folder-mosaic scatter">
+        {stickers.map((sticker, i) => {
+          const place = places[i]!;
+          return (
+            <Thumb
+              key={sticker.id}
+              lib={lib}
+              sticker={sticker}
+              className="thumb scatter-item"
+              style={{ left: `${place.x}%`, top: `${place.y}%`, '--size': `${place.size}%`, '--turn': `${place.turn}deg`, zIndex: i } as React.CSSProperties}
+            />
+          );
+        })}
+      </span>
+    );
+  }
+  const { cols, rows } = gridFor(preview, stickers.length);
+  return (
+    <span className="folder-mosaic" style={{ '--cols': cols, '--rows': rows } as React.CSSProperties}>
+      {stickers.slice(0, cols * rows).map((sticker) => (
+        <Thumb key={sticker.id} lib={lib} sticker={sticker} className="thumb" />
+      ))}
+    </span>
   );
 }

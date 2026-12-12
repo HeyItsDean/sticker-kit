@@ -1,10 +1,13 @@
 // Choices kept on this device that several parts of the app need to hear about at once: motion and photo details.
 import { useCallback, useSyncExternalStore } from 'react';
 import { inspectMedia, stripMetadata } from '@stickerkit/core';
+import { PREVIEW_MODES, type PreviewMode } from './collectionPreview';
 
 const MOTION = 'sticker-kit.motion';
 const DETAILS = 'sticker-kit.photo-details';
 const SVG_SIZE = 'sticker-kit.svg-size';
+const PREVIEW = 'sticker-kit.collection-preview';
+const SHUFFLE = 'sticker-kit.collection-shuffle';
 
 export type Motion = 'system' | 'reduce';
 export type Details = 'remove' | 'keep';
@@ -13,6 +16,16 @@ export type SvgSizeChoice = '512' | '1024' | '2048';
 
 const listeners = new Set<() => void>();
 const memory = new Map<string, string>();
+
+function readText(key: string): string {
+  const kept = memory.get(key);
+  if (kept !== undefined) return kept;
+  try {
+    return localStorage.getItem(key) ?? '0';
+  } catch {
+    return '0';
+  }
+}
 
 function read<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   let saved: string | null | undefined = memory.get(key);
@@ -30,10 +43,15 @@ function read<T extends string>(key: string, fallback: T, allowed: readonly T[])
 let motion: Motion = 'system';
 let details: Details = 'remove';
 let svgSize: SvgSizeChoice = '1024';
+let preview: PreviewMode = '2x2';
+let shuffle = '0';
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   details = read(DETAILS, 'remove', ['remove', 'keep']);
   svgSize = read(SVG_SIZE, '1024', ['512', '1024', '2048']);
+  preview = read(PREVIEW, '2x2', PREVIEW_MODES);
+  const saved = readText(SHUFFLE);
+  shuffle = /^\d{1,9}$/.test(saved) ? saved : '0';
   listeners.forEach((l) => l());
 };
 if (typeof window !== 'undefined') {
@@ -63,6 +81,17 @@ export const getSvgSize = (): number => Number(svgSize);
 export function useSvgSizeSetting(): readonly [SvgSizeChoice, (next: SvgSizeChoice) => void] {
   const value = useSyncExternalStore(subscribe, () => svgSize, () => '1024' as SvgSizeChoice);
   return [value, useCallback((next: SvgSizeChoice) => write(SVG_SIZE, next), [])] as const;
+}
+
+/** How collection folders show their stickers, and a number that changes when the person shuffles the scattered look. */
+export function usePreviewSetting(): readonly [PreviewMode, (next: PreviewMode) => void] {
+  const value = useSyncExternalStore(subscribe, () => preview, () => '2x2' as PreviewMode);
+  return [value, useCallback((next: PreviewMode) => write(PREVIEW, next), [])] as const;
+}
+
+export function useShuffle(): readonly [string, () => void] {
+  const value = useSyncExternalStore(subscribe, () => shuffle, () => '0');
+  return [value, useCallback(() => write(SHUFFLE, String((Number(shuffle) + 1) % 1_000_000_000)), [])] as const;
 }
 
 export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {
