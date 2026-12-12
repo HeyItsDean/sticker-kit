@@ -19,7 +19,8 @@ import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
 import { MOVES, nextTile, type Move } from './gridKeys';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
-import { getDetails, outgoing, useMotionSetting } from './settings';
+import { getDetails, outgoing, useMotionSetting, usePreviewSetting, useShuffle } from './settings';
+import { previewCapacity } from './collectionPreview';
 import { qualityOf } from './compress/qaClient';
 import { useTheme } from './useTheme';
 import { AppearanceSheet } from './components/AppearanceSheet';
@@ -125,7 +126,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     () => (view.type === 'collections' ? Promise.resolve([] as Sticker[]) : lib.list({ view, text: query })),
     [lib, view, query],
   );
-  const covers = useLiveQuery(() => lib.covers(), [lib]);
+  const [preview] = usePreviewSetting();
+  const [shuffle] = useShuffle();
+  const covers = useLiveQuery(() => lib.covers(previewCapacity(preview)), [lib, preview]);
   const total = useLiveQuery(async () => (await lib.list()).length, [lib]);
   const collection = view.type === 'collection' ? collections.find((c) => c.id === view.id) : undefined;
   // The whole collection, whatever is typed in the search box, for restyling it as one.
@@ -880,6 +883,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               collections={shownCollections}
               covers={covers ?? new Map()}
               layout={layout}
+              preview={preview}
+              shuffle={shuffle}
               onOpen={(id) => show({ type: 'collection', id })}
             />
           )
