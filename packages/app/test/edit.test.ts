@@ -9,6 +9,7 @@ import {
   isNeutral,
   largestRect,
   moveRect,
+  panRect,
   turnEdit,
   outlinePadding,
   turnedSize,
@@ -169,5 +170,23 @@ describe('turning keeps the crop', () => {
     expect(r.y).toBeCloseTo(0.75);
     expect(r.h).toBeCloseTo(0.25);
     expect(r.w).toBeCloseTo(1);
+  });
+});
+
+describe('panRect', () => {
+  const r = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+  test('zoomed in, the picture slides with the finger so the crop moves the other way', () => {
+    const moved = panRect(r, 100, 0, 400, 400, true);
+    expect(moved.x).toBeCloseTo(0);
+    expect(moved.y).toBeCloseTo(0.25);
+  });
+  test('not zoomed, the crop follows the finger', () => {
+    expect(panRect(r, 40, -40, 400, 400, false)).toMatchObject({ x: 0.35, y: 0.15 });
+  });
+  test('stays inside the picture', () => {
+    expect(panRect(r, -9999, 9999, 400, 400, false)).toMatchObject({ x: 0, y: 0.5 });
+  });
+  test('does nothing before the picture has a size', () => {
+    expect(panRect(r, 50, 50, 0, 0, true)).toBe(r);
   });
 });

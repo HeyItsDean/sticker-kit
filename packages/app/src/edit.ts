@@ -129,6 +129,17 @@ export function moveRect(rect: Rect, dx: number, dy: number): Rect {
 }
 
 /**
+ * Dragging inside the crop. Zoomed in, the frame stays put on screen and the picture slides under the finger (so the
+ * crop moves the opposite way in the picture); not zoomed, the frame itself follows the finger.
+ * `dx`/`dy` are screen pixels moved since the drag began; `pictureW`/`pictureH` the picture's size on screen then.
+ */
+export function panRect(rect: Rect, dx: number, dy: number, pictureW: number, pictureH: number, pictureSlides: boolean): Rect {
+  if (!pictureW || !pictureH) return rect;
+  const sign = pictureSlides ? -1 : 1;
+  return moveRect(rect, (sign * dx) / pictureW, (sign * dy) / pictureH);
+}
+
+/**
  * Drags one corner of the crop to a point. The opposite corner stays put. With a ratio the shape is kept;
  * without one the corner goes wherever the finger goes. Always stays inside the picture.
  */
