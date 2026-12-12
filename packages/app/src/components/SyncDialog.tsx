@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { emitJourney } from '../journey/events';
+import { exportToShare, receiveJourney, sendJourney } from '../journey/track';
 import { exportBackup, receiveCollections, runSync, sendCollections, type Library, type Offer, type SyncProgress, type SyncReport } from '@stickerkit/core';
 import { makeCode, normalizeCode, pairingPayload } from '../sync/code';
 import { qrImage } from '../sync/qr';
@@ -276,7 +278,8 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
         const l = await open(undefined, 0);
         onConnected(l);
         try {
-          const result = await sendCollections(lib, l.transport, mode.ids);
+          const result = await sendCollections(lib, l.transport, mode.ids, { journey: sendJourney() });
+          if (result.accepted) emitJourney({ type: 'shared', count: result.stickers });
           setPhase({ step: 'sent', message: result.accepted ? 'Sent.' : 'The other device said no thanks.' });
           finished = true;
         } finally {
@@ -286,12 +289,18 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
         const l = await open(undefined, 0);
         onConnected(l);
         try {
-          const got = await receiveCollections(lib, l.transport, (offer) => {
-            setPhase({ step: 'offer', offer });
-            return new Promise<boolean>((resolve) => (answer.current = resolve));
-          });
+          const got = await receiveCollections(
+            lib,
+            l.transport,
+            (offer) => {
+              setPhase({ step: 'offer', offer });
+              return new Promise<boolean>((resolve) => (answer.current = resolve));
+            },
+            receiveJourney(),
+          );
           const added = got?.report.added.length ?? 0;
           if (got) onReceived?.(got.report.added, 'send');
+          emitJourney({ type: 'received', count: added });
           setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
           finished = true;
         } finally {
@@ -344,7 +353,7 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
     try {
       const date = new Date().toISOString().slice(0, 10);
       const ids = mode.type === 'send' ? mode.ids : undefined;
-      const bytes = await exportBackup(lib, ids ? { collectionIds: ids } : {});
+      const bytes = ids ? await exportToShare(lib, ids) : await exportBackup(lib);
       const message = await platform.saveFile(`sticker-kit-${ids ? 'collections' : 'library'}-${date}.zip`, bytes, 'application/zip');
       if (message) setPhase({ step: 'sent', message: `${message} On the other device, open the file with Sticker Kit (or use Add and pick it). Nothing it already has is added twice.` });
     } catch (problem) {
