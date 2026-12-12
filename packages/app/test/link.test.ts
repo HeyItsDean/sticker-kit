@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Message } from '@stickerkit/core';
 import { makeCode, normalizeCode, roomName } from '../src/sync/code';
-import { decodeMessage, encodeMessage, openLink, roomTransport, type JoinRoom, type RoomLike } from '../src/sync/link';
+import { decodeMessage, describeConnection, encodeMessage, openLink, roomTransport, type JoinRoom, type RoomLike } from '../src/sync/link';
 
 /** Two rooms wired together like two devices that found each other. */
 function pair() {
@@ -191,5 +191,51 @@ describe('stuck and failing connections', () => {
     const started = Date.now();
     await closing;
     expect(Date.now() - started).toBeLessThan(400);
+  });
+});
+
+describe('a connection that opens but carries nothing', () => {
+  test('fails fast with a plain message and explains the route in the log', async () => {
+    const { rooms } = pair();
+    const lines: string[] = [];
+    const transport = roomTransport(rooms[0], { stallMs: 5000, firstMs: 30, log: (t) => lines.push(t), explain: async () => ['Route: this device host (udp), other device host'] });
+    await expect(transport.receive()).rejects.toThrow(/Connected, but nothing came through/);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(lines.join('\n')).toMatch(/Route: this device host/);
+  });
+
+  test('is off unless asked for, so a wait on a person is not cut short', async () => {
+    const { rooms } = pair();
+    const transport = roomTransport(rooms[0], { stallMs: 5000 });
+    const result = await Promise.race([transport.receive().then(() => 'got', () => 'failed'), new Promise((r) => setTimeout(() => r('still waiting'), 120))]);
+    expect(result).toBe('still waiting');
+    transport.stop();
+  });
+
+  test('stops watching once the other device has spoken', async () => {
+    const { rooms, handlers } = pair();
+    const transport = roomTransport(rooms[0], { stallMs: 5000, firstMs: 40 });
+    handlers[0].message.forEach((h) => h(encodeMessage({ type: 'done' })));
+    await transport.receive();
+    const second = await Promise.race([transport.receive().then(() => 'got', () => 'failed'), new Promise((r) => setTimeout(() => r('still waiting'), 150))]);
+    expect(second).toBe('still waiting');
+    transport.stop();
+  });
+
+  test('describes the route a connection settled on', async () => {
+    const stats = new Map<string, any>([
+      ['t', { id: 't', type: 'transport', selectedCandidatePairId: 'p' }],
+      ['p', { id: 'p', type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r', bytesSent: 10, bytesReceived: 0 }],
+      ['l', { id: 'l', type: 'local-candidate', candidateType: 'srflx', protocol: 'udp' }],
+      ['r', { id: 'r', type: 'remote-candidate', candidateType: 'relay' }],
+      ['d', { id: 'd', type: 'data-channel', label: 'sync', state: 'open', messagesSent: 3, messagesReceived: 0 }],
+    ]);
+    const connection = { connectionState: 'connected', iceConnectionState: 'connected', signalingState: 'stable', sctp: { state: 'connected', maxMessageSize: 262144 }, getStats: async () => stats } as unknown as RTCPeerConnection;
+    const room = { ...pair().rooms[0], getPeers: () => ({ a: { connection } }) } as RoomLike;
+    const text = (await describeConnection(room)).join('\n');
+    expect(text).toMatch(/Connection connected, ice connected/);
+    expect(text).toMatch(/this device srflx \(udp\), other device relay; sent 10 B, received 0 B/);
+    expect(text).toMatch(/Channel sync: open, 3 messages out, 0 in/);
+    expect(await describeConnection(pair().rooms[0])).toEqual(['No peer connection to inspect']);
   });
 });

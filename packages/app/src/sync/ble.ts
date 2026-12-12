@@ -64,10 +64,21 @@ const ACK_EVERY = 16;
 const MAX_PACKET = 240;
 const MAX_MESSAGE = 64 * 1024 * 1024;
 const FALLBACK_PACKET = 20;
+/** Each setup step after the Bluetooth link is up (hello, code check) should take seconds, not minutes. */
+export const STEP_MS = 20 * 1000;
 const PBKDF2_ITERATIONS = 100_000;
 const AUTH_TEXT = 'sticker-kit bluetooth ok';
+export const STEP_STUCK = 'Bluetooth connected, but the other device did not answer. Keep both devices close with Sticker Kit open on both, then try again.';
 export const LOST = 'The other device disconnected before the sync finished. Try again.';
 export const BAD_CODE = 'The other device did not accept the code. Check that both show the same code.';
+
+/** `work` must finish within `ms`, or this rejects with `message` (the work is left to be cleaned up with the link). */
+function within<T>(ms: number, message: string, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)));
+  work.catch(() => undefined);
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const concat = (...parts: Uint8Array[]) => {
@@ -295,13 +306,17 @@ export interface BleLinkOptions {
   reuse?: boolean;
   visibility?: Visibility;
   stallMs?: number;
+  /** Fail early when the other device says nothing at all after connecting (see link.ts). */
+  firstMs?: number;
+  /** How long each Bluetooth setup step (hello, code check) may take. */
+  stepMs?: number;
 }
 
 /**
  * Connects over Bluetooth and returns the same Link the internet route does. The host keeps waiting (and ignores
  * strangers that connect with the wrong code) until `timeoutMs`; the joiner either connects or fails.
  */
-export async function openBleLink({ adapter, role, code, signal, log, timeoutMs = WAIT_MS, reuse = false, visibility, stallMs }: BleLinkOptions): Promise<Link> {
+export async function openBleLink({ adapter, role, code, signal, log, timeoutMs = WAIT_MS, reuse = false, visibility, stallMs, firstMs, stepMs = STEP_MS }: BleLinkOptions): Promise<Link> {
   const plain = normalizeCode(code);
   if (!plain) throw new Error('That is not a pairing code');
   if (!adapter.roles[role]) throw new Error(role === 'host' ? 'This device cannot wait for a Bluetooth connection. Show the code on the other device and type it here.' : 'This device cannot look for other devices over Bluetooth. Show the code here and type it on the other device.');
@@ -318,7 +333,7 @@ export async function openBleLink({ adapter, role, code, signal, log, timeoutMs 
       log?.(role === 'host' ? 'Waiting for a Bluetooth connection' : 'Looking for the other device over Bluetooth');
       port = await adapter.connect(role, { signal: both, log, reuse, tag: await codeTag(plain) });
       log?.('Bluetooth connected, checking the code');
-      const { mine, theirs, packetSize, early } = await greet(port, role, both);
+      const { mine, theirs, packetSize, early } = await within(stepMs, STEP_STUCK, greet(port, role, both));
       const [host, join] = role === 'host' ? [mine, theirs] : [theirs, mine];
       const key = await deriveKey(plain, host, join);
       // Host to join is direction 1, join to host is 2.
@@ -344,10 +359,10 @@ export async function openBleLink({ adapter, role, code, signal, log, timeoutMs 
       proof.catch(() => undefined);
       proving = true;
       await channel.send(utf8(AUTH_TEXT));
-      await Promise.race([proof, new Promise<never>((_, reject) => both.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true }))]);
+      await within(stepMs, STEP_STUCK, Promise.race([proof, new Promise<never>((_, reject) => both.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true }))]));
 
       proving = false;
-      const transport = roomTransport(hosting.room, { log, visibility, stallMs });
+      const transport = roomTransport(hosting.room, { log, visibility, stallMs, firstMs });
       channel.onFail = (error) => {
         log?.(error.message, 'error');
         transport.fail(error);
@@ -373,6 +388,11 @@ export async function openBleLink({ adapter, role, code, signal, log, timeoutMs 
       // A stranger (or a neighbour's phone) tried first: keep waiting for the real one.
       if (role === 'host' && wrongCode && !both.aborted && Date.now() < deadline) {
         log?.('Someone connected with a different code. Still waiting for the right device.', 'warn');
+        continue;
+      }
+      // A device that connected but never spoke (or a half-working link): hang up and keep waiting for a good one.
+      if (role === 'host' && (error as Error).message === STEP_STUCK && !both.aborted && Date.now() < deadline) {
+        log?.('A device connected but did not answer. Still waiting.', 'warn');
         continue;
       }
       if (timeout.signal.aborted && !signal?.aborted) throw new Error('No other device connected over Bluetooth in time. Keep both close together with Bluetooth on, then try again.');

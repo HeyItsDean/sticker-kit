@@ -10,6 +10,18 @@ More, Sync with another device. Show a code on one device and scan or type it on
 - The screen is kept on while a sync runs (the browser's Wake Lock, or on Android a screen-on flag and a CPU wake lock held by `KeepAwakePlugin`). It is released when the sync ends, and after an hour at most.
 - The progress line shows bytes moved, speed and time left. The sender tells the receiver the total up front (`plan` message), so the numbers are real, not guessed.
 
+## When a connection opens but nothing moves
+"Connects but does not transfer" means the link reported itself open while no data crossed it. These guards make that visible and self-healing:
+- After connecting, the other device's first message (its hello, a few bytes) must arrive within 15 seconds (`FIRST_MESSAGE_MS`). If not, the sync fails with "Connected, but nothing came through" and, because that is not a fatal error, the auto-resume opens a fresh connection with the same code. A one-time send does not use this watchdog, because it waits on a person's answer.
+- The log (Details, then Copy diagnostics) now starts with the app version and device, and holds a snapshot of the WebRTC route when the connection is made and when it stalls: ICE state, whether the route is `host` (same network), `srflx` (through the internet) or `relay`, bytes each way on the route, and the data channel state. One pasted log says whether the route or the sync is at fault.
+- Bluetooth: the hello and the code check each get 20 seconds (`STEP_MS`) instead of the whole two-minute wait. The Android plugin reports each setup step (`Bluetooth: ...` lines in the log), gives up with the step name if setup takes over 20 seconds, looks up services even if the phone never answers the packet-size request, and treats a device that is already sending as connected even if its subscription never reached us.
+- **Send as a file** (on the first screen and on every error screen) always works: it exports the library or the chosen collections as a ZIP through the system share sheet (Quick Share, Nearby Share, Bluetooth, any chat app). The other device opens it with Sticker Kit, or uses Add and picks it. Nothing it already has is added twice.
+
+## Testing without a phone
+- `node e2e/sync-loopback/run.mjs [stickers] [kbEach]` runs two real browser contexts with real WebRTC and a tiny local relay (no internet needed) and checks both libraries end up holding everything.
+- `node e2e/sync-dialog.mjs` (after `pnpm build:web`) opens the Sync dialog at 360 px and checks the buttons are reachable.
+- Unit tests cover the watchdogs, the route description and the Bluetooth step timeouts. Real Bluetooth radios, Android WebView WebRTC and carrier networks can only be tested on devices.
+
 ## Bluetooth, when the internet route cannot connect
 When the connection fails, the error screen offers Bluetooth. It carries the same messages as the internet route, so the sync itself is unchanged. It is slower (expect tens of KB per second; a library with hundreds of MB will take a long time) and needs the two devices close together.
 
