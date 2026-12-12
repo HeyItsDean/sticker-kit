@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped, type Zippable } from 'fflate';
 import { MAX_FILE_BYTES, type Library } from './library';
+import { cleanJourney, mergeJourney, type Hop } from './journey';
 import { fromBase64, toBase64 } from './mask-codec';
 import { inspectMedia } from './media';
 import { cleanMeta, META_KEYS, type StickerMeta } from './meta';
@@ -25,6 +26,8 @@ interface ManifestSticker {
   usedAt: number;
   /** Emoji, description, author, license and source, when the sticker has any. */
   meta?: StickerMeta;
+  /** The sticker's anonymous trail of countries (journey.ts, version 1), when it has one and it is allowed to travel. */
+  journey?: Hop[];
   /** For an edited sticker: its original's hash and extension (the file is under originals/), and how it was edited. */
   source?: { hash: string; ext: string };
   recipe?: Omit<Recipe, 'mask'> & { mask?: { width: number; height: number; runs: string } };
@@ -39,6 +42,12 @@ interface Manifest {
 export interface ExportOptions {
   /** Share only these collections, with the stickers in them. Leave out for the whole library. */
   collectionIds?: string[];
+  /**
+   * Whether stickers' journeys go into the file. Kept in a backup. A one-time send turns it off for the collections
+   * the person switched journeys off for (`quietCollections`), so nothing about them travels.
+   */
+  journey?: boolean;
+  quietCollections?: readonly string[];
 }
 
 /**
@@ -57,6 +66,8 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     members.set(collection.id, list);
     for (const id of list) inChosen.add(id);
   }
+  const quiet = new Set<string>();
+  for (const id of options.quietCollections ?? []) for (const member of members.get(id) ?? []) quiet.add(member);
   for (const sticker of await lib.list()) {
     if (chosen && !inChosen.has(sticker.id)) continue;
     const stored = await lib.file(sticker.id);
@@ -65,6 +76,7 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     const entry: ManifestSticker = { id, name, hash, ext, tags, favorite, createdAt, usedAt };
     const meta = cleanMeta(sticker);
     if (Object.keys(meta).length) entry.meta = meta;
+    if (options.journey !== false && !quiet.has(id) && sticker.journey?.length) entry.journey = sticker.journey;
     // Images are already compressed, so store them as they are.
     // Older stickers kept before stripping was always on are cleaned on the way out too.
     files[`files/${hash}.${ext}`] = [stripMetadata(stored.bytes, { mime: sticker.mime }), { level: 0 }];
@@ -87,6 +99,8 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
 
 export interface ArchiveOptions extends ImportOptions {
   maxTotalBytes?: number;
+  /** Keep the trails stickers arrive with. On unless the person has journeys switched off. */
+  journey?: boolean;
 }
 
 /** Restores a Sticker Kit backup, or imports the images from any other ZIP. */
@@ -114,7 +128,7 @@ export async function importArchive(lib: Library, zip: Uint8Array, options: Arch
     return true;
   });
 
-  const report = isBackup ? await restore(lib, entries) : bundle ? await importBundle(lib, entries, bundle) : await importImages(lib, entries, options);
+  const report = isBackup ? await restore(lib, entries, options.journey !== false) : bundle ? await importBundle(lib, entries, bundle) : await importImages(lib, entries, options);
   report.skipped.push(...oversized);
   return report;
 }
@@ -171,7 +185,7 @@ function parseManifest(bytes: Uint8Array): Manifest {
   return data as Manifest;
 }
 
-async function restore(lib: Library, entries: Unzipped): Promise<ImportReport> {
+async function restore(lib: Library, entries: Unzipped, keepTrails: boolean): Promise<ImportReport> {
   const manifest = parseManifest(entries[MANIFEST]);
   const report: ImportReport = { added: [], existing: [], skipped: [] };
   const ids = new Map<string, string>();
@@ -202,12 +216,16 @@ async function restore(lib: Library, entries: Unzipped): Promise<ImportReport> {
     }
 
     const local = (await lib.file(id))!.sticker;
+    // The trail of a sticker that comes in joins the one already here. Each hop is checked; anything odd is dropped.
+    const trail = keepTrails ? cleanJourney(saved.journey) : [];
     // Words the sticker was given come back with it; one already here keeps its own and gains only what it lacked.
     const meta = cleanMeta(saved.meta);
     const fill: Record<string, unknown> = {};
     for (const key of META_KEYS) if (meta[key] !== undefined && (added || local[key] === undefined)) fill[key] = meta[key];
+    const journey = trail.length ? mergeJourney(local.journey, trail) : undefined;
     await lib.db.stickers.update(id, {
       ...fill,
+      ...(journey && journey.length !== (local.journey?.length ?? 0) && { journey }),
       tags: normalizeTags([...local.tags, ...saved.tags]),
       favorite: local.favorite || saved.favorite === true,
       usedAt: Math.max(local.usedAt, Number(saved.usedAt) || 0),
