@@ -169,6 +169,31 @@ export function dragCorner(rect: Rect, corner: Corner, to: { x: number; y: numbe
   return { x: towardsRight ? anchorX : anchorX - w, y: towardsDown ? anchorY : anchorY - h, w, h };
 }
 
+
+export type TurnAction = 'left' | 'right' | 'flipH' | 'flipV';
+
+/** Where the crop sits after the picture is turned or mirrored on screen, so the same part stays chosen. */
+export function turnRect(rect: Rect, action: TurnAction): Rect {
+  const { x, y, w, h } = rect;
+  if (action === 'right') return { x: 1 - (y + h), y: x, w: h, h: w };
+  if (action === 'left') return { x: y, y: 1 - (x + w), w: h, h: w };
+  if (action === 'flipH') return { x: 1 - (x + w), y, w, h };
+  return { x, y: 1 - (y + h), w, h };
+}
+
+/**
+ * The turns, flips and crop after an action as the person sees it on screen ("flip across" always mirrors left and right).
+ * The crop turns with the picture instead of starting over.
+ */
+export function turnEdit(edit: Pick<Edit, 'turns' | 'flipH' | 'flipV' | 'crop'>, action: TurnAction): Pick<Edit, 'turns' | 'flipH' | 'flipV' | 'crop'> {
+  const crop = turnRect(edit.crop, action);
+  if (action === 'right') return { ...edit, turns: ((edit.turns + 1) % 4) as Edit['turns'], crop };
+  if (action === 'left') return { ...edit, turns: ((edit.turns + 3) % 4) as Edit['turns'], crop };
+  // A quarter-turned picture is mirrored the other way round in its own terms.
+  const across = (action === 'flipH') === (edit.turns % 2 === 0);
+  return across ? { ...edit, flipH: !edit.flipH, crop } : { ...edit, flipV: !edit.flipV, crop };
+}
+
 /** Result size when the longest side is limited. Never makes a picture bigger. */
 export function fitSize(width: number, height: number, maxSide: number | null): [number, number] {
   if (!maxSide || Math.max(width, height) <= maxSide) return [width, height];

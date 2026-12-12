@@ -37,7 +37,7 @@ def names(page):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = p.chromium.launch(executable_path="/opt/pw-browsers/chromium", args=["--no-sandbox"])
     context = browser.new_context(
         viewport={"width": 390, "height": 780}, has_touch=True, is_mobile=True, permissions=["clipboard-read", "clipboard-write"]
     )
@@ -271,7 +271,6 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Bouncing buddy", exact=True).click()
     page.get_by_role("button", name="Edit sticker").click()
     page.wait_for_timeout(600)
-    page.get_by_role("button", name="Turn", exact=True).click()
     page.get_by_role("button", name="Turn right").click()
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".editor")).to_have_count(0)
