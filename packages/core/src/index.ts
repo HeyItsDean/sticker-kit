@@ -10,5 +10,6 @@ export * from './share';
 export * from './meta';
 export * from './pack';
 export * from './safety';
-export { stripMetadata } from './strip';
+export { stripMetadata, stripLottie } from './strip';
+export { embedMeta, hasDescription, xmp, type Described } from './embed';
 export { inspectVideo, type VideoInfo } from './video';

@@ -222,7 +222,7 @@ describe('taking private details out', () => {
     }
   });
 
-  test('importing strips by default and keeps on request', async () => {
+  test('importing always strips, there is no way to keep details', async () => {
     const dirty = (() => {
       const png = fixture('still.png');
       return Uint8Array.from([...png.subarray(0, 33), ...chunk('tEXt', [...'Author\0someone'].map((c) => c.charCodeAt(0))), ...png.subarray(33)]);
@@ -230,8 +230,5 @@ describe('taking private details out', () => {
     const lib = newLibrary();
     const [id] = (await lib.add([{ name: 'a.png', bytes: dirty }])).added;
     expect(contains((await lib.file(id))!.bytes, 'someone')).toBe(false);
-    const keeper = newLibrary();
-    const [kept] = (await keeper.add([{ name: 'a.png', bytes: dirty }], { keepMetadata: true })).added;
-    expect(contains((await keeper.file(kept))!.bytes, 'someone')).toBe(true);
   });
 });

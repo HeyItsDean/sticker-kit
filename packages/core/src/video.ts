@@ -26,14 +26,16 @@ const u64 = (b: Uint8Array, at: number) => u32(b, at) * 0x100000000 + u32(b, at 
 
 // MP4 (ISO base media): a run of boxes, each "size, name, contents". The facts live under moov.
 
-interface Box {
+export interface Box {
   type: string;
+  /** Where the whole box starts, header included. */
+  start: number;
   /** Where the contents start and end. */
   from: number;
   to: number;
 }
 
-function boxes(b: Uint8Array, from: number, to: number): Box[] {
+export function boxes(b: Uint8Array, from: number, to: number): Box[] {
   const found: Box[] = [];
   let at = from;
   while (at + 8 <= to && found.length < 200) {
@@ -47,7 +49,7 @@ function boxes(b: Uint8Array, from: number, to: number): Box[] {
       size = to - at;
     }
     if (size < head || at + size > to) break;
-    found.push({ type: ascii(b, at + 4, 4), from: at + head, to: at + size });
+    found.push({ type: ascii(b, at + 4, 4), start: at, from: at + head, to: at + size });
     at += size;
   }
   return found;
@@ -99,7 +101,7 @@ function mp4(b: Uint8Array): VideoInfo | null {
 
 // WebM (Matroska): elements with a variable-length id and size.
 
-const ID = {
+export const ID = {
   ebml: 0x1a45dfa3,
   docType: 0x4282,
   segment: 0x18538067,
@@ -116,7 +118,7 @@ const ID = {
 };
 
 /** Reads an element's id (marker bits kept) and size (marker removed). Size is -1 when unknown. */
-function head(b: Uint8Array, at: number, end: number): { id: number; size: number; data: number } | null {
+export function head(b: Uint8Array, at: number, end: number): { id: number; size: number; data: number } | null {
   if (at >= end) return null;
   const idLen = Math.clz32(b[at]) - 24 + 1;
   if (idLen < 1 || idLen > 4 || at + idLen >= end) return null;

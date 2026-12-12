@@ -95,8 +95,6 @@ export interface IncomingFile {
 export interface ImportOptions {
   collectionId?: string;
   tags?: string[];
-  /** Keep camera, location and text details in the file. Off by default: they are taken out. */
-  keepMetadata?: boolean;
 }
 
 export interface ImportReport {

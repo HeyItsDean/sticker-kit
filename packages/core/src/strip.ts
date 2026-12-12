@@ -1,8 +1,11 @@
-// Takes private details out of a picture without touching its pixels: camera and location (EXIF/GPS), embedded text,
-// editing history and thumbnails. What shows the picture correctly stays: colour profile, animation, transparency and,
-// for a JPEG, which way up it goes.
+// Takes private details out of a picture or video without touching its pixels: camera and location (EXIF/GPS), embedded
+// text, XMP, editing history, thumbnails, maker notes, trailing bytes after the picture ends. Each format keeps an
+// ALLOW list of what shows it correctly (colour profile, animation, transparency, loop count, JPEG orientation); anything
+// not on the list goes, so a chunk we have never heard of cannot carry something private through.
 
 import type { MediaInfo } from './media';
+import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
+import { stripVideo } from './strip-video';
 
 const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
 const be16 = (b: Uint8Array, at: number) => (b[at] << 8) | b[at + 1];
@@ -20,8 +23,9 @@ function join(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** The pieces a PNG keeps for display. Text, time, EXIF, and the like are the ones that go. */
-const PNG_DROP = new Set(['tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME']);
+/** Optional PNG chunks kept for display. Every required chunk (capital first letter) is kept too. Everything else goes:
+ * text, time, EXIF, C2PA/credentials, vendor blocks, thumbnails. */
+const PNG_KEEP = new Set(['gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT', 'pHYs', 'bKGD', 'tRNS', 'hIST', 'cICP', 'mDCv', 'cLLi', 'acTL', 'fcTL', 'fdAT']);
 
 function png(b: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [b.subarray(0, 8)];
@@ -30,9 +34,16 @@ function png(b: Uint8Array): Uint8Array {
     const length = be32(b, at);
     const end = at + 12 + length;
     if (end > b.length) return b;
-    if (PNG_DROP.has(ascii(b, at + 4, 4))) dropped = true;
-    else parts.push(b.subarray(at, end));
+    const type = ascii(b, at + 4, 4);
+    const required = type.charCodeAt(0) < 0x61;
+    if (required || PNG_KEEP.has(type)) parts.push(b.subarray(at, end));
+    else dropped = true;
     at = end;
+    if (type === 'IEND') {
+      // Anything after the end of the picture is not part of it.
+      if (at < b.length) dropped = true;
+      break;
+    }
   }
   return dropped ? join(parts) : b;
 }
@@ -68,31 +79,70 @@ function exifOrientation(b: Uint8Array, start: number, end: number): number {
   return 1;
 }
 
+const isAscii = (b: Uint8Array, at: number, text: string) => ascii(b, at, text.length) === text;
+
 function jpeg(b: Uint8Array): Uint8Array {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return b;
   const parts: Uint8Array[] = [b.subarray(0, 2)];
   let orientation = 1;
-  let dropped = false;
+  let changed = false;
   let at = 2;
-  while (at + 4 <= b.length && b[at] === 0xff) {
+  while (at + 2 <= b.length) {
+    if (b[at] !== 0xff) return b;
     const marker = b[at + 1];
     if (marker === 0xff) {
       at++;
+      changed = true;
       continue;
     }
-    if (marker === 0xda) break;
+    if (marker === 0xd9) {
+      parts.push(b.subarray(at, at + 2));
+      at += 2;
+      // Appended data after the end of the picture (second images, thumbnails, vendor blocks) is cut off.
+      if (at < b.length) changed = true;
+      break;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      parts.push(b.subarray(at, at + 2));
+      at += 2;
+      continue;
+    }
+    if (at + 4 > b.length) return b;
     const end = at + 2 + be16(b, at + 2);
     if (end > b.length) return b;
-    const isExif = marker === 0xe1 && ascii(b, at + 4, 4) === 'Exif';
-    if (isExif) orientation = exifOrientation(b, at + 4, end);
-    // Keep the JFIF header, colour profile (APP2), Adobe colour flag (APP14) and everything that builds the picture.
-    const keep = marker === 0xe0 || marker === 0xe2 || marker === 0xee || !(marker === 0xe1 || marker === 0xed || marker === 0xfe || (marker > 0xe2 && marker <= 0xef));
+    if (marker === 0xe1 && isAscii(b, at + 4, 'Exif')) orientation = exifOrientation(b, at + 4, end);
+    let keep = true;
+    if (marker === 0xe0) {
+      // JFIF header stays, but its small embedded thumbnail does not. JFXX (extension thumbnails) goes.
+      if (isAscii(b, at + 4, 'JFIF\0') && end - at >= 18) {
+        const header = b.slice(at, at + 18);
+        header[2] = 0;
+        header[3] = 16;
+        header[16] = 0;
+        header[17] = 0;
+        if (end - at !== 18 || b[at + 16] || b[at + 17]) changed = true;
+        parts.push(header);
+        keep = false;
+        at = end;
+        continue;
+      }
+      keep = false;
+    } else if (marker === 0xe2) keep = isAscii(b, at + 4, 'ICC_PROFILE\0'); // not MPF or FlashPix
+    else if (marker === 0xee) keep = isAscii(b, at + 4, 'Adobe');
+    else if (marker === 0xfe || (marker >= 0xe1 && marker <= 0xef)) keep = false; // comments, EXIF, XMP, Photoshop, vendors
     if (keep) parts.push(b.subarray(at, end));
-    else dropped = true;
+    else changed = true;
     at = end;
+    if (marker === 0xda) {
+      // The compressed picture runs until the next real marker.
+      const from = at;
+      while (at + 1 < b.length && !(b[at] === 0xff && b[at + 1] !== 0 && b[at + 1] !== 0xff && !(b[at + 1] >= 0xd0 && b[at + 1] <= 0xd7))) at++;
+      if (at + 1 >= b.length) at = b.length;
+      parts.push(b.subarray(from, at));
+    }
   }
-  if (!dropped) return b;
+  if (!changed) return b;
   if (orientation !== 1) parts.splice(1, 0, orientationOnly(orientation));
-  parts.push(b.subarray(at));
   return join(parts);
 }
 
@@ -127,21 +177,27 @@ function gif(b: Uint8Array): Uint8Array {
     } else return b;
     at = end;
   }
+  // The picture ends at the trailer byte; anything after it is cut off.
+  if (b[at] !== 0x3b) return b;
+  if (at + 1 < b.length) dropped = true;
   if (!dropped) return b;
-  parts.push(b.subarray(at));
+  parts.push(b.subarray(at, at + 1));
   return join(parts);
 }
 
+/** WebP chunks that build the picture. EXIF, XMP and anything unknown go. */
+const WEBP_KEEP = new Set(['VP8X', 'VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
+
 function webp(b: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [];
-  let dropped = false;
-  for (let at = 12; at + 8 <= b.length; ) {
+  const limit = Math.min(b.length, 8 + le32(b, 4));
+  let dropped = b.length > limit + 1;
+  for (let at = 12; at + 8 <= limit; ) {
     const size = le32(b, at + 4);
     const end = at + 8 + size + (size & 1);
-    if (end > b.length + 1) return b;
-    const kind = ascii(b, at, 4);
-    if (kind === 'EXIF' || kind === 'XMP ') dropped = true;
-    else parts.push(b.slice(at, Math.min(end, b.length)));
+    if (end > limit + 1) return b;
+    if (WEBP_KEEP.has(ascii(b, at, 4))) parts.push(b.slice(at, Math.min(end, limit)));
+    else dropped = true;
     at = end;
   }
   if (!dropped) return b;
@@ -171,12 +227,32 @@ export function stripMetadata(bytes: Uint8Array, info: Pick<MediaInfo, 'mime'>):
         return gif(bytes);
       case 'image/webp':
         return webp(bytes);
+      case 'video/mp4':
+      case 'video/webm':
+        return stripVideo(bytes, info.mime);
       default:
-        // Video files are kept as they are.
         return bytes;
     }
   } catch {
     // A file that can't be walked is kept as it is rather than lost.
   }
   return bytes;
+}
+
+/**
+ * A Lottie animation (JSON, or gzipped as a .tgs) without its author, description, keywords, theme colour and generator
+ * notes. The drawing is untouched. Anything that is not readable Lottie JSON comes back unchanged.
+ */
+export function stripLottie(bytes: Uint8Array): Uint8Array {
+  try {
+    const zipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
+    const text = strFromU8(zipped ? gunzipSync(bytes) : bytes);
+    const json = JSON.parse(text);
+    if (typeof json !== 'object' || json === null || typeof json.meta !== 'object' || json.meta === null) return bytes;
+    for (const key of ['a', 'd', 'k', 'tc', 'g', 'author', 'description', 'keywords', 'generator']) delete json.meta[key];
+    const out = strToU8(JSON.stringify(json));
+    return zipped ? gzipSync(out) : out;
+  } catch {
+    return bytes;
+  }
 }
