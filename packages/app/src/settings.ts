@@ -2,12 +2,14 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { inspectMedia, stripMetadata } from '@stickerkit/core';
 import { PREVIEW_MODES, type PreviewMode } from './collectionPreview';
+import { DEFAULT_SHARE, readShareChoice, type ShareChoice } from './shareTargets';
 
 const MOTION = 'sticker-kit.motion';
 const DETAILS = 'sticker-kit.photo-details';
 const SVG_SIZE = 'sticker-kit.svg-size';
 const PREVIEW = 'sticker-kit.collection-preview';
 const SHUFFLE = 'sticker-kit.collection-shuffle';
+const SHARE = 'sticker-kit.share-targets';
 
 export type Motion = 'system' | 'reduce';
 export type Details = 'remove' | 'keep';
@@ -45,6 +47,7 @@ let details: Details = 'remove';
 let svgSize: SvgSizeChoice = '1024';
 let preview: PreviewMode = '2x2';
 let shuffle = '0';
+let share: ShareChoice = DEFAULT_SHARE;
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   details = read(DETAILS, 'remove', ['remove', 'keep']);
@@ -52,6 +55,11 @@ const refresh = () => {
   preview = read(PREVIEW, '2x2', PREVIEW_MODES);
   const saved = readText(SHUFFLE);
   shuffle = /^\d{1,9}$/.test(saved) ? saved : '0';
+  try {
+    share = readShareChoice(JSON.parse(memory.get(SHARE) ?? localStorage.getItem(SHARE) ?? 'null'));
+  } catch {
+    share = readShareChoice(null);
+  }
   listeners.forEach((l) => l());
 };
 if (typeof window !== 'undefined') {
@@ -92,6 +100,12 @@ export function usePreviewSetting(): readonly [PreviewMode, (next: PreviewMode) 
 export function useShuffle(): readonly [string, () => void] {
   const value = useSyncExternalStore(subscribe, () => shuffle, () => '0');
   return [value, useCallback(() => write(SHUFFLE, String((Number(shuffle) + 1) % 1_000_000_000)), [])] as const;
+}
+
+/** Which platform buttons the sticker details show, and in what order. */
+export function useShareSetting(): readonly [ShareChoice, (next: ShareChoice) => void] {
+  const value = useSyncExternalStore(subscribe, () => share, () => DEFAULT_SHARE);
+  return [value, useCallback((next: ShareChoice) => write(SHARE, JSON.stringify(next)), [])] as const;
 }
 
 export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {
