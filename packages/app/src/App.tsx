@@ -986,6 +986,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onDelete={() => void remove([openId])}
           onEdit={() => setEditId(openId)}
           onExport={() => setExportIds([openId])}
+          onSent={() => void lib.markUsed(openId)}
           onDragged={() => void lib.markUsed(openId)}
           onClose={() => setOpenId(null)}
           notify={notify}
