@@ -102,20 +102,30 @@ with sync_playwright() as p:
             page.screenshot(path=out / f"{label}-{key}.png")
             print("ok  ", label, key, "shows", expected)
 
-        # Scatter stays put on a re-render and after a reload, and changes on Shuffle.
-        before = tiles(page)
-        page.reload()
-        page.locator("nav[aria-label=Library]:visible").get_by_role("button", name="Collections").first.click()
-        expect(page.locator(".folder")).to_have_count(4)
-        page.wait_for_timeout(600)
+        # Scatter stays put while the app is open (a tab switch and back), and is dealt afresh on a new launch and on Shuffle.
         positions = lambda: page.locator(".folder").first.locator(".scatter-item").evaluate_all("els => els.map(e => e.getAttribute('style').split(';').slice(0, 2).join(';'))")
         kept = positions()
         assert len(kept) == 12, kept
-        sheet = choose("Shuffle")
+        nav = page.locator("nav[aria-label=Library]:visible")
+        nav.get_by_role("button", name="Stickers").first.click()
+        nav.get_by_role("button", name="Collections").first.click()
+        page.wait_for_timeout(500)
+        assert positions() == kept
+        choose("Shuffle")
         page.keyboard.press("Escape")
         page.wait_for_timeout(500)
-        assert positions() != kept
-        print("ok  ", label, "scatter survives a reload and changes on Shuffle")
+        shuffled = positions()
+        assert shuffled != kept
+        page.reload()
+        nav.get_by_role("button", name="Collections").first.click()
+        expect(page.locator(".folder")).to_have_count(4)
+        page.wait_for_timeout(600)
+        assert positions() != shuffled and positions() != kept
+        print("ok  ", label, "scatter holds within a session, changes on Shuffle and on a new launch")
+        # Every folder is the same square.
+        boxes = page.locator(".folder-body").evaluate_all("els => els.map(e => [Math.round(e.offsetWidth), Math.round(e.offsetHeight)])")
+        assert all(w == h for w, h in boxes) and len({tuple(b) for b in boxes}) == 1, boxes
+        print("ok  ", label, "folders are square and all alike", boxes[0])
         context.close()
     browser.close()
 

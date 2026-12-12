@@ -2148,25 +2148,12 @@ input,
 .folder-body {
   position: relative;
   display: block;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1;
   padding: var(--s3);
-  padding-top: var(--s4);
   border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--cut) 9%, var(--panel));
   box-shadow: var(--shadow-1);
   transition: transform var(--quick) var(--ease);
-}
-
-/* The folder's tab, so it reads as a folder and not just a box. */
-.folder-body::before {
-  content: '';
-  position: absolute;
-  left: var(--s4);
-  top: -8px;
-  width: 36%;
-  height: 12px;
-  border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: inherit;
 }
 
 .folder:active .folder-body {
@@ -2194,10 +2181,6 @@ input,
   border-radius: var(--r-md);
 }
 
-.folders.list .folder-body::before {
-  display: none;
-}
-
 .folders.list .folder-mosaic {
   inset: var(--s1);
 }
@@ -2205,7 +2188,7 @@ input,
 .folder-mosaic {
   /* Laid over the folder rather than inside its flow, so the pictures' own sizes can never change the folder's shape. */
   position: absolute;
-  inset: var(--s4) var(--s3) var(--s3);
+  inset: var(--s3);
   display: grid;
   gap: var(--s1);
   grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
