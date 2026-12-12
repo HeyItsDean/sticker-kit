@@ -27,5 +27,7 @@ export class StickerDb extends Dexie {
     // Stickers gain optional emoji, alt, author, license and sourceUrl. Nothing is indexed and no record needs rewriting:
     // a sticker without them is simply one with nothing said. The bump keeps older installs from opening a newer database.
     this.version(3).stores({ stickers: 'id, hash' });
+    // Stickers gain an optional `journey`, a short anonymous trail of countries. Not indexed; same reasoning as version 3.
+    this.version(4).stores({ stickers: 'id, hash' });
   }
 }

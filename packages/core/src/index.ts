@@ -13,3 +13,4 @@ export * from './safety';
 export { stripMetadata, stripLottie } from './strip';
 export { embedMeta, hasDescription, xmp, type Described } from './embed';
 export { inspectVideo, type VideoInfo } from './video';
+export * from './journey';

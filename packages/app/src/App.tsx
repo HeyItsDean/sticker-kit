@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, LICENSES, parseEmoji, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
@@ -37,6 +37,12 @@ import {
 } from './platform';
 import { describeStill, makeStill } from './still';
 import { useUpdates } from './updates';
+import { emitJourney } from './journey/events';
+import { exportToShare, startTrails } from './journey/track';
+import { useBadgeWatcher } from './journey/watch';
+import type { JourneyTab } from './components/JourneyScreen';
+
+const JourneyScreen = lazy(() => import('./components/JourneyScreen'));
 
 interface Toast {
   key: number;
@@ -48,7 +54,7 @@ interface Toast {
 type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
-type Screen = View | { type: 'collections' };
+type Screen = View | { type: 'collections' } | { type: 'journey' };
 
 const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip,video/webm,.webm,video/mp4,.mp4,.m4v,image/svg+xml,.svg,.tgs,.lottie,.json,application/json';
 const TABS: { screen: Screen; label: string; icon: IconName }[] = [
@@ -56,6 +62,7 @@ const TABS: { screen: Screen; label: string; icon: IconName }[] = [
   { screen: { type: 'gifs' }, label: 'GIFs', icon: 'gif' },
   { screen: { type: 'favorites' }, label: 'Favourites', icon: 'heart' },
   { screen: { type: 'collections' }, label: 'Collections', icon: 'collections' },
+  { screen: { type: 'journey' }, label: 'Journey', icon: 'globe' },
 ];
 
 const EMPTY_HINTS: Record<Screen['type'], string> = {
@@ -65,6 +72,7 @@ const EMPTY_HINTS: Record<Screen['type'], string> = {
   favorites: 'Open a sticker or GIF and press the heart to keep it here.',
   collection: 'Add files while this collection is open, or pick stickers with Select and add them here.',
   collections: 'Collections group your stickers, like folders. Make one to start.',
+  journey: '',
 };
 
 /** The tab a screen belongs to. A collection is inside the Collections tab. */
@@ -72,6 +80,7 @@ const tabOf = (screen: Screen): Screen['type'] => (screen.type === 'collection' 
 
 export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [view, setView] = useState<Screen>({ type: 'stickers' });
+  const [journeyTab, setJourneyTab] = useState<JourneyTab>('globe');
   const [text, setText] = useState('');
   const query = useDeferredValue(text);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -133,7 +142,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const editingGif = editId && editorKind?.id === editId ? editorKind.gif && !editorKind.video : undefined;
   const editingVideo = !!editId && editorKind?.id === editId && editorKind.video;
   const stickers = useLiveQuery(
-    () => (view.type === 'collections' ? Promise.resolve([] as Sticker[]) : lib.list({ view, text: query })),
+    () => (view.type === 'collections' || view.type === 'journey' ? Promise.resolve([] as Sticker[]) : lib.list({ view, text: query })),
     [lib, view, query],
   );
   const [preview] = usePreviewSetting();
@@ -150,6 +159,23 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const notify = useCallback((message: string, undo?: Undo, action?: Toast['action']) => {
     setToast({ key: Date.now(), message, undo, action });
   }, []);
+
+  // Counts what happens for the Journey tab and says when a badge is earned. Hops are only added when journeys are on.
+  useBadgeWatcher(
+    lib,
+    useCallback(
+      (message: string) =>
+        notify(message, undefined, {
+          label: 'View',
+          run: () => {
+            setJourneyTab('badges');
+            setView({ type: 'journey' });
+          },
+        }),
+      [notify],
+    ),
+    total,
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -189,6 +215,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       );
       report.skipped.push(...unreadable);
       setProgress('');
+      // Journeys: new stickers start their trail here (only when turned on), and the badges hear about it.
+      void startTrails(lib, report.added).catch(() => undefined);
+      emitJourney({ type: 'added', count: report.added.length });
       // A new still picture can be cut out straight away. It is an offer on the message, never a question in the way.
       const records = (await Promise.all(report.added.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s);
       const moving = records.filter((s) => s.animated).length;
@@ -319,6 +348,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       const message = await platform.run(action, file);
       if (message === null) return;
       notify(message);
+      emitJourney({ type: 'shared', count: 1 });
       await lib.markUsed(id);
     } catch (error) {
       notify(failureMessage(action, error, platform.actions(file)));
@@ -351,7 +381,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
   // Asks the library again: the grid may not have caught up with what was just typed.
   const sendFirstMatch = async (typed: string) => {
-    if (view.type === 'collections') return;
+    if (view.type === 'collections' || view.type === 'journey') return;
     const [first] = await lib.list({ view, text: typed });
     if (first) await quickSend(first);
   };
@@ -408,7 +438,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     try {
       const names = collections.filter((c) => ids.includes(c.id)).map((c) => c.name);
       const label = names.length === 1 ? names[0].replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'collection' : 'collections';
-      const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportBackup(lib, { collectionIds: ids }), 'application/zip');
+      const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportToShare(lib, ids), 'application/zip');
       if (message) notify(message);
     } catch (error) {
       notify(`Couldn’t export: ${reason(error)}.`);
@@ -443,6 +473,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const title =
     view.type === 'collection' ? (collection?.name ?? 'Collection') : (TABS.find((tab) => tab.screen.type === view.type)?.label ?? 'Stickers');
   const folderMode = view.type === 'collections';
+  const journeyMode = view.type === 'journey';
   const shownCollections = useMemo(
     () => collections.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())),
     [collections, query],
@@ -625,6 +656,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </header>
       ) : (
         <header className="topbar">
+          {journeyMode ? (
+            <div className="topbar-fill" />
+          ) : (
           <label className="search">
             <Icon name="search" />
             <input
@@ -641,6 +675,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               }}
             />
           </label>
+          )}
           <button type="button" className="button primary add" aria-label="Add" onClick={openAdd}>
             <Icon name="plus" />
             <span>Add</span>
@@ -937,7 +972,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           </p>
         )}
 
-        {folderMode ? (
+        {journeyMode ? (
+          <Suspense fallback={<div className="empty" role="status">Loading…</div>}>
+            <JourneyScreen lib={lib} collections={collections} tab={journeyTab} onTab={setJourneyTab} />
+          </Suspense>
+        ) : folderMode ? (
           collections.length === 0 ? (
             <div className="empty">
               <StickerMark />
@@ -1047,7 +1086,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         )}
       </main>
 
-      {hasStickers && !selected && !openId && !reordering && !folderMode && (
+      {hasStickers && !selected && !openId && !reordering && !folderMode && !journeyMode && (
         <button type="button" className="fab" aria-label="Add" onClick={openAdd}>
           <Icon name="plus" />
         </button>
@@ -1063,7 +1102,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onDelete={() => void remove([openId])}
           onEdit={() => setEditId(openId)}
           onExport={() => setExportIds([openId])}
-          onSent={() => void lib.markUsed(openId)}
+          onSent={() => {
+            emitJourney({ type: 'shared', count: 1 });
+            void lib.markUsed(openId);
+          }}
           onDragged={() => void lib.markUsed(openId)}
           onClose={() => setOpenId(null)}
           notify={notify}
@@ -1284,6 +1326,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onSaved={(message, undo) => {
             setOpenId(null);
             notify(message, undo);
+            emitJourney({ type: 'made', count: 1 });
           }}
           onClose={() => setEditId(null)}
         />
@@ -1296,6 +1339,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onSaved={(message, undo) => {
             setOpenId(null);
             notify(message, undo);
+            emitJourney({ type: 'made', count: 1 });
           }}
           onClose={() => setEditId(null)}
         />
@@ -1309,6 +1353,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onSaved={(message, undo) => {
             setOpenId(null);
             notify(message, undo);
+            emitJourney({ type: 'made', count: 1 });
           }}
           onClose={() => {
             setEditId(null);

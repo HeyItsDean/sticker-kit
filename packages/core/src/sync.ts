@@ -1,5 +1,6 @@
 import { MAX_FILE_BYTES, type Library } from './library';
 import { fromBase64, toBase64 } from './mask-codec';
+import { cleanJourney, mergeJourney } from './journey';
 import { cleanMeta, META_KEYS } from './meta';
 import { fold, normalizeTags } from './search';
 import type { Collection, Membership, Recipe, Sticker } from './types';
@@ -260,6 +261,12 @@ function mergePair<T extends Sticker | Collection>(a: T, b: T, survivorId = a.id
       }
     }
     if (filled) s.updatedAt = Math.max(s.updatedAt, at + 1);
+    // Trails are joined hop by hop, so neither device's journey is lost.
+    const joined = mergeJourney((first as Sticker).journey, (second as Sticker).journey);
+    if (joined.length) {
+      if (joined.length !== (newer as Sticker).journey?.length) s.updatedAt = Math.max(s.updatedAt, at + 1);
+      s.journey = joined;
+    }
     // Joined tags are a change of their own. Without a later time, a device that already holds a record with the
     // same time would see nothing new and never receive them.
     if (s.tags.join('\n') !== [...(newer as Sticker).tags].sort().join('\n')) s.updatedAt = at + 1;
@@ -437,6 +444,9 @@ function parseSticker(wire: WireSticker): Sticker | null {
   const rest: Record<string, unknown> = { ...withMeta };
   for (const key of META_KEYS) delete rest[key];
   Object.assign(rest, clean);
+  const journey = cleanJourney(withMeta.journey);
+  if (journey.length) rest.journey = journey;
+  else delete rest.journey;
   if (!recipe) return rest as unknown as Sticker;
   const { mask, ...others } = recipe;
   return { ...rest, recipe: { ...others, mask: mask && { width: mask.width, height: mask.height, runs: fromBase64(mask.runs) } } } as Sticker;
