@@ -3,6 +3,7 @@ import { MAX_FILE_BYTES, type Library } from './library';
 import { fromBase64, toBase64 } from './mask-codec';
 import { inspectMedia } from './media';
 import { cleanMeta, META_KEYS, type StickerMeta } from './meta';
+import { stripMetadata } from './strip';
 import { BUNDLE_MANIFEST, importBundle, looksLikeBundle, parseBundleManifest } from './pack';
 import { normalizeTags } from './search';
 import type { ImportOptions, ImportReport, IncomingFile, Recipe } from './types';
@@ -65,12 +66,13 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     const meta = cleanMeta(sticker);
     if (Object.keys(meta).length) entry.meta = meta;
     // Images are already compressed, so store them as they are.
-    files[`files/${hash}.${ext}`] = [stored.bytes, { level: 0 }];
+    // Older stickers kept before stripping was always on are cleaned on the way out too.
+    files[`files/${hash}.${ext}`] = [stripMetadata(stored.bytes, { mime: sticker.mime }), { level: 0 }];
     // An edit's original goes in too, or restoring it elsewhere would lose the ability to change the edit.
     const original = sticker.source && recipe && recipe.kind !== 'lottie' ? await lib.originalOf(id) : null;
     const info = original && inspectMedia(original.bytes);
     if (original && info && sticker.source && recipe) {
-      files[`originals/${sticker.source}.${info.ext}`] = [original.bytes, { level: 0 }];
+      files[`originals/${sticker.source}.${info.ext}`] = [stripMetadata(original.bytes, info), { level: 0 }];
       entry.source = { hash: sticker.source, ext: info.ext };
       entry.recipe = { ...recipe, mask: recipe.mask && { width: recipe.mask.width, height: recipe.mask.height, runs: toBase64(recipe.mask.runs) } };
     }
