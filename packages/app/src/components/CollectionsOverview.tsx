@@ -1,14 +1,14 @@
 import type { CollectionSummary, Library, Sticker } from '@stickerkit/core';
 import { Icon } from './Icon';
-import type { Layout } from './Tile';
 import { Thumb } from './Thumb';
+import { densityClass, type ViewMode } from '../viewMode';
 import { gridFor, scatterPlaces, type PreviewMode } from '../collectionPreview';
 
 interface Props {
   lib: Library;
   collections: CollectionSummary[];
   covers: Map<string, Sticker[]>;
-  layout: Layout;
+  layout: ViewMode;
   /** How each folder shows its stickers, and the number that re-deals the scattered look. */
   preview: PreviewMode;
   shuffle: string;
@@ -18,7 +18,7 @@ interface Props {
 /** Each collection as a folder with some of its stickers showing, or as a row in a list. */
 export function CollectionsOverview({ lib, collections, covers, layout, preview, shuffle, onOpen }: Props) {
   return (
-    <ul className={layout === 'list' ? 'folders list' : 'folders'} aria-label="Collections">
+    <ul className={['folders', layout === 'list' && 'list', densityClass(layout)].filter(Boolean).join(' ')} aria-label="Collections">
       {collections.map((collection, index) => {
         const cover = covers.get(collection.id) ?? [];
         return (

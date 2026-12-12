@@ -15,7 +15,8 @@ import { Inspector } from './components/Inspector';
 import { ExportSheet } from './components/ExportSheet';
 import { ShrinkSheet } from './components/ShrinkSheet';
 import { Sheet } from './components/Sheet';
-import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
+import { DRAG_TYPE, Tile } from './components/Tile';
+import { VIEW_MODES, VIEW_MODE_INFO, densityClass, type ViewMode } from './viewMode';
 import { MOVES, nextTile, type Move } from './gridKeys';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
@@ -87,7 +88,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [reordering, setReordering] = useState(false);
   // The one sticker the Tab key stops at; the arrow keys go from there.
   const [rover, setRover] = useState<string | null>(null);
-  const [layout, setLayout] = usePersistent<Layout>('sticker-kit.layout', 'grid', ['grid', 'list']);
+  const [layout, setLayout] = usePersistent<ViewMode>('sticker-kit.layout', 'grid', VIEW_MODES);
   const [themeChoice, changeTheme] = useTheme();
   // The "reduce motion" choice is read by the stylesheet from the page itself.
   const [motionSetting] = useMotionSetting();
@@ -107,6 +108,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const photosRef = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  // On a phone or tablet, Add asks where the picture comes from (camera, photos or files). With a mouse it opens the file picker.
+  const openAdd = () => {
+    if (matchMedia('(pointer: coarse)').matches) setAdding(true);
+    else filesRef.current?.click();
+  };
 
   const collections = useLiveQuery(() => lib.collections(), [lib]) ?? [];
   // A moving picture opens in the GIF editor; stills (and GIFs already made still) open in the sticker editor.
@@ -621,7 +631,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               }}
             />
           </label>
-          <button type="button" className="button primary add" aria-label="Add" onClick={() => filesRef.current?.click()}>
+          <button type="button" className="button primary add" aria-label="Add" onClick={openAdd}>
             <Icon name="plus" />
             <span>Add</span>
           </button>
@@ -748,6 +758,62 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         />
       )}
 
+      {viewing && (
+        <Sheet label="View" kind="menu" closeOnPress onClose={() => setViewing(false)}>
+          {VIEW_MODES.map((mode) => (
+            <button key={mode} type="button" role="menuitemradio" aria-checked={layout === mode} onClick={() => setLayout(mode)}>
+              <Icon name={layout === mode ? 'check' : VIEW_MODE_INFO[mode].icon} />
+              <span>
+                {VIEW_MODE_INFO[mode].label} <small className="muted">{VIEW_MODE_INFO[mode].hint}</small>
+              </span>
+            </button>
+          ))}
+        </Sheet>
+      )}
+
+      {adding && (
+        <Sheet label="Add" kind="menu" closeOnPress onClose={() => setAdding(false)}>
+          <button type="button" onClick={() => cameraRef.current?.click()}>
+            <Icon name="camera" />
+            Take a photo
+          </button>
+          <button type="button" onClick={() => photosRef.current?.click()}>
+            <Icon name="still" />
+            Choose from photos
+          </button>
+          <button type="button" onClick={() => filesRef.current?.click()}>
+            <Icon name="folder" />
+            Choose files or a ZIP
+          </button>
+        </Sheet>
+      )}
+
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        data-testid="camera"
+        onChange={(e) => {
+          const picked = fromFiles(e.target.files ?? []);
+          e.target.value = '';
+          if (picked.length) void add(picked);
+        }}
+      />
+      <input
+        ref={photosRef}
+        type="file"
+        multiple
+        accept="image/*,video/mp4,video/webm"
+        hidden
+        data-testid="photos"
+        onChange={(e) => {
+          const picked = fromFiles(e.target.files ?? []);
+          e.target.value = '';
+          if (picked.length) void add(picked);
+        }}
+      />
       <input
         ref={filesRef}
         type="file"
@@ -839,11 +905,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               <button
                 type="button"
                 className="icon-button"
-                aria-label={layout === 'grid' ? 'Show as a list' : 'Show as a gallery'}
-                title={layout === 'grid' ? 'Show as a list' : 'Show as a gallery'}
-                onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
+                aria-label={`View: ${VIEW_MODE_INFO[layout].label}. Change`}
+                title="Change how many fit on screen"
+                aria-expanded={viewing}
+                onClick={() => setViewing(true)}
               >
-                <Icon name={layout === 'grid' ? 'list' : 'grid'} />
+                <Icon name={VIEW_MODE_INFO[layout].icon} />
               </button>
             )}
             {collection && (
@@ -905,7 +972,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                     <p className="empty-title">{total === 0 ? 'Start your collection' : 'Nothing here yet'}</p>
                     <p>{EMPTY_HINTS[view.type]}</p>
                     {(view.type === 'stickers' || view.type === 'gifs' || view.type === 'collection') && (
-                      <button type="button" className="button primary" onClick={() => filesRef.current?.click()}>
+                      <button type="button" className="button primary" onClick={openAdd}>
                         {view.type === 'gifs' ? 'Add GIFs' : 'Add stickers'}
                       </button>
                     )}
@@ -915,7 +982,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             )}
 
             <div
-              className={['grid', layout === 'list' && 'list', reordering && canReorder && 'reordering'].filter(Boolean).join(' ')}
+              className={['grid', layout === 'list' && 'list', densityClass(layout), reordering && canReorder && 'reordering'].filter(Boolean).join(' ')}
               ref={sorter.container}
               key={view.type === 'collection' ? view.id : view.type}
               role="group"
@@ -941,7 +1008,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                   index={index}
                   lib={lib}
                   sticker={sticker}
-                  layout={layout}
+                  layout={layout === 'list' ? 'list' : 'grid'}
                   live={gifLive === 'on'}
                   selecting={selected !== null}
                   selected={selected?.has(sticker.id) ?? false}
@@ -971,7 +1038,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       </main>
 
       {hasStickers && !selected && !openId && !reordering && !folderMode && (
-        <button type="button" className="fab" aria-label="Add" onClick={() => filesRef.current?.click()}>
+        <button type="button" className="fab" aria-label="Add" onClick={openAdd}>
           <Icon name="plus" />
         </button>
       )}
@@ -1193,7 +1260,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           lib={lib}
           id={editId}
           backRef={editorBack}
-          startTool={fromAdd ? 'cutout' : undefined}
+          startTool={fromAdd ? 'reshape' : undefined}
           onSaved={(message, undo) => {
             setOpenId(null);
             notify(message, undo);
