@@ -63,6 +63,8 @@ export interface SyncReport {
   filesSent: number;
   /** Pictures that were asked for but did not arrive intact. Another sync fetches them. */
   filesFailed: number;
+  /** Ids of stickers this device had never seen, so the app can show them off. Not changes to ones it had. */
+  added: string[];
 }
 
 export const PROTOCOL = 2;
@@ -121,9 +123,9 @@ export async function exportRecords(lib: Library, keys: { stickers: string[]; co
  * (`mergedInto`). Both devices work this out from the same two records, so they end up identical without talking
  * about it, and a later sync finds nothing left to do.
  */
-export async function applyRecords(lib: Library, records: Records, skew = 0): Promise<Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged'>> {
+export async function applyRecords(lib: Library, records: Records, skew = 0): Promise<Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged' | 'added'>> {
   const { stickers, collections, memberships } = lib.db;
-  const report = { stickers: 0, collections: 0, memberships: 0, merged: 0 };
+  const report: Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged' | 'added'> = { stickers: 0, collections: 0, memberships: 0, merged: 0, added: [] };
   const shift = <T extends { updatedAt: number; deletedAt: number | null }>(r: T): T => ({
     ...r,
     updatedAt: r.updatedAt - skew,
@@ -217,6 +219,7 @@ export async function applyRecords(lib: Library, records: Records, skew = 0): Pr
         else {
           await stickers.put(sticker);
           report.stickers++;
+          if (sticker.deletedAt === null) report.added.push(sticker.id);
         }
       }
     }
@@ -317,7 +320,7 @@ export async function missingHashes(lib: Library): Promise<string[]> {
  * same time. Safe to run again after an interruption: it only ever moves what is still different.
  */
 export async function runSync(lib: Library, transport: Transport, now: () => number = Date.now, onProgress: (progress: SyncProgress) => void = () => undefined): Promise<SyncReport> {
-  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0, filesFailed: 0 };
+  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0, filesFailed: 0, added: [] };
   const expect = async <T extends Message['type']>(type: T): Promise<Extract<Message, { type: T }>> => {
     const message = await transport.receive();
     if (message.type !== type) throw new Error(`Sync out of step: expected ${type}, got ${message.type}`);
