@@ -9,3 +9,4 @@ target/
 *.jks
 .env*
 e2e/out/
+e2e/sync-loopback/dist/

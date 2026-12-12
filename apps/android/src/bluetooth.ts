@@ -30,6 +30,7 @@ export const androidBluetooth: BleAdapter = {
         else held.push(packet);
       }),
       await StickerBle.addListener('closed', hangUp),
+      await StickerBle.addListener('stage', ({ text }) => log?.(`Bluetooth: ${text}`)),
     ];
     const cleanUp = () => listeners.forEach((l) => void l.remove());
     const stop = () => void StickerBle.close().catch(() => undefined);

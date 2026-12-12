@@ -69,6 +69,10 @@ public class BlePlugin extends Plugin {
     private static final UUID CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final int WANT_MTU = 247;
     private static final long SCAN_MS = 20_000;
+    /** Once a link exists, setup (packet size, finding the service, subscribing) must finish within this long. */
+    private static final long SETUP_MS = 20_000;
+    /** Some phones never answer the packet-size request; services are looked up anyway after this long. */
+    private static final long MTU_WAIT_MS = 3_000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -78,6 +82,10 @@ public class BlePlugin extends Plugin {
     private PluginCall writing;
     private int mtu = 23;
     private boolean open = false;
+    // Where setup has got to, for the log and for the message when it gets stuck.
+    private String stage = "starting";
+    private boolean discovering = false;
+    private Runnable setupWatchdog;
     // 4 bytes from the pairing code (or null): advertised by the host, searched for by the joiner.
     private byte[] tag;
 
@@ -234,6 +242,8 @@ public class BlePlugin extends Plugin {
                 }
                 central = device;
                 mtu = 23;
+                stage("a device connected, waiting for it to subscribe");
+                watchSetup();
                 if (advertiser != null && advertising != null) advertiser.stopAdvertising(advertising);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED && device.equals(central)) {
                 central = null;
@@ -261,6 +271,8 @@ public class BlePlugin extends Plugin {
         @Override
         public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId, BluetoothGattCharacteristic characteristic, boolean preparedWrite, boolean responseNeeded, int offset, byte[] value) {
             if (responseNeeded) server.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value);
+            // A device that is already sending is plainly connected, even if its subscription never reached us.
+            if (connecting != null && device.equals(central)) established();
             if (RX.equals(characteristic.getUuid()) && value != null) packet(value);
         }
 
@@ -313,7 +325,11 @@ public class BlePlugin extends Plugin {
         public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 mtu = 23;
-                g.requestMtu(WANT_MTU);
+                discovering = false;
+                stage("connected, asking for bigger packets");
+                watchSetup();
+                if (!g.requestMtu(WANT_MTU)) discover(g);
+                else main.postDelayed(() -> discover(g), MTU_WAIT_MS);
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 if (connecting != null) fail("Couldn’t connect to the other device");
                 else closed();
@@ -323,7 +339,7 @@ public class BlePlugin extends Plugin {
         @Override
         public void onMtuChanged(BluetoothGatt g, int newMtu, int status) {
             if (status == BluetoothGatt.GATT_SUCCESS) mtu = newMtu;
-            g.discoverServices();
+            discover(g);
         }
 
         @Override
@@ -339,10 +355,15 @@ public class BlePlugin extends Plugin {
                 fail("The other device is not running a matching version of Sticker Kit");
                 return;
             }
+            stage("subscribing to the other device");
             g.setCharacteristicNotification(notify, true);
             BluetoothGattDescriptor ccc = notify.getDescriptor(CCC);
+            if (ccc == null) {
+                fail("The other device is not running a matching version of Sticker Kit");
+                return;
+            }
             ccc.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-            g.writeDescriptor(ccc);
+            if (!g.writeDescriptor(ccc)) fail("Couldn’t subscribe to the other device");
         }
 
         @Override
@@ -363,6 +384,37 @@ public class BlePlugin extends Plugin {
             writeDone(status == BluetoothGatt.GATT_SUCCESS);
         }
     };
+
+    // ---- Progress and timeouts -------------------------------------------------------------------------------
+
+    /** Tells the page where setup is, so a stuck connection shows exactly which step it stopped at. */
+    private void stage(String text) {
+        stage = text;
+        JSObject event = new JSObject();
+        event.put("text", text);
+        notifyListeners("stage", event);
+    }
+
+    /** A link exists but setup never finishes: say where it stopped instead of waiting for the page's timeout. */
+    private void watchSetup() {
+        unwatchSetup();
+        setupWatchdog = () -> {
+            if (connecting != null) fail("Bluetooth connected but setup got stuck (" + stage + "). Turn Bluetooth off and on, keep the phones close, and try again.");
+        };
+        main.postDelayed(setupWatchdog, SETUP_MS);
+    }
+
+    private void unwatchSetup() {
+        if (setupWatchdog != null) main.removeCallbacks(setupWatchdog);
+        setupWatchdog = null;
+    }
+
+    private void discover(BluetoothGatt g) {
+        if (discovering || g != gatt) return;
+        discovering = true;
+        stage("looking for the Sticker Kit service");
+        if (!g.discoverServices()) fail("Couldn’t look up services on the other device");
+    }
 
     // ---- Moving packets --------------------------------------------------------------------------------------
 
@@ -411,6 +463,8 @@ public class BlePlugin extends Plugin {
         PluginCall call = connecting;
         if (call == null) return;
         connecting = null;
+        unwatchSetup();
+        stage("connected");
         open = true;
         JSObject out = new JSObject();
         // What one write can carry: the link's MTU minus the 3 bytes of header Bluetooth adds.
@@ -434,6 +488,8 @@ public class BlePlugin extends Plugin {
     /** Shuts everything down. Safe to call at any time, and more than once. */
     private void stop(String reason) {
         open = false;
+        unwatchSetup();
+        discovering = false;
         if (scanner != null && scanning != null) {
             try {
                 scanner.stopScan(scanning);

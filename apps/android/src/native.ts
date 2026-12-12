@@ -57,6 +57,8 @@ export interface StickerBlePlugin {
   close(): Promise<void>;
   addListener(event: 'packet', listener: (event: { value: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'closed', listener: () => void): Promise<PluginListenerHandle>;
+  /** Where connection setup has got to, for the log. */
+  addListener(event: 'stage', listener: (event: { text: string }) => void): Promise<PluginListenerHandle>;
 }
 
 export const ShareReceiver = registerPlugin<ShareReceiverPlugin>('ShareReceiver');
