@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { MODES, accentColor, deviceIsDark, ensureContrast, onColor, type Mode, type ThemeChoice } from '../theme';
 import { ACCENT_PRESETS, CREDITS, DARK_THEMES, LIGHT_THEMES, findTheme, type Theme } from '../themes';
 import { PREVIEW_LABELS, PREVIEW_MODES } from '../collectionPreview';
-import { usePreviewSetting, useShuffle, useDetailsSetting, useMotionSetting, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
+import { usePreviewSetting, useShuffle, useDetailsSetting, useMotionSetting, usePackSettings, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 import { ShareSettings } from './ShareSettings';
@@ -51,6 +51,7 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
   const colorId = useId();
   const [motion, setMotion] = useMotionSetting();
   const [details, setDetails] = useDetailsSetting();
+  const [packs, setPacks, packSound, setPackSound] = usePackSettings();
   const [preview, setPreview] = usePreviewSetting();
   const [, shuffle] = useShuffle();
   const [svgSize, setSvgSize] = useSvgSizeSetting();
@@ -157,6 +158,25 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
             ))}
           </div>
           <p className="hint">Moving stickers rest on their first frame until you open them. Match device follows your phone or computer’s own setting.</p>
+        </section>
+
+        <section>
+          <h3>Opening new packs</h3>
+          <div className="chips" role="group" aria-label="Pack opening">
+            {(['on', 'off'] as const).map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={packs === id} onClick={() => setPacks(id)}>
+                {id === 'on' ? 'Open as a pack' : 'Just add them'}
+              </button>
+            ))}
+          </div>
+          <div className="chips" role="group" aria-label="Pack opening sound">
+            {(['off', 'on'] as const).map((id) => (
+              <button key={id} type="button" className="chip" aria-pressed={packSound === id} onClick={() => setPackSound(id)}>
+                {id === 'on' ? 'Sound on' : 'Silent'}
+              </button>
+            ))}
+          </div>
+          <p className="hint">Stickers sent to you arrive in a pack you tear open. Sound is off until you turn it on. Reduce motion shows the cards without the show.</p>
         </section>
 
         <section>

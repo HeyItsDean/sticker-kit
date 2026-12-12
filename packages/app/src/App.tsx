@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { exportBackup, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { AboutDialog } from './components/AboutDialog';
@@ -19,7 +19,8 @@ import { DRAG_TYPE, Tile, type Layout } from './components/Tile';
 import { MOVES, nextTile, type Move } from './gridKeys';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
-import { getDetails, outgoing, useMotionSetting, usePreviewSetting, useShuffle } from './settings';
+import { buildPack, emitPackOpened, packOpenedDetail, type Pack, type PackSource } from './packs/opening';
+import { getDetails, getPackOpening, outgoing, useMotionSetting, usePreviewSetting, useShuffle } from './settings';
 import { previewCapacity } from './collectionPreview';
 import { qualityOf } from './compress/qaClient';
 import { useTheme } from './useTheme';
@@ -43,6 +44,9 @@ interface Toast {
   undo?: Undo;
   action?: { label: string; run(): void };
 }
+
+// Loaded only the first time a pack is opened, so the animation costs nothing until then.
+const PackOpening = lazy(() => import('./components/PackOpening'));
 
 type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | null;
 
@@ -81,6 +85,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   // Set when the export comes from a collection, so the pack is named after it.
   const [exportPack, setExportPack] = useState<string | undefined>();
   const [sendIds, setSendIds] = useState<string[]>([]);
+  const [opening, setOpening] = useState<{ pack: Pack; preview: boolean } | null>(null);
   const [menu, setMenu] = useState(false);
   const [options, setOptions] = useState(false);
   const [styling, setStyling] = useState(false);
@@ -171,6 +176,28 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     [lib, notify],
   );
 
+  /** New stickers have arrived from someone: open them as a pack, or just announce them when opening is turned off. */
+  const receivePack = useCallback(
+    async (ids: string[], source: Exclude<PackSource, 'preview'>) => {
+      const found = (await Promise.all(ids.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s && s.deletedAt === null && !s.mergedInto);
+      if (!found.length) return;
+      const pack = buildPack(found, source);
+      if (getPackOpening() === 'off') emitPackOpened(packOpenedDetail(pack, false));
+      else setOpening({ pack, preview: false });
+    },
+    [lib],
+  );
+
+  const previewPack = useCallback(
+    async (collectionIds: string[]) => {
+      const lists = await Promise.all(collectionIds.map((id) => lib.list({ view: { type: 'collection', id } })));
+      const seen = new Set<string>();
+      const stickers = lists.flat().filter((s) => !seen.has(s.id) && !!seen.add(s.id));
+      if (stickers.length) setOpening({ pack: buildPack(stickers, 'preview'), preview: true });
+    },
+    [lib],
+  );
+
   const addPicked = useCallback(
     async (picked: Picked[], collectionId?: string, unreadable: IncomingProblem[] = []) => {
       const options = { ...(collectionId && { collectionId }), keepMetadata: getDetails() === 'keep' };
@@ -179,6 +206,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       );
       report.skipped.push(...unreadable);
       setProgress('');
+      // A pack file someone shared arrives as a pack to open. A single picture just gets added.
+      if (report.added.length && picked.some(({ file }) => /\.zip$/i.test(file.name) || file.type === 'application/zip')) void receivePack(report.added, 'bundle');
       // A new still picture can be cut out straight away. It is an offer on the message, never a question in the way.
       const records = (await Promise.all(report.added.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s);
       const moving = records.filter((s) => s.animated).length;
@@ -1084,8 +1113,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Dialog>
       )}
 
-      {dialog === 'send' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'send', ids: sendIds }} onClose={() => setDialog(null)} />}
-      {dialog === 'receive' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'receive' }} onClose={() => setDialog(null)} />}
+      {dialog === 'send' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'send', ids: sendIds }} onPreview={(ids) => void previewPack(ids)} onClose={() => setDialog(null)} />}
+      {dialog === 'receive' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'receive' }} onReceived={(ids, source) => void receivePack(ids, source)} onClose={() => setDialog(null)} />}
 
       {dialog === 'add-to' && (
         <Dialog
@@ -1141,7 +1170,24 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         />
       )}
 
-      {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onClose={() => setDialog(null)} />}
+      {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onReceived={(ids, source) => void receivePack(ids, source)} onClose={() => setDialog(null)} />}
+
+      {opening && (
+        <Suspense fallback={null}>
+          <PackOpening
+            lib={lib}
+            pack={opening.pack}
+            preview={opening.preview}
+            onOpened={emitPackOpened}
+            onAddToCollection={(ids) => {
+              setSelected(new Set(ids));
+              setOpening(null);
+              setDialog('add-to');
+            }}
+            onClose={() => setOpening(null)}
+          />
+        </Suspense>
+      )}
 
       {dialog === 'appearance' && <AppearanceSheet choice={themeChoice} onChange={changeTheme} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
