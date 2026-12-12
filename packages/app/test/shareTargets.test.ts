@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { DEFAULT_SHARE, SHARE_IDS, chooseDelivery, readShareChoice, shownPlatforms } from '../src/shareTargets';
 import { platformById } from '../src/platforms/profiles';
+import { BRAND_PATHS } from '../src/brandIcons';
 
 describe('share buttons choice', () => {
   test('starts with the four main chat apps on, in order', () => {
@@ -9,6 +10,10 @@ describe('share buttons choice', () => {
 
   test('every id is a real, listed platform', () => {
     for (const id of SHARE_IDS) expect(platformById(id), id).toBeTruthy();
+  });
+
+  test('every button has a logo glyph on a 24 px grid', () => {
+    for (const id of SHARE_IDS) expect(BRAND_PATHS[id], id).toMatch(/^M[\d.\- ]/);
   });
 
   test('keeps the order and what is off', () => {

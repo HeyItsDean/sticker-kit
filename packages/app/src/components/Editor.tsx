@@ -21,6 +21,7 @@ import {
 import { OutlineControls, Swatches } from './OutlineControls';
 import { ReshapePanel, type ReshapeSection } from './ReshapePanel';
 import { naturalRatio, shapeOutline, type ShapeSpec } from '../shapes';
+import { NO_ZOOM, cropZoom, zoomStyle } from '../cropZoom';
 import { fromRecipe, isPlain, previewSize, renderPicture, toRecipe, type PictureEdit } from '../recipe';
 import { toPngBytes } from '../edit';
 import { findSubject, warmUp } from '../cutout/ai';
@@ -246,11 +247,20 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
     if (cutting && method === 'subject') warmUp();
   }, [cutting, method]);
 
+  // While cropping, the stage zooms in on the kept part. It holds still during a drag and settles on the new crop at the end.
+  const [dragging, setDragging] = useState(false);
+  const [aim, setAim] = useState(edit.crop);
+  useEffect(() => {
+    if (!dragging) setAim(edit.crop);
+  }, [dragging, edit.crop]);
+
   const view = useMemo(() => {
     if (!shown || !room.w || !room.h) return { w: 0, h: 0 };
     const scale = Math.min(room.w / shown.width, room.h / shown.height);
     return { w: Math.floor(shown.width * scale), h: Math.floor(shown.height * scale) };
   }, [shown, room]);
+
+  const zoom = useMemo(() => (cropping ? cropZoom(aim, view, room) : NO_ZOOM), [cropping, aim, view, room]);
 
   useEffect(() => {
     const target = canvas.current;
@@ -270,6 +280,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
 
   const begin = (kind: 'move' | Corner | 'text' | 'shape') => (event: ReactPointer) => {
     event.preventDefault();
+    setDragging(true);
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { kind, start: point(event), origin: edit.crop, text: { x: edit.text.x, y: edit.text.y }, shape: { x: edit.shape.x, y: edit.shape.y } };
   };
@@ -308,6 +319,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
 
   const release = () => {
     drag.current = null;
+    setDragging(false);
   };
 
   // -------- Cutout: every method ends by changing the mask, and every change can be undone.
@@ -487,7 +499,7 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
         {problem && !full && <p className="error stage-message">{problem}</p>}
         {!shown && !problem && <p className="stage-message">Opening…</p>}
         {shown && (
-          <div className="stage-picture" style={{ width: view.w, height: view.h }}>
+          <div className="stage-picture" style={{ width: view.w, height: view.h, transform: zoomStyle(zoom) }}>
             <canvas ref={canvas} aria-label="Preview" />
             {tool === 'compress' && compare === 'after' && afterUrl && <img className="stage-after" src={afterUrl} alt="The result, as it will be saved" />}
             {cropping && (

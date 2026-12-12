@@ -1,6 +1,7 @@
 import { platformById } from '../platforms/profiles';
 import { useShareSetting } from '../settings';
 import { buttonLabel } from '../shareTargets';
+import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { useReorder } from './useReorder';
 
@@ -22,6 +23,7 @@ export function ShareSettings() {
             <div key={id} role="listitem" ref={sorter.register(id)} className={['share-setting', sorter.dragging === id && 'dragging'].filter(Boolean).join(' ')}>
               <label>
                 <input type="checkbox" checked={on} onChange={() => toggle(id)} />
+                <BrandIcon id={id} />
                 <span>{buttonLabel(platform)}</span>
               </label>
               <button

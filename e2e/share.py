@@ -54,9 +54,12 @@ with sync_playwright() as p:
     page.locator(".grid .tile").first.click()
     row = page.locator(".share-row")
     expect(row).to_be_visible()
-    names = [t.strip() for t in row.locator(".share-chip").all_inner_texts()]
-    assert [n.split()[-1] for n in names] == ["WhatsApp", "Telegram", "Signal", "Discord"], names
-    ok(f"the viewer shows the default buttons: {names}")
+    chips = row.locator(".share-chip")
+    names = [c.get_attribute("aria-label") for c in chips.all()]
+    assert names == ["WhatsApp", "Telegram", "Signal", "Discord"], names
+    assert all(t.strip() == "" for t in chips.all_inner_texts()), "buttons are icon-only"
+    assert all(c.locator("svg path").count() == 1 for c in chips.all()), "each shows a logo"
+    ok(f"the viewer shows the default icon buttons: {names}")
     page.screenshot(path=str(out / "share-1-viewer.png"))
 
     row.get_by_role("button", name="Signal").click()
@@ -80,7 +83,8 @@ with sync_playwright() as p:
     page.screenshot(path=str(out / "share-2-settings.png"))
     page.reload()
     page.locator(".grid .tile").first.click()
-    shown = [n.split()[-1] for n in page.locator(".share-row .share-chip").all_inner_texts()]
+    expect(page.locator(".share-row .share-chip").first).to_be_visible()
+    shown = [c.get_attribute("aria-label") for c in page.locator(".share-row .share-chip").all()]
     assert shown == ["LINE", "WhatsApp", "Telegram", "Signal"], shown
     ok(f"settings kept after a reload: {shown}")
     page.screenshot(path=str(out / "share-3-viewer-reordered.png"))

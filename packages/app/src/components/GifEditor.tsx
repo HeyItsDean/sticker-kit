@@ -10,6 +10,7 @@ import { frameAtAny, type Rendered } from '../compress/pipeline';
 import { useLeave, useObjectUrl } from '../hooks';
 import { BackgroundPreview } from './BackgroundPreview';
 import { Icon, type IconName } from './Icon';
+import { NO_ZOOM, cropZoom, zoomStyle } from '../cropZoom';
 import { ReshapePanel, type ReshapeSection } from './ReshapePanel';
 import { applyShapeLayer, buildShapeLayer, naturalRatio, shapeOutline, type ShapeSpec } from '../shapes';
 import { MovingControls, SizeReadout } from './CompressPanel';
@@ -203,6 +204,14 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     return { w: Math.floor(shownW * scale), h: Math.floor(shownH * scale) };
   }, [size[0], room, shownW, shownH]);
 
+  // While cropping, the stage zooms in on the kept part. It holds still during a drag and settles on the new crop at the end.
+  const [dragging, setDragging] = useState(false);
+  const [aim, setAim] = useState(edit.crop);
+  useEffect(() => {
+    if (!dragging) setAim(edit.crop);
+  }, [dragging, edit.crop]);
+  const zoom = useMemo(() => (cropping ? cropZoom(aim, view, room) : NO_ZOOM), [cropping, aim, view, room]);
+
   useEffect(() => {
     const target = canvas.current;
     const frame = preview?.frames[head];
@@ -229,6 +238,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const begin = (kind: 'move' | Corner | 'shape') => (event: ReactPointer) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
     drag.current = { kind, start: point(event), origin: edit.crop, shape: { x: edit.shape.x, y: edit.shape.y } };
   };
   const track = (event: ReactPointer) => {
@@ -241,6 +251,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   };
   const release = () => {
     drag.current = null;
+    setDragging(false);
   };
   const chooseRatio = (next: number | null) => {
     setRatio(next);
@@ -431,7 +442,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         {problem && !ready && <p className="error stage-message">{problem}</p>}
         {!ready && !problem && <p className="stage-message">Opening…</p>}
         {ready && (
-          <div className="stage-picture" style={{ width: view.w, height: view.h }}>
+          <div className="stage-picture" style={{ width: view.w, height: view.h, transform: zoomStyle(zoom) }}>
             <canvas
               ref={canvas}
               aria-label={playing ? 'Preview, playing. Tap to pause.' : 'Preview, paused. Tap to play.'}
