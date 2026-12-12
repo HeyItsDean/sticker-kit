@@ -3182,37 +3182,48 @@ input,
 }
 .share-chip {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 14px 0 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 50%;
   background: var(--panel);
   color: var(--ink);
-  font: inherit;
-  font-size: 0.875rem;
   cursor: pointer;
+  transition:
+    background var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
+}
+.share-chip:active {
+  transform: scale(0.94);
 }
 .share-chip:disabled {
   opacity: 0.6;
   cursor: default;
 }
+.share-chip[aria-busy='true'] {
+  opacity: 1;
+  background: var(--sunken);
+}
+.share-chip[aria-busy='true'] svg {
+  animation: share-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes share-pulse {
+  from {
+    opacity: 0.35;
+  }
+}
 .share-chip:focus-visible {
   outline: 2px solid var(--cut);
   outline-offset: 2px;
 }
-.share-dot {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--cut);
-  color: var(--on-cut);
+.brand-icon {
+  display: block;
+}
+.brand-fallback {
   font-weight: 700;
-  font-size: 0.8125rem;
 }
 .share-settings {
   position: relative;
@@ -3259,4 +3270,127 @@ input,
 .sheet button.share-grip:focus-visible {
   outline: 2px solid var(--cut);
   border-radius: 8px;
+}
+
+/* Editor panels: pills stay small and on one line. A row that still doesn't fit scrolls sideways (snapping, with a soft fade at the
+   edge that has more) instead of wrapping and making the whole panel taller. */
+@property --fade-l {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-r {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes fade-left {
+  to {
+    --fade-l: 28px;
+  }
+}
+@keyframes fade-right {
+  from {
+    --fade-r: 28px;
+  }
+  to {
+    --fade-r: 0px;
+  }
+}
+
+.editor-panel .chips,
+.editor-panel .shape-tabs,
+.editor-panel .swatches,
+.editor-panel .tools-row {
+  flex-wrap: nowrap;
+  gap: 6px;
+  /* Room for a focus ring and a picked swatch's outline, which a scrolling row would otherwise cut off. */
+  padding: 3px 4px;
+  margin-inline: -4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 4px;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+}
+
+@supports (animation-timeline: scroll()) {
+  .editor-panel .chips,
+  .editor-panel .shape-tabs,
+  .editor-panel .swatches,
+  .editor-panel .tools-row {
+    animation:
+      fade-left linear both,
+      fade-right linear both;
+    animation-timeline: scroll(self x), scroll(self x);
+    animation-range: 0 40px, calc(100% - 40px) 100%;
+  }
+}
+
+.editor-panel .chips::-webkit-scrollbar,
+.editor-panel .shape-tabs::-webkit-scrollbar,
+.editor-panel .swatches::-webkit-scrollbar,
+.editor-panel .tools-row::-webkit-scrollbar {
+  display: none;
+}
+
+:root .editor-panel .chip {
+  flex: none;
+  min-height: 34px;
+  padding: 0 var(--s3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  scroll-snap-align: start;
+}
+
+/* The four parts of Reshape share the row between them. */
+.editor-panel .shape-tabs .chip {
+  flex: 1 0 auto;
+}
+
+:root .editor-panel .swatch {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  scroll-snap-align: start;
+}
+
+.editor-panel .tools-row .button {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  scroll-snap-align: start;
+}
+
+:root .editor-panel .tools-row .button {
+  min-height: 40px;
+  padding-inline: var(--s3);
+}
+
+.turn-button {
+  min-height: 48px;
+}
+
+/* Six tools fit across the narrowest phone. */
+.editor-tools button {
+  flex: 1 0 52px;
+  scroll-snap-align: start;
+}
+
+/* The crop's size readout and its Apply button share a line, so the panel stays short. */
+.crop-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.crop-footer .hint {
+  flex: 1;
+}
+
+:root .editor-panel .crop-footer .button {
+  flex: none;
+  min-height: 40px;
+  padding-inline: var(--s4);
 }

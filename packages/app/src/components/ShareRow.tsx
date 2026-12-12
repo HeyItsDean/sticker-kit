@@ -7,6 +7,7 @@ import { makeFor } from '../platforms/export';
 import { limitLabel, formatName, type Platform } from '../platforms/profiles';
 import { buttonLabel, chooseDelivery, shownPlatforms } from '../shareTargets';
 import { useShareSetting } from '../settings';
+import { BrandIcon } from './BrandIcon';
 import { makeRunner, type Runner } from '../shrink/run';
 
 interface Props {
@@ -79,11 +80,17 @@ export function ShareRow({ lib, device, sticker, notify, onSent }: Props) {
   return (
     <div className="share-row" role="group" aria-label="Send to">
       {shown.map((platform) => (
-        <button key={platform.id} type="button" className="share-chip" disabled={!!busy} aria-busy={busy === platform.id} onClick={() => void go(platform)}>
-          <span className={`share-dot ${platform.id}`} aria-hidden="true">
-            {buttonLabel(platform).slice(0, 1)}
-          </span>
-          <span>{busy === platform.id ? 'Making…' : buttonLabel(platform)}</span>
+        <button
+          key={platform.id}
+          type="button"
+          className="share-chip"
+          disabled={!!busy}
+          aria-busy={busy === platform.id}
+          aria-label={busy === platform.id ? `Making it for ${buttonLabel(platform)}` : buttonLabel(platform)}
+          title={buttonLabel(platform)}
+          onClick={() => void go(platform)}
+        >
+          <BrandIcon id={platform.id} />
         </button>
       ))}
     </div>

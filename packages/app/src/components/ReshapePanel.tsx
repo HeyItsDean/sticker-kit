@@ -142,10 +142,16 @@ export function ReshapePanel({ section, onSection, shape, onShape, ratio, onRati
               </button>
             ))}
           </div>
-          <p className="hint">
-            Drag the box or its corners.{size && <span> {size}</span>}
-            {chosen && ' The shape shows inside the box.'}
-          </p>
+          <div className="crop-footer">
+            <p className="hint">
+              Drag the box or its corners.{size && <span> {size}</span>}
+              {chosen && ' The shape shows inside the box.'}
+            </p>
+            <button type="button" className="button primary" onClick={() => onSection('shape')}>
+              <Icon name="check" />
+              <span>Apply</span>
+            </button>
+          </div>
         </>
       )}
 
