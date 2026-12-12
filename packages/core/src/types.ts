@@ -1,4 +1,5 @@
 import type { Ext, Mime } from './media';
+import type { Hop } from './journey';
 import type { StickerMeta } from './meta';
 
 // Records carry `updatedAt` and `deletedAt` instead of being removed, so that
@@ -38,6 +39,8 @@ export interface Sticker extends StickerMeta {
   /** Hash of the untouched original file, when this sticker is an edit of one. `hash` is then the edited result. */
   source?: string;
   recipe?: Recipe;
+  /** Where it has been: an anonymous, opt-in trail of countries. See journey.ts. Never put into picture files. */
+  journey?: Hop[];
   tags: string[];
   favorite: boolean;
   createdAt: number;
