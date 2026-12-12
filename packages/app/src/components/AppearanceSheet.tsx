@@ -5,6 +5,7 @@ import { PREVIEW_LABELS, PREVIEW_MODES } from '../collectionPreview';
 import { usePreviewSetting, useShuffle, useDetailsSetting, useMotionSetting, useSvgSizeSetting, type Details, type Motion, type SvgSizeChoice } from '../settings';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
+import { ShareSettings } from './ShareSettings';
 
 const MOTION_LABELS: Record<Motion, string> = { system: 'Match device', reduce: 'Reduce motion' };
 const DETAILS_LABELS: Record<Details, string> = { remove: 'Remove', keep: 'Keep' };
@@ -143,6 +144,8 @@ export function AppearanceSheet({ choice, onChange, onClose }: Props) {
           </div>
           <p className="hint">How many stickers each collection shows. A grid is rows by columns, so 2 × 3 is two rows of three. Scatter piles them up across the folder; Shuffle deals them again.</p>
         </section>
+
+        <ShareSettings />
 
         <section>
           <h3>Motion</h3>

@@ -2,11 +2,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { inspectMedia, stripMetadata } from '@stickerkit/core';
 import { PREVIEW_MODES, type PreviewMode } from './collectionPreview';
+import { DEFAULT_SHARE, readShareChoice, type ShareChoice } from './shareTargets';
 
 const MOTION = 'sticker-kit.motion';
 const DETAILS = 'sticker-kit.photo-details';
 const SVG_SIZE = 'sticker-kit.svg-size';
 const PREVIEW = 'sticker-kit.collection-preview';
+const SHARE = 'sticker-kit.share-targets';
 
 export type Motion = 'system' | 'reduce';
 export type Details = 'remove' | 'keep';
@@ -35,11 +37,17 @@ let svgSize: SvgSizeChoice = '1024';
 let preview: PreviewMode = '2x2';
 // Not kept: the scattered look is dealt afresh each time the app opens, and again whenever Shuffle is pressed.
 let shuffle = String(Math.floor(Math.random() * 1_000_000_000));
+let share: ShareChoice = DEFAULT_SHARE;
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   details = read(DETAILS, 'remove', ['remove', 'keep']);
   svgSize = read(SVG_SIZE, '1024', ['512', '1024', '2048']);
   preview = read(PREVIEW, '2x2', PREVIEW_MODES);
+  try {
+    share = readShareChoice(JSON.parse(memory.get(SHARE) ?? localStorage.getItem(SHARE) ?? 'null'));
+  } catch {
+    share = readShareChoice(null);
+  }
   listeners.forEach((l) => l());
 };
 if (typeof window !== 'undefined') {
@@ -86,6 +94,12 @@ export function useShuffle(): readonly [string, () => void] {
       listeners.forEach((l) => l());
     }, []),
   ] as const;
+}
+
+/** Which platform buttons the sticker details show, and in what order. */
+export function useShareSetting(): readonly [ShareChoice, (next: ShareChoice) => void] {
+  const value = useSyncExternalStore(subscribe, () => share, () => DEFAULT_SHARE);
+  return [value, useCallback((next: ShareChoice) => write(SHARE, JSON.stringify(next)), [])] as const;
 }
 
 export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {

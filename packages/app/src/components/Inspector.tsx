@@ -10,6 +10,7 @@ import { NEUTRAL_GIF } from '../gifedit';
 import { useLeave, useObjectUrl } from '../hooks';
 import { ACTION_LABELS, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
 import { Icon } from './Icon';
+import { ShareRow } from './ShareRow';
 import { DRAG_TYPE } from './Tile';
 
 interface Props {
@@ -21,6 +22,8 @@ interface Props {
   onDelete(): void;
   onEdit(): void;
   onExport(): void;
+  /** Called after a sticker went out through a platform button. */
+  onSent(): void;
   onDragged(): void;
   onClose(): void;
   /** Says something short, with a way back where there is one. */
@@ -30,7 +33,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onDelete, onEdit, onExport, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onDelete, onEdit, onExport, onSent, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -200,6 +203,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
           <Icon name="edit" />
         </button>
       </div>
+      {!isVideo && record && <ShareRow lib={lib} device={platform} sticker={record} notify={notify} onSent={onSent} />}
       {!isVideo && (
         <button type="button" className="button convert-button" disabled={!file} onClick={onExport}>
           <Icon name="share" />

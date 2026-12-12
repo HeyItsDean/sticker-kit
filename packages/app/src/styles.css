@@ -3037,6 +3037,7 @@ input,
   object-fit: contain;
   display: block;
   pointer-events: none;
+}
 
 /* Shape picker */
 
@@ -3097,4 +3098,97 @@ input,
   text-align: right;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Platform buttons in a sticker's details */
+.share-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  margin-top: 8px;
+  scrollbar-width: none;
+}
+.share-row::-webkit-scrollbar {
+  display: none;
+}
+.share-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.share-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.share-chip:focus-visible {
+  outline: 2px solid var(--cut);
+  outline-offset: 2px;
+}
+.share-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--cut);
+  color: var(--on-cut);
+  font-weight: 700;
+  font-size: 0.8125rem;
+}
+.share-settings {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sheet .share-setting {
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 4px 0 8px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.sheet .share-setting.dragging {
+  z-index: 2;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+}
+.sheet .share-setting label {
+  display: flex;
+  width: auto;
+  font-size: 1rem;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-height: 44px;
+}
+.sheet button.share-grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  touch-action: none;
+  cursor: grab;
+}
+.sheet button.share-grip:focus-visible {
+  outline: 2px solid var(--cut);
+  border-radius: 8px;
 }
