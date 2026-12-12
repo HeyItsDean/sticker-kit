@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { emitJourney } from '../journey/events';
+import { receiveJourney, sendJourney } from '../journey/track';
 import { receiveCollections, runSync, sendCollections, type Library, type Offer, type SyncProgress, type SyncReport } from '@stickerkit/core';
 import { makeCode, normalizeCode, pairingPayload } from '../sync/code';
 import { qrImage } from '../sync/qr';
@@ -257,7 +259,8 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: 
         const l = await open(undefined, 0);
         onConnected(l);
         try {
-          const result = await sendCollections(lib, l.transport, mode.ids);
+          const result = await sendCollections(lib, l.transport, mode.ids, { journey: sendJourney() });
+          if (result.accepted) emitJourney({ type: 'shared', count: result.stickers });
           setPhase({ step: 'sent', message: result.accepted ? 'Sent.' : 'The other device said no thanks.' });
           finished = true;
         } finally {
@@ -267,11 +270,17 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: 
         const l = await open(undefined, 0);
         onConnected(l);
         try {
-          const got = await receiveCollections(lib, l.transport, (offer) => {
-            setPhase({ step: 'offer', offer });
-            return new Promise<boolean>((resolve) => (answer.current = resolve));
-          });
+          const got = await receiveCollections(
+            lib,
+            l.transport,
+            (offer) => {
+              setPhase({ step: 'offer', offer });
+              return new Promise<boolean>((resolve) => (answer.current = resolve));
+            },
+            receiveJourney(),
+          );
           const added = got?.report.added.length ?? 0;
+          emitJourney({ type: 'received', count: added });
           setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
           finished = true;
         } finally {
