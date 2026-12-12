@@ -1,5 +1,5 @@
 // The few places the rest of the app touches journeys. Each does nothing unless the person has turned them on.
-import { appendHop, newHop, removeHops, type Hop, type HopKind, type Library } from '@stickerkit/core';
+import { appendHop, exportBackup, newHop, prepareShare, removeHops, type Hop, type HopKind, type Library } from '@stickerkit/core';
 import { getJourney, rememberHop, setJourney } from './store';
 
 /** A fresh hop for the person's own place, or null when journeys are off. The id is noted so they can take it back. */
@@ -35,4 +35,10 @@ export async function clearMyHops(lib: Library): Promise<number> {
   const removed = await removeHops(lib, mine);
   setJourney((s) => ({ ...s, mine: [] }));
   return removed;
+}
+
+/** Collections as a file to hand to someone: same rules as a live send (hop added, trails dropped where journeys are off). */
+export async function exportToShare(lib: Library, collectionIds: string[]): Promise<Uint8Array> {
+  const { sending: _sending, ...rest } = await prepareShare(lib, collectionIds, sendJourney());
+  return exportBackup(lib, { collectionIds, ...rest });
 }

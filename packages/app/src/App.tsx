@@ -38,7 +38,7 @@ import {
 import { describeStill, makeStill } from './still';
 import { useUpdates } from './updates';
 import { emitJourney } from './journey/events';
-import { startTrails } from './journey/track';
+import { exportToShare, startTrails } from './journey/track';
 import { useBadgeWatcher } from './journey/watch';
 import type { JourneyTab } from './components/JourneyScreen';
 
@@ -438,7 +438,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     try {
       const names = collections.filter((c) => ids.includes(c.id)).map((c) => c.name);
       const label = names.length === 1 ? names[0].replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'collection' : 'collections';
-      const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportBackup(lib, { collectionIds: ids }), 'application/zip');
+      const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportToShare(lib, ids), 'application/zip');
       if (message) notify(message);
     } catch (error) {
       notify(`Couldn’t export: ${reason(error)}.`);

@@ -25,22 +25,29 @@ export interface SendOptions {
   journey?: { hop?: Hop | null; quietCollections?: readonly string[]; off?: boolean };
 }
 
-export async function sendCollections(lib: Library, transport: Transport, collectionIds: string[], options: SendOptions = {}): Promise<SendResult> {
-  const names = (await lib.collections()).filter((c) => collectionIds.includes(c.id)).map((c) => c.name);
-  if (!names.length) throw new Error('Choose at least one collection to send');
-  const journey = options.journey;
+/**
+ * Gets collections ready to go to someone else: adds the "shared" hop where journeys allow, and says what the export
+ * should do about trails. Used by every way of handing collections to another person, not only the live send.
+ */
+export async function prepareShare(lib: Library, collectionIds: string[], journey: SendOptions['journey']) {
   const quiet = journey?.quietCollections ?? [];
   const sending = new Set<string>();
   for (const id of collectionIds) for (const s of await lib.list({ view: { type: 'collection', id } })) sending.add(s.id);
   if (journey?.hop && !journey.off) {
-    const open = collectionIds.filter((id) => !quiet.includes(id));
     const ids = new Set<string>();
-    for (const id of open) for (const s of await lib.list({ view: { type: 'collection', id } })) ids.add(s.id);
+    for (const id of collectionIds.filter((c) => !quiet.includes(c))) for (const s of await lib.list({ view: { type: 'collection', id } })) ids.add(s.id);
     // A sticker also in a quiet collection being sent stays quiet.
     for (const id of quiet) for (const s of await lib.list({ view: { type: 'collection', id } })) ids.delete(s.id);
     await appendHop(lib, [...ids], journey.hop);
   }
-  const bytes = await exportBackup(lib, { collectionIds, journey: !journey?.off, quietCollections: quiet.filter((id) => collectionIds.includes(id)) });
+  return { sending, journey: !journey?.off, quietCollections: quiet.filter((id) => collectionIds.includes(id)) };
+}
+
+export async function sendCollections(lib: Library, transport: Transport, collectionIds: string[], options: SendOptions = {}): Promise<SendResult> {
+  const names = (await lib.collections()).filter((c) => collectionIds.includes(c.id)).map((c) => c.name);
+  if (!names.length) throw new Error('Choose at least one collection to send');
+  const { sending, ...exportOptions } = await prepareShare(lib, collectionIds, options.journey);
+  const bytes = await exportBackup(lib, { collectionIds, ...exportOptions });
   await transport.send({ type: 'offer', names, size: bytes.length });
   const reply = await transport.receive();
   if (reply.type !== 'reply') throw new Error(`Send out of step: got ${reply.type}`);
