@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Library, Undo } from '@stickerkit/core';
-import { ASPECTS, SIZES, dragCorner, editedName, largestRect, moveRect, type Corner, type Rect } from '../edit';
+import { SIZES, dragCorner, editedName, largestRect, moveRect, type Corner, type Rect } from '../edit';
 import { GIF_LOOPS, GIF_SPEEDS, applyGifSettings } from '../gif';
 import { NEUTRAL_GIF, isNeutralGif, keptRange, normaliseGifEdit, onlyTiming, outputSize, playOrder, scaledDelay, type GifEdit } from '../gifedit';
 import { makeEncoder, type Encoder } from '../compress/client';
@@ -10,17 +10,16 @@ import { frameAtAny, type Rendered } from '../compress/pipeline';
 import { useLeave, useObjectUrl } from '../hooks';
 import { BackgroundPreview } from './BackgroundPreview';
 import { Icon, type IconName } from './Icon';
-import { ShapeControls } from './ShapeControls';
-import { applyShapeLayer, buildShapeLayer } from '../shapes';
+import { ReshapePanel, type ReshapeSection } from './ReshapePanel';
+import { applyShapeLayer, buildShapeLayer, naturalRatio, shapeOutline, type ShapeSpec } from '../shapes';
 import { MovingControls, SizeReadout } from './CompressPanel';
 
-type Tool = 'trim' | 'speed' | 'crop' | 'shape' | 'size' | 'compress' | 'still';
+type Tool = 'trim' | 'speed' | 'reshape' | 'size' | 'compress' | 'still';
 
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'trim', label: 'Trim', icon: 'clock' },
   { id: 'speed', label: 'Speed', icon: 'refresh' },
-  { id: 'crop', label: 'Crop', icon: 'crop' },
-  { id: 'shape', label: 'Shape', icon: 'shape' },
+  { id: 'reshape', label: 'Reshape', icon: 'crop' },
   { id: 'size', label: 'Size', icon: 'size' },
   { id: 'compress', label: 'Compress', icon: 'shrink' },
   { id: 'still', label: 'Still', icon: 'still' },
@@ -67,6 +66,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const [note, setNote] = useState('');
   const [edit, setEdit] = useState<GifEdit>(NEUTRAL_GIF);
   const [tool, setTool] = useState<Tool>('trim');
+  const [section, setSection] = useState<ReshapeSection>('crop');
   const [head, setHead] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [ratio, setRatio] = useState<number | null>(null);
@@ -189,7 +189,8 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     return () => clearTimeout(timer);
   }, [playing, preview, order, head, edit.speed]);
 
-  const cropping = tool === 'crop';
+  const cropping = tool === 'reshape' && section === 'crop';
+  const shaping = tool === 'reshape' && section !== 'crop' && edit.shape.id !== '';
   const crop = edit.crop;
   const size = preview?.frames[0] ? [preview.frames[0].width, preview.frames[0].height] : [0, 0];
   // The crop shows over the whole picture. Otherwise only the part that is kept is drawn.
@@ -220,20 +221,21 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   }, [preview, head, shownW, shownH, area.x, area.y, view.w, cropping, edit.shape]);
 
   // -------- Moving the crop
-  const drag = useRef<{ kind: 'move' | Corner; start: { x: number; y: number }; origin: Rect } | null>(null);
+  const drag = useRef<{ kind: 'move' | Corner | 'shape'; start: { x: number; y: number }; origin: Rect; shape: { x: number; y: number } } | null>(null);
   const point = (event: ReactPointer) => {
     const box = canvas.current!.getBoundingClientRect();
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
   };
-  const begin = (kind: 'move' | Corner) => (event: ReactPointer) => {
+  const begin = (kind: 'move' | Corner | 'shape') => (event: ReactPointer) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { kind, start: point(event), origin: edit.crop };
+    drag.current = { kind, start: point(event), origin: edit.crop, shape: { x: edit.shape.x, y: edit.shape.y } };
   };
   const track = (event: ReactPointer) => {
     const active = drag.current;
     if (!active || !size[0]) return;
     const now = point(event);
+    if (active.kind === 'shape') return;
     if (active.kind === 'move') patch({ crop: moveRect(active.origin, now.x - active.start.x, now.y - active.start.y) });
     else patch({ crop: dragCorner(active.origin, active.kind, { x: Math.min(1, Math.max(0, now.x)), y: Math.min(1, Math.max(0, now.y)) }, size[0], size[1], ratio) });
   };
@@ -245,10 +247,35 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     if (size[0]) patch({ crop: largestRect(next, size[0], size[1]) });
   };
 
+  /** Choosing a shape that keeps its proportions also squares the crop, so the picture isn't left with empty sides. */
+  const changeShape = (change: Partial<ShapeSpec>) => {
+    const next = { ...edit.shape, ...change };
+    const picked = change.id !== undefined && change.id !== '' && change.id !== edit.shape.id;
+    const untouched = crop.x === 0 && crop.y === 0 && crop.w === 1 && crop.h === 1;
+    if (picked && untouched && naturalRatio(next) === 1 && size[0]) {
+      patch({ shape: next, crop: largestRect(1, size[0], size[1]) });
+      setRatio(1);
+    } else patch({ shape: next });
+  };
+
+  const moveShape = (event: ReactPointer) => {
+    const active = drag.current;
+    if (!active || active.kind !== 'shape' || !size[0]) return;
+    const now = point(event);
+    const snap = (v: number) => (Math.abs(v - 0.5) < 0.025 ? 0.5 : Math.min(1, Math.max(0, v)));
+    patch({
+      shape: {
+        ...edit.shape,
+        x: snap(active.shape.x + ((now.x - active.start.x) * shownW) / Math.max(1, Math.round(size[0] * crop.w))),
+        y: snap(active.shape.y + ((now.y - active.start.y) * shownH) / Math.max(1, Math.round(size[1] * crop.h))),
+      },
+    });
+  };
+
   const choose = (tab: Tool) => {
     setTool(tab);
     setCompare('before');
-    if (tab === 'crop' || tab === 'still') setPlaying(false);
+    if (tab === 'reshape' || tab === 'still') setPlaying(false);
   };
   const scrub = (frame: number) => {
     setPlaying(false);
@@ -421,6 +448,11 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                   onPointerUp={release}
                   onPointerCancel={release}
                 >
+                  {edit.shape.id !== '' && size[0] > 0 && (
+                    <svg className="crop-shape" viewBox={`0 0 ${Math.round(size[0] * crop.w)} ${Math.round(size[1] * crop.h)}`} preserveAspectRatio="none" aria-hidden="true">
+                      <path d={shapeOutline(edit.shape, Math.round(size[0] * crop.w), Math.round(size[1] * crop.h))} fillRule="evenodd" />
+                    </svg>
+                  )}
                   {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                     <span
                       key={corner}
@@ -438,6 +470,9 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                   ))}
                 </div>
               </div>
+            )}
+            {shaping && (
+              <div className="shape-drag" aria-label="Drag to move the shape" onPointerDown={begin('shape')} onPointerMove={moveShape} onPointerUp={release} onPointerCancel={release} />
             )}
           </div>
         )}
@@ -513,20 +548,18 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
           </>
         )}
 
-        {tool === 'crop' && (
-          <>
-            <div className="chips" role="group" aria-label="Shape">
-              {ASPECTS.map((aspect) => (
-                <button key={aspect.label} type="button" className="chip" aria-pressed={ratio === aspect.ratio} onClick={() => chooseRatio(aspect.ratio)}>
-                  {aspect.label}
-                </button>
-              ))}
-            </div>
-            <p className="hint">{picture ? `${Math.round(crop.w * picture.width)} × ${Math.round(crop.h * picture.height)} px. Drag the box or its corners.` : ''}</p>
-          </>
+        {tool === 'reshape' && (
+          <ReshapePanel
+            section={section}
+            onSection={setSection}
+            shape={edit.shape}
+            onShape={changeShape}
+            ratio={ratio}
+            onRatio={chooseRatio}
+            size={picture ? `${Math.round(crop.w * picture.width)} × ${Math.round(crop.h * picture.height)} px` : undefined}
+            sample={preview?.frames[0]}
+          />
         )}
-
-        {tool === 'shape' && <ShapeControls value={edit.shape} onChange={(change) => patch({ shape: { ...edit.shape, ...change } })} />}
 
         {tool === 'size' && (
           <>

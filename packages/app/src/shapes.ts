@@ -6,7 +6,7 @@
 import { distances } from './outline';
 
 export type Pt = [number, number];
-export type ShapeCategory = 'basic' | 'stamps' | 'frames';
+export type ShapeCategory = 'cutouts' | 'fun' | 'stamps' | 'frames';
 export type ShapeFit = 'auto' | 'fill' | 'square';
 
 export interface ShapeSpec {
@@ -340,16 +340,114 @@ function plus(arm: number): Pt[] {
 const blob = (seed: number): Pt[] =>
   polar(120, (t) => 0.82 + 0.1 * Math.sin(2 * t + seed) + 0.07 * Math.sin(3 * t + 2 * seed) + 0.05 * Math.sin(5 * t + 3 * seed));
 
+
+const sparkle = (p: number): Pt[] =>
+  Array.from({ length: 160 }, (_, i) => {
+    const t = (i / 160) * TAU;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    return [Math.sign(c) * Math.abs(c) ** p, Math.sign(s) * Math.abs(s) ** p] as Pt;
+  });
+
+const bolt = (): Pt[] => rounded([[0.1, -1], [-0.6, 0.2], [-0.1, 0.2], [-0.3, 1], [0.6, -0.3], [0.1, -0.3], [0.5, -1]], 0.04);
+
+function ghost(): Pt[] {
+  const top = Array.from({ length: 41 }, (_, i) => {
+    const a = Math.PI + (Math.PI * i) / 40;
+    return [Math.cos(a) * 0.8, -0.1 + Math.sin(a) * 0.85] as Pt;
+  });
+  const feet: Pt[] = [];
+  const n = 4;
+  for (let k = 0; k < n; k++) {
+    const x0 = 0.8 - (1.6 * k) / n;
+    const x1 = 0.8 - (1.6 * (k + 1)) / n;
+    for (let j = 0; j <= 6; j++) {
+      const t = j / 6;
+      feet.push([x0 + (x1 - x0) * t, 0.95 - Math.sin(t * Math.PI) * 0.22]);
+    }
+  }
+  return [...top, ...feet];
+}
+
+const paw = (): Pt[][] => [
+  ellipse(0, 0.38, 0.58, 0.46, 60),
+  ellipse(-0.82, -0.12, 0.2, 0.3, 40),
+  ellipse(-0.3, -0.62, 0.22, 0.32, 40),
+  ellipse(0.3, -0.62, 0.22, 0.32, 40),
+  ellipse(0.82, -0.12, 0.2, 0.3, 40),
+];
+
+const cat = (): Pt[][] => [
+  ellipse(0, 0.12, 0.9, 0.78, 80),
+  [[-0.88, -0.05], [-0.8, -1], [-0.1, -0.55]],
+  [[0.88, -0.05], [0.8, -1], [0.1, -0.55]],
+];
+
+const bear = (): Pt[][] => [ellipse(0, 0.12, 0.8, 0.74, 80), ellipse(-0.62, -0.64, 0.3, 0.3, 40), ellipse(0.62, -0.64, 0.3, 0.3, 40)];
+
+const leaf = (): Pt[] => [...quad([0, -1], [1.15, -0.05], [0, 1], 24), ...quad([0, 1], [-1.15, -0.05], [0, -1], 24).slice(1, -1)];
+
+const pin = (): Pt[] => drop().map(([x, y]) => [x, -y] as Pt);
+
+const tag = (): Pt[] => rounded([[-1, -0.5], [0.5, -0.5], [1, 0], [0.5, 0.5], [-1, 0.5]], 0.1);
+
+const banner = (): Pt[] => [[-1, -0.45], [1, -0.45], [0.8, 0], [1, 0.45], [-1, 0.45], [-0.8, 0]];
+
+const arrow = (): Pt[] => rounded([[-1, -0.3], [0.1, -0.3], [0.1, -0.75], [1, 0], [0.1, 0.75], [0.1, 0.3], [-1, 0.3]], 0.06);
+
+const thought = (): Pt[][] => [...cloud().map((p) => p.map(([x, y]) => [x, y - 0.25] as Pt)), ellipse(-0.45, 0.78, 0.14, 0.11, 30), ellipse(-0.7, 1.0, 0.08, 0.06, 24)];
+
+const house = (): Pt[] => rounded([[-0.82, -0.08], [0, -0.95], [0.82, -0.08], [0.82, 0.9], [-0.82, 0.9]], 0.05);
+
+const gear = (n: number): Pt[] =>
+  polar(n * 16, (t) => 0.8 + 0.2 * clamp(Math.cos(n * t) * 2.5 + 0.4, 0, 1));
+
+const crown = (): Pt[] => rounded([[-1, 0.7], [-1, -0.6], [-0.5, 0.05], [0, -0.8], [0.5, 0.05], [1, -0.6], [1, 0.7]], 0.05);
+
+const dome = (): Pt[] => [
+  ...Array.from({ length: 61 }, (_, i) => {
+    const a = Math.PI + (Math.PI * i) / 60;
+    return [Math.cos(a), Math.sin(a)] as Pt;
+  }),
+];
+
+/** A rectangle with its two short ends zigzagged, like torn washi tape. */
+function tape(hw: number, hh: number, cell: number): Pt[] {
+  const n = Math.max(2, Math.round((2 * hh) / cell));
+  const amp = Math.min(hw * 0.25, cell * 0.5);
+  const right: Pt[] = [];
+  const left: Pt[] = [];
+  for (let i = 0; i <= n; i++) {
+    const y = -hh + (2 * hh * i) / n;
+    right.push([hw - (i % 2 === 0 ? 0 : amp), y]);
+    left.push([-hw + (i % 2 === 0 ? 0 : amp), hh - (y + hh)]);
+  }
+  return [...right, ...left];
+}
+
+/** A rectangle with its four corners cut off straight (a label), `cut` being the share of the shorter side. */
+const chamfered = (hw: number, hh: number, cut: number): Pt[] => {
+  const c = Math.min(cut * 2 * Math.min(hw, hh), hw, hh);
+  return [[-hw + c, -hh], [hw - c, -hh], [hw, -hh + c], [hw, hh - c], [hw - c, hh], [-hw + c, hh], [-hw, hh - c], [-hw, -hh + c]];
+};
+
+/** A scalloped circle: `n` round bumps. */
+const seal = (n: number): Pt[] => polar(n * 24, (t) => 0.9 + 0.1 * Math.abs(Math.cos((n * t) / 2)) ** 0.6);
+
+/** The picture window of a screen-like frame: a rounded rectangle inset by `inset` on each side, extra `top` and `bottom`. */
+const inset = (hw: number, hh: number, left: number, top: number, bottom: number, radius: number): Pt[] =>
+  rounded([[-hw + left, -hh + top], [hw - left, -hh + top], [hw - left, hh - bottom], [-hw + left, hh - bottom]], radius);
+
 const DEFS: ShapeDef[] = [
   // ---- Basic
-  { id: 'circle', label: 'Circle', category: 'basic', unit: true, fills: false, build: () => single(ellipse(0, 0, 1, 1, 120)) },
+  { id: 'circle', label: 'Circle', category: 'cutouts', unit: true, fills: false, build: () => single(ellipse(0, 0, 1, 1, 120)) },
   {
-    id: 'rounded', label: 'Rounded', category: 'basic', unit: false, fills: false,
+    id: 'rounded', label: 'Rounded', category: 'cutouts', unit: false, fills: false,
     param: { label: 'Corners', min: 0, max: 1, step: 0.01, def: 0.28 },
     build: (p, hw, hh) => single(rounded(rect(hw, hh), p * Math.min(hw, hh))),
   },
   {
-    id: 'squircle', label: 'Squircle', category: 'basic', unit: true, fills: false,
+    id: 'squircle', label: 'Squircle', category: 'cutouts', unit: true, fills: false,
     param: { label: 'Squareness', min: 2.5, max: 8, step: 0.1, def: 4 },
     build: (p) => single(Array.from({ length: 120 }, (_, i) => {
       const t = (i / 120) * TAU;
@@ -358,45 +456,65 @@ const DEFS: ShapeDef[] = [
       return [Math.sign(c) * Math.abs(c) ** (2 / p), Math.sign(s) * Math.abs(s) ** (2 / p)] as Pt;
     })),
   },
-  { id: 'pill', label: 'Pill', category: 'basic', unit: false, fills: true, build: (_p, hw, hh) => single(rounded(rect(hw, hh), Math.min(hw, hh))) },
+  { id: 'pill', label: 'Pill', category: 'cutouts', unit: false, fills: true, build: (_p, hw, hh) => single(rounded(rect(hw, hh), Math.min(hw, hh))) },
   {
-    id: 'triangle', label: 'Triangle', category: 'basic', unit: true, fills: false,
+    id: 'triangle', label: 'Triangle', category: 'cutouts', unit: true, fills: false,
     param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.12 },
     build: unitShape((p) => [rounded(regular(3), p)]),
   },
-  { id: 'diamond', label: 'Diamond', category: 'basic', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0 }, build: unitShape((p) => [rounded(regular(4), p)]) },
-  { id: 'pentagon', label: 'Pentagon', category: 'basic', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.08 }, build: unitShape((p) => [rounded(regular(5), p)]) },
-  { id: 'hexagon', label: 'Hexagon', category: 'basic', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.08 }, build: unitShape((p) => [rounded(regular(6), p)]) },
-  { id: 'octagon', label: 'Octagon', category: 'basic', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.04 }, build: unitShape((p) => [rounded(regular(8), p)]) },
+  { id: 'diamond', label: 'Diamond', category: 'cutouts', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0 }, build: unitShape((p) => [rounded(regular(4), p)]) },
+  { id: 'pentagon', label: 'Pentagon', category: 'cutouts', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.08 }, build: unitShape((p) => [rounded(regular(5), p)]) },
+  { id: 'hexagon', label: 'Hexagon', category: 'cutouts', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.08 }, build: unitShape((p) => [rounded(regular(6), p)]) },
+  { id: 'octagon', label: 'Octagon', category: 'cutouts', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.04 }, build: unitShape((p) => [rounded(regular(8), p)]) },
   {
-    id: 'star', label: 'Star', category: 'basic', unit: true, fills: false,
+    id: 'star', label: 'Star', category: 'fun', unit: true, fills: false,
     param: { label: 'Points', min: 3, max: 12, step: 1, def: 5 },
     build: unitShape((p) => [rounded(star(Math.round(p), p <= 4 ? 0.5 : 0.46), 0.04)]),
   },
   {
-    id: 'burst', label: 'Burst', category: 'basic', unit: true, fills: false,
+    id: 'burst', label: 'Burst', category: 'fun', unit: true, fills: false,
     param: { label: 'Points', min: 6, max: 32, step: 1, def: 16 },
     build: unitShape((p) => [star(Math.round(p), 0.74)]),
   },
   {
-    id: 'badge', label: 'Badge', category: 'basic', unit: true, fills: false,
+    id: 'badge', label: 'Badge', category: 'cutouts', unit: true, fills: false,
     param: { label: 'Teeth', min: 10, max: 48, step: 1, def: 24 },
     build: unitShape((p) => [rounded(star(Math.round(p), 0.91), 0.02)]),
   },
   {
-    id: 'flower', label: 'Flower', category: 'basic', unit: true, fills: false,
+    id: 'flower', label: 'Flower', category: 'fun', unit: true, fills: false,
     param: { label: 'Petals', min: 3, max: 12, step: 1, def: 6 },
     build: unitShape((p) => [polar(160, (t) => 0.72 + 0.28 * Math.cos(Math.round(p) * t))]),
   },
-  { id: 'heart', label: 'Heart', category: 'basic', unit: true, fills: false, build: unitShape(() => [heart()]) },
-  { id: 'plus', label: 'Plus', category: 'basic', unit: true, fills: false, param: { label: 'Arm width', min: 0.2, max: 0.7, step: 0.01, def: 0.36 }, build: unitShape((p) => [plus(p)]) },
-  { id: 'moon', label: 'Moon', category: 'basic', unit: true, fills: false, param: { label: 'Bite', min: 0.35, max: 1.2, step: 0.01, def: 0.62 }, build: unitShape((p) => [moon(p)]) },
-  { id: 'drop', label: 'Drop', category: 'basic', unit: true, fills: false, build: unitShape(() => [drop()]) },
-  { id: 'cloud', label: 'Cloud', category: 'basic', unit: true, fills: false, build: unitShape(() => cloud()) },
-  { id: 'bubble', label: 'Speech', category: 'basic', unit: true, fills: false, build: unitShape(() => bubble()) },
-  { id: 'shield', label: 'Shield', category: 'basic', unit: true, fills: false, build: unitShape(() => [shield()]) },
-  { id: 'arch', label: 'Arch', category: 'basic', unit: true, fills: false, build: unitShape(() => [arch()]) },
-  { id: 'blob', label: 'Blob', category: 'basic', unit: true, fills: false, param: { label: 'Shuffle', min: 1, max: 12, step: 1, def: 3 }, build: unitShape((p) => [blob(p)]) },
+  { id: 'heart', label: 'Heart', category: 'fun', unit: true, fills: false, build: unitShape(() => [heart()]) },
+  { id: 'plus', label: 'Plus', category: 'cutouts', unit: true, fills: false, param: { label: 'Arm width', min: 0.2, max: 0.7, step: 0.01, def: 0.36 }, build: unitShape((p) => [plus(p)]) },
+  { id: 'moon', label: 'Moon', category: 'fun', unit: true, fills: false, param: { label: 'Bite', min: 0.35, max: 1.2, step: 0.01, def: 0.62 }, build: unitShape((p) => [moon(p)]) },
+  { id: 'drop', label: 'Drop', category: 'fun', unit: true, fills: false, build: unitShape(() => [drop()]) },
+  { id: 'cloud', label: 'Cloud', category: 'fun', unit: true, fills: false, build: unitShape(() => cloud()) },
+  { id: 'bubble', label: 'Speech', category: 'fun', unit: true, fills: false, build: unitShape(() => bubble()) },
+  { id: 'shield', label: 'Shield', category: 'cutouts', unit: true, fills: false, build: unitShape(() => [shield()]) },
+  { id: 'arch', label: 'Arch', category: 'cutouts', unit: true, fills: false, build: unitShape(() => [arch()]) },
+  { id: 'blob', label: 'Blob', category: 'cutouts', unit: true, fills: false, param: { label: 'Shuffle', min: 1, max: 12, step: 1, def: 3 }, build: unitShape((p) => [blob(p)]) },
+
+  { id: 'ellipse', label: 'Oval', category: 'cutouts', unit: true, fills: true, build: () => single(ellipse(0, 0, 1, 1, 120)) },
+  { id: 'kite', label: 'Kite', category: 'cutouts', unit: true, fills: false, param: { label: 'Rounding', min: 0, max: 0.8, step: 0.01, def: 0.05 }, build: unitShape((p) => [rounded([[0, -1], [0.7, -0.2], [0, 1], [-0.7, -0.2]], p)]) },
+  { id: 'slant', label: 'Slant', category: 'cutouts', unit: true, fills: true, param: { label: 'Lean', min: 0.1, max: 0.8, step: 0.01, def: 0.4 }, build: (p) => single([[-1 + p, -1], [1, -1], [1 - p, 1], [-1, 1]]) },
+  { id: 'dome', label: 'Dome', category: 'cutouts', unit: true, fills: true, build: unitShape(() => [dome()]) },
+  { id: 'sparkle', label: 'Sparkle', category: 'fun', unit: true, fills: false, param: { label: 'Pinch', min: 1.6, max: 5, step: 0.1, def: 3 }, build: unitShape((p) => [sparkle(p)]) },
+  { id: 'bolt', label: 'Bolt', category: 'fun', unit: true, fills: false, build: unitShape(() => [bolt()]) },
+  { id: 'ghost', label: 'Ghost', category: 'fun', unit: true, fills: false, build: unitShape(() => [ghost()]) },
+  { id: 'paw', label: 'Paw', category: 'fun', unit: true, fills: false, build: unitShape(() => paw()) },
+  { id: 'cat', label: 'Cat', category: 'fun', unit: true, fills: false, build: unitShape(() => cat()) },
+  { id: 'bear', label: 'Bear', category: 'fun', unit: true, fills: false, build: unitShape(() => bear()) },
+  { id: 'crown', label: 'Crown', category: 'fun', unit: true, fills: false, build: unitShape(() => [crown()]) },
+  { id: 'leaf', label: 'Leaf', category: 'fun', unit: true, fills: false, build: unitShape(() => [leaf()]) },
+  { id: 'pin', label: 'Pin', category: 'fun', unit: true, fills: false, build: unitShape(() => [pin()]) },
+  { id: 'thought', label: 'Thought', category: 'fun', unit: true, fills: false, build: unitShape(() => thought()) },
+  { id: 'tag', label: 'Tag', category: 'fun', unit: true, fills: false, build: unitShape(() => [tag()]) },
+  { id: 'banner', label: 'Banner', category: 'fun', unit: true, fills: true, build: unitShape(() => [banner()]) },
+  { id: 'arrow', label: 'Arrow', category: 'fun', unit: true, fills: false, build: unitShape(() => [arrow()]) },
+  { id: 'house', label: 'House', category: 'fun', unit: true, fills: false, build: unitShape(() => [house()]) },
+  { id: 'gear', label: 'Gear', category: 'fun', unit: true, fills: false, param: { label: 'Teeth', min: 5, max: 16, step: 1, def: 9 }, build: unitShape((p) => [gear(Math.round(p))]) },
 
   // ---- Stamps and tickets. Teeth counts are along the longer side; the teeth are the same size all round.
   {
@@ -442,6 +560,31 @@ const DEFS: ShapeDef[] = [
     param: { label: 'Teeth', min: 8, max: 40, step: 1, def: 22 },
     look: { rim: 0.07, rimColor: '#ffffff', line: true },
     build: (p) => single(polar(400, (t) => 1 - 0.07 * (0.5 + 0.5 * Math.cos(Math.round(p) * t)) ** 6)),
+  },
+
+  {
+    id: 'seal', label: 'Seal', category: 'stamps', unit: true, fills: false,
+    param: { label: 'Scallops', min: 8, max: 40, step: 1, def: 20 },
+    look: { rim: 0.05, rimColor: '#f5efe0', line: true },
+    build: (p) => single(seal(Math.round(p))),
+  },
+  {
+    id: 'label', label: 'Label', category: 'stamps', unit: false, fills: true,
+    param: { label: 'Corner cut', min: 0.05, max: 0.45, step: 0.01, def: 0.2 },
+    look: { rim: 0.045, rimColor: '#f5efe0', line: true },
+    build: (p, hw, hh) => single(chamfered(hw, hh, p)),
+  },
+  {
+    id: 'diecut', label: 'Die-cut', category: 'stamps', unit: false, fills: true,
+    param: { label: 'Corners', min: 0.05, max: 1, step: 0.01, def: 0.3 },
+    look: { rim: 0.04, rimColor: '#ffffff' },
+    build: (p, hw, hh) => single(rounded(rect(hw, hh), p * Math.min(hw, hh))),
+  },
+  {
+    id: 'tape', label: 'Tape', category: 'stamps', unit: false, fills: true,
+    param: { label: 'Teeth', min: 4, max: 30, step: 1, def: 12 },
+    look: { rim: 0, line: false },
+    build: (p, hw, hh) => single(tape(hw, hh, (2 * hh) / p)),
   },
 
   // ---- Frames
@@ -510,12 +653,73 @@ const DEFS: ShapeDef[] = [
       return { polys: [rect(hw, hh)], window: [rect(hw, hh - band)], dots };
     },
   },
+  {
+    id: 'instax', label: 'Instant', category: 'frames', unit: false, fills: true,
+    param: { label: 'Border', min: 0.03, max: 0.1, step: 0.005, def: 0.05 },
+    look: { rimColor: '#ffffff' },
+    build: (p, hw, hh) => {
+      const t = p * 2 * Math.min(hw, hh);
+      return { polys: [rounded(rect(hw, hh), t * 0.5)], window: [rect(hw - t, hh - t * 2.6).map(([x, y]) => [x, y - t * 0.8] as Pt)] };
+    },
+  },
+  {
+    id: 'phone', label: 'Phone', category: 'frames', unit: false, fills: true,
+    param: { label: 'Bezel', min: 0.03, max: 0.1, step: 0.005, def: 0.05 },
+    look: { rimColor: '#111111' },
+    build: (p, hw, hh) => {
+      const t = p * 2 * Math.min(hw, hh);
+      const r = Math.min(hw, hh) * 0.28;
+      return { polys: [rounded(rect(hw, hh), r)], window: [inset(hw, hh, t, t * 1.7, t * 1.7, r * 0.55)], dots: [ellipse(0, -hh + t * 0.85, t * 0.28, t * 0.28, 24)] };
+    },
+  },
+  {
+    id: 'tv', label: 'Old TV', category: 'frames', unit: false, fills: true,
+    param: { label: 'Bezel', min: 0.04, max: 0.14, step: 0.005, def: 0.08 },
+    look: { rimColor: '#7a4a21' },
+    build: (p, hw, hh) => {
+      const t = p * 2 * Math.min(hw, hh);
+      return { polys: [rounded(rect(hw, hh), Math.min(hw, hh) * 0.22)], window: [inset(hw, hh, t, t, t, Math.min(hw, hh) * 0.16)] };
+    },
+  },
+  {
+    id: 'browser', label: 'Browser', category: 'frames', unit: false, fills: true,
+    param: { label: 'Bar', min: 0.08, max: 0.22, step: 0.005, def: 0.13 },
+    look: { rimColor: '#111111' },
+    build: (p, hw, hh) => {
+      const bar = p * 2 * Math.min(hw, hh);
+      const r = bar * 0.16;
+      const dots = [0, 1, 2].map((i) => ellipse(-hw + bar * (0.6 + i * 0.5), -hh + bar / 2, r, r, 20));
+      return { polys: [rounded(rect(hw, hh), bar * 0.3)], window: [inset(hw, hh, bar * 0.12, bar, bar * 0.12, bar * 0.1)], dots };
+    },
+  },
+  {
+    id: 'cinema', label: 'Cinema', category: 'frames', unit: false, fills: true,
+    param: { label: 'Bars', min: 0.06, max: 0.3, step: 0.005, def: 0.14 },
+    look: { rimColor: '#111111' },
+    build: (p, hw, hh) => ({ polys: [rect(hw, hh)], window: [rect(hw, hh - Math.min(p * 2 * hh, hh * 0.8))] }),
+  },
+  {
+    id: 'comic', label: 'Comic', category: 'frames', unit: false, fills: true,
+    look: { rim: 0.045, rimColor: '#111111', mat: 0, line: false },
+    build: (_p, hw, hh) => single(rounded(rect(hw, hh), Math.min(hw, hh) * 0.04)),
+  },
+  {
+    id: 'heartframe', label: 'Heart frame', category: 'frames', unit: true, fills: false,
+    look: { rim: 0.05, rimColor: '#ff4fa3', mat: 0.03, matColor: '#ffffff', line: true },
+    build: unitShape(() => [heart()]),
+  },
+  {
+    id: 'hexframe', label: 'Hex frame', category: 'frames', unit: true, fills: false,
+    look: { rim: 0.055, rimColor: '#c9a227', mat: 0.03, matColor: '#f5efe0', line: true },
+    build: unitShape(() => [rounded(regular(6), 0.06)]),
+  },
 ];
 
 export const SHAPES: readonly { id: string; label: string; category: ShapeCategory }[] = DEFS.map(({ id, label, category }) => ({ id, label, category }));
 
 export const SHAPE_CATEGORIES: { id: ShapeCategory; label: string }[] = [
-  { id: 'basic', label: 'Basic' },
+  { id: 'cutouts', label: 'Cutouts' },
+  { id: 'fun', label: 'Fun' },
   { id: 'stamps', label: 'Stamps' },
   { id: 'frames', label: 'Frames' },
 ];
@@ -831,6 +1035,39 @@ export function applyShapeLayer(rgba: Uint8ClampedArray, layer: ShapeLayer): voi
 export function shaper(spec: ShapeSpec, width: number, height: number): ((rgba: Uint8ClampedArray) => void) | null {
   const layer = buildShapeLayer(spec, width, height);
   return layer ? (rgba) => applyShapeLayer(rgba, layer) : null;
+}
+
+
+/** Ready-made borders for any shape: how thick, what colour, whether there is a mat or a fine line. */
+export const BORDER_LOOKS: { id: string; label: string; look: Required<Look> }[] = [
+  { id: 'none', label: 'None', look: { rim: 0, rimColor: '#ffffff', mat: 0, matColor: '#f5efe0', line: false } },
+  { id: 'sticker', label: 'Sticker', look: { rim: 0.035, rimColor: '#ffffff', mat: 0, matColor: '#f5efe0', line: false } },
+  { id: 'paper', label: 'Paper', look: { rim: 0.05, rimColor: '#f5efe0', mat: 0, matColor: '#f5efe0', line: true } },
+  { id: 'ink', label: 'Ink', look: { rim: 0.03, rimColor: '#111111', mat: 0, matColor: '#f5efe0', line: false } },
+  { id: 'gold', label: 'Gold', look: { rim: 0.05, rimColor: '#c9a227', mat: 0.03, matColor: '#f5efe0', line: true } },
+  { id: 'wood', label: 'Wood', look: { rim: 0.07, rimColor: '#7a4a21', mat: 0, matColor: '#f5efe0', line: true } },
+  { id: 'mat', label: 'Mounted', look: { rim: 0.02, rimColor: '#111111', mat: 0.06, matColor: '#ffffff', line: false } },
+  { id: 'pop', label: 'Pop', look: { rim: 0.045, rimColor: '#ff4fa3', mat: 0.025, matColor: '#ffd400', line: false } },
+];
+
+/** The looks that fit the spec's border exactly, so one can be shown as chosen. */
+export const lookOf = (spec: Pick<ShapeSpec, 'rim' | 'rimColor' | 'mat' | 'matColor' | 'line'>): string | undefined =>
+  BORDER_LOOKS.find(({ look }) => look.rim === spec.rim && look.mat === spec.mat && look.line === spec.line && (look.rim === 0 || look.rimColor === spec.rimColor) && (look.mat === 0 || look.matColor === spec.matColor))?.id;
+
+/** The width-to-height of the box a shape wants, or null when it stretches to whatever the picture is. */
+export function naturalRatio(spec: Pick<ShapeSpec, 'id' | 'fit'>): number | null {
+  const def = BY_ID.get(spec.id);
+  if (!def) return null;
+  const fill = spec.fit === 'fill' || (spec.fit === 'auto' && def.fills);
+  return fill ? null : 1;
+}
+
+/** An SVG path (in the picture's own pixels) of what is kept and what is cut away, to draw over the crop. */
+export function shapeOutline(spec: ShapeSpec, width: number, height: number): string {
+  const g = shapeGeometry(spec, width, height);
+  if (!g) return '';
+  const draw = (list: Pt[][]) => list.map((p) => `M${p.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}Z`).join('');
+  return `M0 0H${width}V${height}H0Z` + draw(g.window ?? g.polys);
 }
 
 /** An SVG path of the shape in a −1…1 box, for the picker. */

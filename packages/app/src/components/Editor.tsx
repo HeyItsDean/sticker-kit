@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Library, Undo } from '@stickerkit/core';
 import {
-  ASPECTS,
   NEUTRAL_EDIT,
   SIZES,
   dragCorner,
@@ -11,14 +10,17 @@ import {
   moveRect,
   render,
   turned,
+  turnEdit,
   turnedSize,
   type Corner,
   type Edit,
   type Rect,
   type Source,
+  type TurnAction,
 } from '../edit';
 import { OutlineControls, Swatches } from './OutlineControls';
-import { ShapeControls } from './ShapeControls';
+import { ReshapePanel, type ReshapeSection } from './ReshapePanel';
+import { naturalRatio, shapeOutline, type ShapeSpec } from '../shapes';
 import { fromRecipe, isPlain, previewSize, renderPicture, toRecipe, type PictureEdit } from '../recipe';
 import { toPngBytes } from '../edit';
 import { findSubject, warmUp } from '../cutout/ai';
@@ -39,7 +41,7 @@ function pixelsOf2(canvas: HTMLCanvasElement) {
   return { rgba: data.data, width: data.width, height: data.height };
 }
 
-export type Tool = 'cutout' | 'crop' | 'shape' | 'rotate' | 'text' | 'outline' | 'size' | 'compress';
+export type Tool = 'cutout' | 'reshape' | 'text' | 'outline' | 'size' | 'compress';
 type Method = 'subject' | 'edges' | 'colour' | 'brush';
 
 const METHODS: { id: Method; label: string }[] = [
@@ -51,9 +53,7 @@ const METHODS: { id: Method; label: string }[] = [
 
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'cutout', label: 'Cutout', icon: 'cutout' },
-  { id: 'crop', label: 'Crop', icon: 'crop' },
-  { id: 'shape', label: 'Shape', icon: 'shape' },
-  { id: 'rotate', label: 'Turn', icon: 'rotate' },
+  { id: 'reshape', label: 'Reshape', icon: 'crop' },
   { id: 'text', label: 'Text', icon: 'text' },
   { id: 'outline', label: 'Outline', icon: 'outline' },
   { id: 'size', label: 'Size', icon: 'size' },
@@ -83,13 +83,14 @@ interface Props {
   startTool?: Tool;
 }
 
-export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' }: Props) {
+export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshape' }: Props) {
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
   const [full, setFull] = useState<ImageBitmap>();
   const [problem, setProblem] = useState('');
   const [edit, setEdit] = useState<Edit>(NEUTRAL_EDIT);
   const [tool, setTool] = useState<Tool>(startTool);
+  const [section, setSection] = useState<ReshapeSection>('crop');
   const [method, setMethod] = useState<Method>('subject');
   // What the cutout removes, at the preview's size. null until something is cut. Earlier versions are kept for Undo.
   const [mask, setMask] = useState<Mask | null>(null);
@@ -226,7 +227,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
   }, [preview]);
 
   // While cropping, the whole turned picture shows with the crop drawn over it. Otherwise the finished result shows.
-  const cropping = tool === 'crop';
+  const cropping = tool === 'reshape' && section === 'crop';
+  const shaping = tool === 'reshape' && section !== 'crop' && edit.shape.id !== '';
   const cutting = tool === 'cutout';
   // The picture with the cutout applied. Every other tool works on this, so they see what will be saved.
   const cut = useMemo<Source | undefined>(
@@ -259,17 +261,17 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
   }, [shown, view.w]);
 
   // -------- Pointer work on the picture: moving the crop, and moving the text.
-  const drag = useRef<{ kind: 'move' | Corner | 'text'; start: { x: number; y: number }; origin: Rect; text: { x: number; y: number } } | null>(null);
+  const drag = useRef<{ kind: 'move' | Corner | 'text' | 'shape'; start: { x: number; y: number }; origin: Rect; text: { x: number; y: number }; shape: { x: number; y: number } } | null>(null);
 
   const point = (event: ReactPointer) => {
     const box = canvas.current!.getBoundingClientRect();
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
   };
 
-  const begin = (kind: 'move' | Corner | 'text') => (event: ReactPointer) => {
+  const begin = (kind: 'move' | Corner | 'text' | 'shape') => (event: ReactPointer) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { kind, start: point(event), origin: edit.crop, text: { x: edit.text.x, y: edit.text.y } };
+    drag.current = { kind, start: point(event), origin: edit.crop, text: { x: edit.text.x, y: edit.text.y }, shape: { x: edit.shape.x, y: edit.shape.y } };
   };
 
   const track = (event: ReactPointer) => {
@@ -278,6 +280,18 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
     const now = point(event);
     if (active.kind === 'move') {
       patch({ crop: moveRect(active.origin, now.x - active.start.x, now.y - active.start.y) });
+    } else if (active.kind === 'shape') {
+      // The stage shows the finished picture, so a drag on it is turned into a share of the kept part.
+      const keptW = Math.max(1, Math.round(edit.crop.w * (cut ? turnedSize(cut.width, cut.height, edit.turns)[0] : 1)));
+      const keptH = Math.max(1, Math.round(edit.crop.h * (cut ? turnedSize(cut.width, cut.height, edit.turns)[1] : 1)));
+      const snap = (v: number) => (Math.abs(v - 0.5) < 0.025 ? 0.5 : Math.min(1, Math.max(0, v)));
+      patch({
+        shape: {
+          ...edit.shape,
+          x: snap(active.shape.x + ((now.x - active.start.x) * shown.width) / keptW),
+          y: snap(active.shape.y + ((now.y - active.start.y) * shown.height) / keptH),
+        },
+      });
     } else if (active.kind === 'text') {
       patch({
         text: {
@@ -351,10 +365,22 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
     setPast(past.slice(0, -1));
   };
 
-  const turn = (change: Partial<Edit>) => {
-    // The crop is measured against the turned picture, so it starts over.
-    patch({ ...change, crop: NEUTRAL_EDIT.crop });
-    setRatio(null);
+  /** Turns and flips as the person sees them. The crop turns with the picture, and so does its shape. */
+  const turn = (action: TurnAction) => {
+    patch(turnEdit(edit, action));
+    if (action === 'left' || action === 'right') setRatio((r) => (r ? 1 / r : r));
+  };
+
+  /** Choosing a shape that keeps its proportions also squares the crop, so the picture isn't left with empty sides. */
+  const changeShape = (change: Partial<ShapeSpec>) => {
+    const next = { ...edit.shape, ...change };
+    const picked = change.id !== undefined && change.id !== '' && change.id !== edit.shape.id;
+    const untouched = edit.crop.x === 0 && edit.crop.y === 0 && edit.crop.w === 1 && edit.crop.h === 1;
+    if (picked && untouched && naturalRatio(next) === 1 && cut) {
+      const [tw, th] = turnedSize(cut.width, cut.height, edit.turns);
+      patch({ shape: next, crop: largestRect(1, tw, th) });
+      setRatio(1);
+    } else patch({ shape: next });
   };
 
   const chooseRatio = (next: number | null) => {
@@ -415,6 +441,8 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
 
   const crop = edit.crop;
   const [turnedW, turnedH] = full ? turnedSize(full.width, full.height, edit.turns) : [0, 0];
+  // What the crop keeps, in the preview's pixels, for drawing the shape inside the crop box.
+  const keptSize: [number, number] = cut ? (([w, h]) => [Math.max(1, Math.round(crop.w * w)), Math.max(1, Math.round(crop.h * h))] as [number, number])(turnedSize(cut.width, cut.height, edit.turns)) : [0, 0];
   const cropPixels = full ? `${Math.round(crop.w * turnedW)} × ${Math.round(crop.h * turnedH)}` : '';
 
   return (
@@ -472,6 +500,11 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
                   onPointerUp={release}
                   onPointerCancel={release}
                 >
+                  {edit.shape.id !== '' && keptSize[0] > 0 && (
+                    <svg className="crop-shape" viewBox={`0 0 ${keptSize[0]} ${keptSize[1]}`} preserveAspectRatio="none" aria-hidden="true">
+                      <path d={shapeOutline(edit.shape, keptSize[0], keptSize[1])} fillRule="evenodd" />
+                    </svg>
+                  )}
                   {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                     <span
                       key={corner}
@@ -489,6 +522,16 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
                   ))}
                 </div>
               </div>
+            )}
+            {shaping && (
+              <div
+                className="shape-drag"
+                aria-label="Drag to move the shape"
+                onPointerDown={begin('shape')}
+                onPointerMove={track}
+                onPointerUp={release}
+                onPointerCancel={release}
+              />
             )}
             {cutting && (method === 'colour' || method === 'brush') && (
               <div
@@ -634,46 +677,18 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
           </>
         )}
 
-        {tool === 'crop' && (
-          <>
-            <div className="chips" role="group" aria-label="Shape">
-              {ASPECTS.map((aspect) => (
-                <button
-                  key={aspect.label}
-                  type="button"
-                  className="chip"
-                  aria-pressed={ratio === aspect.ratio}
-                  onClick={() => chooseRatio(aspect.ratio)}
-                >
-                  {aspect.label}
-                </button>
-              ))}
-            </div>
-            <p className="hint">
-              Drag the corners or the box. {cropPixels && <span>{cropPixels} px</span>}
-            </p>
-          </>
-        )}
-
-        {tool === 'rotate' && (
-          <div className="tools-row">
-            <button type="button" className="button" onClick={() => turn({ turns: ((edit.turns + 3) % 4) as Edit['turns'] })}>
-              <span className="flip-x"><Icon name="rotate" /></span>
-              <span>Turn left</span>
-            </button>
-            <button type="button" className="button" onClick={() => turn({ turns: ((edit.turns + 1) % 4) as Edit['turns'] })}>
-              <Icon name="rotate" />
-              <span>Turn right</span>
-            </button>
-            <button type="button" className="button" aria-pressed={edit.flipH} onClick={() => turn({ flipH: !edit.flipH })}>
-              <Icon name="flip" />
-              <span>Flip across</span>
-            </button>
-            <button type="button" className="button" aria-pressed={edit.flipV} onClick={() => turn({ flipV: !edit.flipV })}>
-              <span className="turn-quarter"><Icon name="flip" /></span>
-              <span>Flip down</span>
-            </button>
-          </div>
+        {tool === 'reshape' && (
+          <ReshapePanel
+            section={section}
+            onSection={setSection}
+            shape={edit.shape}
+            onShape={changeShape}
+            ratio={ratio}
+            onRatio={chooseRatio}
+            size={cropPixels && `${cropPixels} px`}
+            onTurn={turn}
+            sample={cut}
+          />
         )}
 
         {tool === 'text' && (
@@ -701,8 +716,6 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'crop' 
             {edit.text.value.trim() && <p className="hint">Drag on the picture to move the words.</p>}
           </>
         )}
-
-        {tool === 'shape' && <ShapeControls value={edit.shape} onChange={(change) => patch({ shape: { ...edit.shape, ...change } })} />}
 
         {tool === 'outline' && <OutlineControls value={edit} onChange={patch} />}
 

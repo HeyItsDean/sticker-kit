@@ -9,6 +9,7 @@ import {
   isNeutral,
   largestRect,
   moveRect,
+  turnEdit,
   outlinePadding,
   turnedSize,
 } from '../src/edit';
@@ -118,5 +119,55 @@ describe('names and colours', () => {
     expect(contrastOf('#ffffff')).toBe('#000000');
     expect(contrastOf('#111111')).toBe('#ffffff');
     expect(contrastOf('#ffd400')).toBe('#000000');
+  });
+});
+
+describe('turning keeps the crop', () => {
+  const crop = { x: 0.1, y: 0.2, w: 0.5, h: 0.3 };
+  const base = { turns: 0 as const, flipH: false, flipV: false, crop };
+
+  test('four turns right come back to where they began', () => {
+    let e: typeof base = base;
+    for (let i = 0; i < 4; i++) e = turnEdit(e, 'right');
+    expect(e.turns).toBe(0);
+    expect(e.crop.x).toBeCloseTo(crop.x);
+    expect(e.crop.y).toBeCloseTo(crop.y);
+    expect(e.crop.w).toBeCloseTo(crop.w);
+    expect(e.crop.h).toBeCloseTo(crop.h);
+  });
+
+  test('turning left undoes turning right', () => {
+    const back = turnEdit(turnEdit(base, 'right'), 'left');
+    expect(back.turns).toBe(0);
+    expect(back.crop.x).toBeCloseTo(crop.x);
+    expect(back.crop.y).toBeCloseTo(crop.y);
+  });
+
+  test('swaps the crop sides and keeps it inside the picture', () => {
+    const r = turnEdit(base, 'right').crop;
+    expect(r.w).toBeCloseTo(0.3);
+    expect(r.h).toBeCloseTo(0.5);
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.y + r.h).toBeLessThanOrEqual(1.000001);
+  });
+
+  test('flips mirror the crop with the picture, whichever way the picture is turned', () => {
+    const across = turnEdit(base, 'flipH');
+    expect(across.flipH).toBe(true);
+    expect(across.crop.x).toBeCloseTo(0.4);
+    const sideways = turnEdit({ ...base, turns: 1 }, 'flipH');
+    expect(sideways.flipV).toBe(true);
+    expect(sideways.flipH).toBe(false);
+    const down = turnEdit({ ...base, turns: 1 }, 'flipV');
+    expect(down.flipH).toBe(true);
+  });
+
+  test('shows the same part of the picture after turning (pixel check)', () => {
+    // Crop the right edge, turn right: the part kept is the bottom edge of the turned picture.
+    const edge = { ...base, crop: { x: 0.75, y: 0, w: 0.25, h: 1 } };
+    const r = turnEdit(edge, 'right').crop;
+    expect(r.y).toBeCloseTo(0.75);
+    expect(r.h).toBeCloseTo(0.25);
+    expect(r.w).toBeCloseTo(1);
   });
 });

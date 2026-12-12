@@ -37,7 +37,7 @@ def png_size(data: bytes):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = p.chromium.launch(executable_path="/opt/pw-browsers/chromium", args=["--no-sandbox"])
     context = browser.new_context(viewport={"width": 390, "height": 780}, has_touch=True, is_mobile=True, device_scale_factor=2)
     page = context.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -158,7 +158,6 @@ with sync_playwright() as p:
     page.screenshot(path=shots / "mobile-editor-crop.png")
 
     # turn, text, outline, size
-    page.get_by_role("button", name="Turn", exact=True).click()
     page.get_by_role("button", name="Turn right").click()
     page.get_by_role("button", name="Text", exact=True).click()
     page.get_by_label("Words on the sticker").fill("Hi!")
@@ -197,7 +196,6 @@ with sync_playwright() as p:
 
     # leaving with changes asks first
     open_editor(1)
-    page.get_by_role("button", name="Turn", exact=True).click()
     page.get_by_role("button", name="Turn left").click()
     page.get_by_role("button", name="Close editor").click()
     expect(page.get_by_text("Throw away your changes?")).to_be_visible()
@@ -239,7 +237,7 @@ with sync_playwright() as p:
     page.locator(".grid .tile").nth(0).click()
     page.get_by_role("button", name="Edit sticker").click()
     page.wait_for_timeout(450)
-    for name in ["Cutout", "Crop", "Turn", "Text", "Outline", "Size"]:
+    for name in ["Cutout", "Reshape", "Text", "Outline", "Size"]:
         b = page.locator(".editor-tools").get_by_role("button", name=name).bounding_box()
         assert b["x"] >= 0 and b["x"] + b["width"] <= 320.5 and b["height"] >= 44, (name, b)
     picture = page.locator(".stage-picture").bounding_box()

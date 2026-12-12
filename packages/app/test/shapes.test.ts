@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { applyShapeLayer, buildShapeLayer, isWindowed, normaliseShape, NO_SHAPE, previewPath, rasterise, shapeChoice, shapeDef, shapeGeometry, SHAPES, SHAPE_COLORS, shaper, type ShapeSpec, type Pt } from '../src/shapes';
+import { BORDER_LOOKS, applyShapeLayer, buildShapeLayer, isWindowed, lookOf, naturalRatio, shapeOutline, normaliseShape, NO_SHAPE, previewPath, rasterise, shapeChoice, shapeDef, shapeGeometry, SHAPES, SHAPE_COLORS, shaper, type ShapeSpec, type Pt } from '../src/shapes';
 import { NEUTRAL_EDIT, isNeutral } from '../src/edit';
 import { normaliseEdit } from '../src/recipe';
 import { NEUTRAL_GIF, isNeutralGif, normaliseGifEdit } from '../src/gifedit';
@@ -12,7 +12,7 @@ describe('shape library', () => {
   it('has plenty of shapes in three categories, each with a unique id', () => {
     expect(SHAPES.length).toBeGreaterThanOrEqual(35);
     expect(new Set(SHAPES.map((s) => s.id)).size).toBe(SHAPES.length);
-    for (const c of ['basic', 'stamps', 'frames'] as const) expect(SHAPES.filter((s) => s.category === c).length).toBeGreaterThanOrEqual(7);
+    for (const c of ['cutouts', 'fun', 'stamps', 'frames'] as const) expect(SHAPES.filter((s) => s.category === c).length).toBeGreaterThanOrEqual(7);
   });
 
   it('every shape makes sensible geometry at any picture shape, size and turn', () => {
@@ -217,6 +217,56 @@ describe('storing', () => {
       expect(shapeDef(id)).toBeTruthy();
       expect(previewPath(id).length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe('library growth and border looks', () => {
+  it('offers a big library in four groups', () => {
+    expect(SHAPES.length).toBeGreaterThanOrEqual(60);
+    for (const [c, n] of [['cutouts', 15], ['fun', 15], ['stamps', 10], ['frames', 14]] as const) expect(SHAPES.filter((s) => s.category === c).length, c).toBeGreaterThanOrEqual(n);
+  });
+
+  it('keeps every id that earlier versions could have stored', () => {
+    for (const id of ['circle', 'rounded', 'heart', 'postage', 'ticket', 'gallery', 'oval', 'porthole', 'polaroid', 'film']) expect(shapeDef(id), id).toBeTruthy();
+    expect(normaliseShape({ id: 'oval', size: 0.9 }).id).toBe('oval');
+  });
+
+  it('screen-like frames are windowed so their border is part of the shape', () => {
+    for (const id of ['phone', 'tv', 'browser', 'cinema', 'instax', 'polaroid', 'film']) expect(isWindowed(id), id).toBe(true);
+  });
+
+  it('every border look uses colours the picker offers and is shown as chosen once applied', () => {
+    const palette = new Set(SHAPE_COLORS.map((c) => c.value));
+    for (const { id, look } of BORDER_LOOKS) {
+      expect(palette.has(look.rimColor), id).toBe(true);
+      expect(palette.has(look.matColor), id).toBe(true);
+      expect(lookOf({ ...NO_SHAPE, ...look }), id).toBe(id);
+    }
+  });
+
+  it('a border look fits any shape: it draws a border round a cut-out', () => {
+    const gold = BORDER_LOOKS.find((l) => l.id === 'gold')!.look;
+    const plain = buildShapeLayer(spec('star'), 120, 120)!;
+    const framed = buildShapeLayer(spec('star', gold), 120, 120)!;
+    expect(plain.paint).toBeNull();
+    expect(framed.paint).not.toBeNull();
+    expect(Array.from(framed.paint!).some((v, i) => i % 4 === 3 && v > 0)).toBe(true);
+  });
+
+  it('says which shapes keep their proportions, so the crop can be squared for them', () => {
+    expect(naturalRatio(spec('circle'))).toBe(1);
+    expect(naturalRatio(spec('heart'))).toBe(1);
+    expect(naturalRatio(spec('postage'))).toBeNull();
+    expect(naturalRatio(spec('phone'))).toBeNull();
+    expect(naturalRatio(spec('circle', { fit: 'fill' }))).toBeNull();
+    expect(naturalRatio(NO_SHAPE)).toBeNull();
+  });
+
+  it('draws the shape over the crop as a path that dims what is cut away', () => {
+    expect(shapeOutline(NO_SHAPE, 100, 100)).toBe('');
+    const path = shapeOutline(spec('paw'), 200, 150);
+    expect(path.startsWith('M0 0H200V150H0Z')).toBe(true);
+    expect(path.length).toBeGreaterThan(80);
   });
 });
 
