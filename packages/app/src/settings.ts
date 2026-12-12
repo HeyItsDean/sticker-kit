@@ -7,7 +7,6 @@ const MOTION = 'sticker-kit.motion';
 const DETAILS = 'sticker-kit.photo-details';
 const SVG_SIZE = 'sticker-kit.svg-size';
 const PREVIEW = 'sticker-kit.collection-preview';
-const SHUFFLE = 'sticker-kit.collection-shuffle';
 
 export type Motion = 'system' | 'reduce';
 export type Details = 'remove' | 'keep';
@@ -16,16 +15,6 @@ export type SvgSizeChoice = '512' | '1024' | '2048';
 
 const listeners = new Set<() => void>();
 const memory = new Map<string, string>();
-
-function readText(key: string): string {
-  const kept = memory.get(key);
-  if (kept !== undefined) return kept;
-  try {
-    return localStorage.getItem(key) ?? '0';
-  } catch {
-    return '0';
-  }
-}
 
 function read<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   let saved: string | null | undefined = memory.get(key);
@@ -44,14 +33,13 @@ let motion: Motion = 'system';
 let details: Details = 'remove';
 let svgSize: SvgSizeChoice = '1024';
 let preview: PreviewMode = '2x2';
-let shuffle = '0';
+// Not kept: the scattered look is dealt afresh each time the app opens, and again whenever Shuffle is pressed.
+let shuffle = String(Math.floor(Math.random() * 1_000_000_000));
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   details = read(DETAILS, 'remove', ['remove', 'keep']);
   svgSize = read(SVG_SIZE, '1024', ['512', '1024', '2048']);
   preview = read(PREVIEW, '2x2', PREVIEW_MODES);
-  const saved = readText(SHUFFLE);
-  shuffle = /^\d{1,9}$/.test(saved) ? saved : '0';
   listeners.forEach((l) => l());
 };
 if (typeof window !== 'undefined') {
@@ -90,8 +78,14 @@ export function usePreviewSetting(): readonly [PreviewMode, (next: PreviewMode) 
 }
 
 export function useShuffle(): readonly [string, () => void] {
-  const value = useSyncExternalStore(subscribe, () => shuffle, () => '0');
-  return [value, useCallback(() => write(SHUFFLE, String((Number(shuffle) + 1) % 1_000_000_000)), [])] as const;
+  const value = useSyncExternalStore(subscribe, () => shuffle, () => shuffle);
+  return [
+    value,
+    useCallback(() => {
+      shuffle = String((Number(shuffle) + 1) % 1_000_000_000);
+      listeners.forEach((l) => l());
+    }, []),
+  ] as const;
 }
 
 export function useMotionSetting(): readonly [Motion, (next: Motion) => void] {
