@@ -41,4 +41,22 @@ describe('collection preview layouts', () => {
     }
     expect(scatterPlaces(0, 'x')).toEqual([]);
   });
+
+  it('gives every scattered sticker the same size and spreads them evenly over the folder', () => {
+    for (const count of [2, 3, 5, 7, 9, 12]) {
+      for (const seed of ['a', 'b', 'c']) {
+        const places = scatterPlaces(count, `${seed}:${count}`);
+        expect(new Set(places.map((p) => p.size)).size).toBe(1);
+        const size = places[0]!.size;
+        // No quarter of the folder is left without a sticker's centre, and none is crowded with most of them.
+        const quarters = [0, 0, 0, 0];
+        for (const p of places) quarters[(p.x < 50 ? 0 : 1) + (p.y < 50 ? 0 : 2)]!++;
+        if (count >= 4) {
+          expect(Math.min(...quarters)).toBeGreaterThan(0);
+          expect(Math.max(...quarters)).toBeLessThanOrEqual(Math.ceil(count / 2));
+        }
+        expect(size).toBeLessThanOrEqual(56);
+      }
+    }
+  });
 });

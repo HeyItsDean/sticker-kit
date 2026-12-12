@@ -46,7 +46,7 @@ export interface Place {
   /** Centre of the sticker, as a percentage of the folder's width and height. */
   x: number;
   y: number;
-  /** Width (and height) of each sticker as a percentage of the folder's width, so they are all the same size. */
+  /** Width (and height) of each sticker as a percentage of the folder's width, so they are all the same size. The folder is square. */
   size: number;
   /** Degrees. */
   turn: number;
@@ -69,37 +69,44 @@ function seeded(text: string): () => number {
 }
 
 /**
- * Where each of `count` stickers goes when scattered. Stickers sit on a loosely jittered grid that covers the whole folder,
- * big enough to overlap their neighbours and tilted, so the folder looks full. Later stickers lie on top.
+ * Where each of `count` stickers goes when scattered. Stickers sit in evenly spaced, nearly square rows (the last rows are
+ * given as many as the first, so none is left bare), each a little off its centre and tilted, all the same size and big enough
+ * to overlap a neighbour. Later stickers lie on top.
  */
 export function scatterPlaces(count: number, seed: string): Place[] {
   if (count <= 0) return [];
   const random = seeded(seed);
-  if (count === 1) return [{ x: 50, y: 50, size: 50, turn: 0 }];
-  // Wide folder, so more columns than rows.
-  const cols = Math.max(2, Math.ceil(Math.sqrt(count * 1.33)));
-  const rows = Math.max(1, Math.ceil(count / cols));
-  const cells = Array.from({ length: cols * rows }, (_, i) => i);
-  // Shuffle which cells are used, so a short collection does not leave one side bare.
-  for (let i = cells.length - 1; i > 0; i--) {
+  if (count === 1) return [{ x: 50, y: 50, size: 56, turn: 0 }];
+  const rows = Math.max(1, Math.round(Math.sqrt(count)));
+  // As even as possible: 5 over 2 rows is 3 + 2, 7 over 3 rows is 3 + 2 + 2.
+  const perRow = Array.from({ length: rows }, (_, r) => Math.floor(count / rows) + (r < count % rows ? 1 : 0));
+  // Which row gets the extra sticker changes with the seed, so a shuffle really moves things.
+  for (let i = perRow.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
-    [cells[i], cells[j]] = [cells[j]!, cells[i]!];
+    [perRow[i], perRow[j]] = [perRow[j]!, perRow[i]!];
   }
-  // The folder is wider than tall (4:3), so a row is 75 / rows of the width; stickers are about one and a half rows tall.
-  const size = Math.min(42, Math.max(30, (75 / rows) * 1.3));
-  // The picture area is about 1.45 times wider than tall, so a sticker's half height, as a share of the height, is 0.73 of its width share.
-  const half = size * 0.73;
-  return cells.slice(0, count).map((cell) => {
-    const col = cell % cols;
-    const row = Math.floor(cell / cols);
-    const jitter = () => (random() - 0.5) * 0.7;
-    return {
-      x: clamp(((col + 0.5 + jitter()) / cols) * 100, size / 2, 100 - size / 2),
-      y: clamp(((row + 0.5 + jitter()) / rows) * 100, half, 100 - half),
-      size,
-      turn: Math.round((random() - 0.5) * 44),
-    };
+  const widest = Math.max(...perRow);
+  const size = Math.min(56, (100 / Math.max(widest, rows)) * 1.3);
+  const half = size / 2;
+  const places: Place[] = [];
+  perRow.forEach((n, r) => {
+    for (let i = 0; i < n; i++) {
+      // Spread evenly across the full width; a short row is spaced out rather than bunched at one side.
+      const jitter = () => (random() - 0.5) * 0.35;
+      places.push({
+        x: clamp(((i + 0.5 + jitter()) / n) * 100, half - 4, 100 - half + 4),
+        y: clamp(((r + 0.5 + jitter()) / rows) * 100, half - 4, 100 - half + 4),
+        size,
+        turn: Math.round((random() - 0.5) * 36),
+      });
+    }
   });
+  // Deal the stickers out to the spots in a random order.
+  for (let i = places.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [places[i], places[j]] = [places[j]!, places[i]!];
+  }
+  return places;
 }
 
 const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
