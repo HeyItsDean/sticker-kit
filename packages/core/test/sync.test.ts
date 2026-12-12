@@ -75,6 +75,15 @@ describe('syncing two libraries', () => {
     }
   });
 
+  test('lists the stickers the receiving side had never seen, and none on a second sync', async () => {
+    const { added } = await a.add([file('Cat.gif', 'anim.gif'), file('Dog.png', 'still.png')]);
+    const [first, second] = await sync();
+    expect([...second.added].sort()).toEqual([...added].sort());
+    expect(first.added).toEqual([]);
+    const [, again] = await sync();
+    expect(again.added).toEqual([]);
+  });
+
   test('reports each step and counts files as they move', async () => {
     await a.add([file('Cat.gif', 'anim.gif'), file('Dog.png', 'still.png')]);
     const [ta, tb] = link();

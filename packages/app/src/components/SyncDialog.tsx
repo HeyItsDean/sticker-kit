@@ -21,6 +21,10 @@ interface Props {
   platform: Platform;
   /** Whole-library sync (the default), sending some collections once, or receiving them. */
   mode?: { type: 'sync' } | { type: 'send'; ids: string[] } | { type: 'receive' };
+  /** Stickers this device had never seen, once they have arrived, so the app can open them as a pack. */
+  onReceived?(ids: string[], source: 'sync' | 'send'): void;
+  /** Sending only: show how the pack will open for the person who gets it. */
+  onPreview?(collectionIds: string[]): void;
   onClose(): void;
 }
 
@@ -213,7 +217,7 @@ function Choose({ via, adapter, mode, typed, setTyped, onShow, onScan, onConnect
 const connectionTrouble = (message: string) => /direct connection|No other device joined|introduction servers|disconnected|Nothing has arrived|Could not reach|nothing came through|did not answer|got stuck/i.test(message);
 
 /** Pairs with another device by a short code and brings both libraries to the same state. */
-export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: Props) {
+export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived, onPreview, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>({ step: 'choose' });
   const [typed, setTyped] = useState('');
   const [via, setVia] = useState<Via>('internet');
@@ -295,6 +299,7 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: 
             receiveJourney(),
           );
           const added = got?.report.added.length ?? 0;
+          if (got) onReceived?.(got.report.added, 'send');
           emitJourney({ type: 'received', count: added });
           setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
           finished = true;
@@ -328,6 +333,7 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: 
           },
         });
         setPhase({ step: 'done', report });
+        onReceived?.(report.added, 'sync');
         finished = true;
       }
     } catch (problem) {
@@ -375,6 +381,12 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onClose }: 
   return (
     <Dialog title={send ? 'Send collections' : mode.type === 'receive' ? 'Receive collections' : 'Sync with another device'} onClose={onClose}>
       <div className="update" aria-live="polite">
+        {phase.step === 'choose' && mode.type === 'send' && onPreview && (
+          <button type="button" className="button" onClick={() => onPreview(mode.ids)}>
+            Preview how it opens for them
+          </button>
+        )}
+
         {phase.step === 'choose' && (
           <Choose
             via={via}

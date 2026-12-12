@@ -9,8 +9,11 @@ const EMBED = 'sticker-kit.embed-tags';
 const SVG_SIZE = 'sticker-kit.svg-size';
 const PREVIEW = 'sticker-kit.collection-preview';
 const SHARE = 'sticker-kit.share-targets';
+const PACKS = 'sticker-kit.pack-opening';
+const PACK_SOUND = 'sticker-kit.pack-sound';
 
 export type Motion = 'system' | 'reduce';
+export type Toggle = 'on' | 'off';
 /** Whether the tags, description and creator the person typed are written into files they share. Off unless chosen. */
 export type Embed = 'off' | 'on';
 /** The longest side, in pixels, that an imported SVG is drawn at. Stored as text. */
@@ -39,11 +42,15 @@ let preview: PreviewMode = '2x2';
 // Not kept: the scattered look is dealt afresh each time the app opens, and again whenever Shuffle is pressed.
 let shuffle = String(Math.floor(Math.random() * 1_000_000_000));
 let share: ShareChoice = DEFAULT_SHARE;
+let packs: Toggle = 'on';
+let packSound: Toggle = 'off';
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   embed = read(EMBED, 'off', ['off', 'on']);
   svgSize = read(SVG_SIZE, '1024', ['512', '1024', '2048']);
   preview = read(PREVIEW, '2x2', PREVIEW_MODES);
+  packs = read(PACKS, 'on', ['on', 'off']);
+  packSound = read(PACK_SOUND, 'off', ['on', 'off']);
   try {
     share = readShareChoice(JSON.parse(memory.get(SHARE) ?? localStorage.getItem(SHARE) ?? 'null'));
   } catch {
@@ -72,6 +79,8 @@ const subscribe = (listener: () => void) => {
 };
 
 export const getMotion = (): Motion => motion;
+export const getPackOpening = (): Toggle => packs;
+export const getPackSound = (): Toggle => packSound;
 export const getEmbed = (): Embed => embed;
 export const getSvgSize = (): number => Number(svgSize);
 
@@ -95,6 +104,13 @@ export function useShuffle(): readonly [string, () => void] {
       listeners.forEach((l) => l());
     }, []),
   ] as const;
+}
+
+/** Whether received stickers arrive as a pack to open, and whether opening it makes sound (off unless chosen). */
+export function usePackSettings(): readonly [Toggle, (next: Toggle) => void, Toggle, (next: Toggle) => void] {
+  const opening = useSyncExternalStore(subscribe, getPackOpening, () => 'on' as Toggle);
+  const sound = useSyncExternalStore(subscribe, getPackSound, () => 'off' as Toggle);
+  return [opening, useCallback((next: Toggle) => write(PACKS, next), []), sound, useCallback((next: Toggle) => write(PACK_SOUND, next), [])] as const;
 }
 
 /** Which platform buttons the sticker details show, and in what order. */
