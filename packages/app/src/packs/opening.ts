@@ -8,7 +8,7 @@ export const RARITY_LABEL: Record<Rarity, string> = { common: 'Common', uncommon
 export const rank = (r: Rarity) => RARITIES.indexOf(r);
 
 /** Where a pack came from. `preview` is the sender trying it out: nothing is added and nothing is announced. */
-export type PackSource = 'sync' | 'send' | 'bundle' | 'preview';
+export type PackSource = 'sync' | 'send' | 'bundle' | 'starter' | 'preview';
 
 /** Cards shown together in one go, so a big pack goes quickly. */
 export const BATCH = 3;

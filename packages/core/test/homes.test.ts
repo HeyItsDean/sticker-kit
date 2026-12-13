@@ -12,11 +12,19 @@ beforeEach(() => {
 
 const file = (name: string, source: string) => ({ name, bytes: fixture(source) });
 
+describe('the animations home', () => {
+  test('a library that still has "My GIFs" keeps using it, renamed, instead of starting a second one', async () => {
+    await lib.createCollection('My GIFs', 'gifs');
+    await lib.add([file('b.gif', 'anim.gif')]);
+    expect((await lib.collections()).map((c) => [c.name, c.count])).toEqual([['My animations', 1]]);
+  });
+});
+
 describe('everything lives in a collection', () => {
   test('a new sticker or GIF with no collection goes into the default one for its kind', async () => {
     await lib.add([file('a.png', 'still.png'), file('b.gif', 'anim.gif')]);
     const summary = (await lib.collections()).map((c) => [c.name, c.kind, c.count]);
-    expect(summary).toEqual([['My GIFs', 'gifs', 1], ['My stickers', 'stickers', 1]]);
+    expect(summary).toEqual([['My animations', 'gifs', 1], ['My stickers', 'stickers', 1]]);
   });
 
   test('an item added to a chosen collection does not also go to the default one', async () => {

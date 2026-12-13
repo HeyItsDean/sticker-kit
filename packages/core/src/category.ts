@@ -7,10 +7,17 @@ export type Category = 'stickers' | 'gifs' | 'emoticons';
 
 export const CATEGORIES: readonly Category[] = ['stickers', 'gifs', 'emoticons'];
 
-export const CATEGORY_LABEL: Record<Category, string> = { stickers: 'Stickers', gifs: 'GIFs', emoticons: 'Emoticons' };
+export const CATEGORY_LABEL: Record<Category, string> = { stickers: 'Stickers', gifs: 'Animations', emoticons: 'Emoticons' };
+
+/** What one and many of a kind are called, for counts: "1 sticker", "3 animations", "2 emoticons". */
+const NOUN: Record<Category, [string, string]> = { stickers: ['sticker', 'stickers'], gifs: ['animation', 'animations'], emoticons: ['emoticon', 'emoticons'] };
+export const countLabel = (n: number, kind: Category = 'stickers'): string => `${n} ${NOUN[kind][n === 1 ? 0 : 1]}`;
+
+/** What the animations home was called before the rename. Libraries that have it keep using it. */
+export const LEGACY_GIF_HOME = 'My GIFs';
 
 /** Name of the collection that takes whatever arrives without one. */
-export const HOME_NAME: Record<Category, string> = { stickers: 'My stickers', gifs: 'My GIFs', emoticons: 'My emoticons' };
+export const HOME_NAME: Record<Category, string> = { stickers: 'My stickers', gifs: 'My animations', emoticons: 'My emoticons' };
 
 export const isCategory = (value: unknown): value is Category => typeof value === 'string' && (CATEGORIES as readonly string[]).includes(value);
 

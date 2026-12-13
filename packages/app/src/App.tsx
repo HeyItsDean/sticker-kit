@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { EMOTICON_IDEAS, renderEmoticon } from './emoticon';
@@ -41,7 +41,10 @@ import { describeStill, makeStill } from './still';
 import { useUpdates } from './updates';
 import { emitJourney } from './journey/events';
 import { exportToShare, startTrails } from './journey/track';
-import { useBadgeWatcher } from './journey/watch';
+import { checkBadges, useBadgeWatcher } from './journey/watch';
+import { getJourney, useJourney } from './journey/store';
+import { deliverStarter } from './starter/deliver';
+import { resetStarter } from './starter/state';
 import type { JourneyTab } from './components/JourneyScreen';
 
 const JourneyScreen = lazy(() => import('./components/JourneyScreen'));
@@ -64,7 +67,7 @@ type Screen = View | { type: 'collections'; kind: Category } | { type: 'journey'
 /** What each category is called, its icon and what it holds, for the switcher and the menus. */
 const CATEGORY_INFO: Record<Category, { icon: IconName; hint: string; add: string }> = {
   stickers: { icon: 'stickers', hint: 'Pictures and cut-outs', add: 'Add stickers' },
-  gifs: { icon: 'gif', hint: 'Moving pictures', add: 'Add GIFs' },
+  gifs: { icon: 'gif', hint: 'GIFs and moving pictures', add: 'Add animations' },
   emoticons: { icon: 'emoticon', hint: 'Text faces like :-)', add: 'New emoticon' },
 };
 
@@ -89,15 +92,15 @@ const NAV: { screen: Screen; label: string; icon: IconName }[] = [
   { screen: { type: 'journey' }, label: 'Globe', icon: 'globe' },
 ];
 
-const SCREEN_TITLES: Record<string, string> = { recent: 'Recent', favorites: 'Favourites', journey: 'Globe', all: 'Everything', stickers: 'Stickers', gifs: 'GIFs', emoticons: 'Emoticons' };
+const SCREEN_TITLES: Record<string, string> = { recent: 'Recent', favorites: 'Favourites', journey: 'Globe', all: 'Everything', stickers: 'Stickers', gifs: 'Animations', emoticons: 'Emoticons' };
 
 const EMPTY_HINTS: Record<Screen['type'], string> = {
   all: 'Add files, folders or a ZIP. You can also paste, or drop them anywhere here.',
   stickers: 'Add pictures, files, folders or a ZIP. You can also paste, or drop them anywhere here.',
-  gifs: 'Add GIFs or other moving pictures. You can also share one to Sticker Kit from another app.',
+  gifs: 'Add GIFs, videos or other moving pictures. You can also share one to Sticker Kit from another app.',
   emoticons: 'Add text faces like :-) and keep them here, ready to paste.',
   recent: 'What you send, copy or drag out shows up here, newest first.',
-  favorites: 'Open a sticker or GIF and press the heart to keep it here.',
+  favorites: 'Open a sticker or animation and press the heart to keep it here.',
   collection: 'Add files while this collection is open, or pick stickers with Select and add them here.',
   collections: 'Everything lives in a collection, like a folder. Make one to start.',
   journey: '',
@@ -151,6 +154,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [adding, setAdding] = useState(false);
   // The category switcher that opens from the middle button of the tab bar.
   const [switching, setSwitching] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  /** Closes the category switcher with a short exit, so it folds away instead of vanishing. */
+  const closeSwitcher = useCallback(() => {
+    setLeaving(true);
+    window.setTimeout(() => {
+      setSwitching(false);
+      setLeaving(false);
+    }, 150);
+  }, []);
   // Set while the app is asking which collection something goes into. `kind` narrows the list; null shows every kind.
   const [choosing, setChoosing] = useState<{ kind: Category | null; resolve: (id: string | null) => void } | null>(null);
   // The collection picked for the files about to be chosen; used once by the next add.
@@ -265,6 +277,21 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     },
     [lib],
   );
+
+  // The starter pack from Sticker Kit: the welcome pack the first time (or after an update), then whatever badges unlock.
+  const [journeyState] = useJourney();
+  const unlockedKey = Object.keys(journeyState.unlocked).sort().join(',');
+  const [starterTick, setStarterTick] = useState(0);
+  useEffect(() => {
+    if (total === undefined || opening) return;
+    void (async () => {
+      await checkBadges(lib).catch(() => []);
+      const pack = await deliverStarter(lib, Object.keys(getJourney().unlocked)).catch(() => null);
+      if (!pack) return;
+      if (getPackOpening() === 'off') notify(`${pack.stickers.length} new from the Sticker Kit starter pack.`);
+      else setOpening({ pack, preview: false });
+    })();
+  }, [lib, total === undefined, unlockedKey, starterTick, opening === null]);
 
   const previewPack = useCallback(
     async (collectionIds: string[]) => {
@@ -425,7 +452,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     else if (openId) setOpenId(null);
     else if (selected) setSelected(null);
     else if (reordering) setReordering(false);
-    else if (switching) setSwitching(false);
+    else if (switching) closeSwitcher();
     else if (view.type === 'collection') setView({ type: 'collections', kind: categoryOfScreen(view, collections) ?? 'stickers' });
     else return false;
     return true;
@@ -875,6 +902,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="palette" />
             Appearance and privacy
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetStarter();
+              setStarterTick((n) => n + 1);
+            }}
+          >
+            <Icon name="stickers" />
+            Reopen the starter pack
+          </button>
           <button type="button" onClick={() => setDialog('about')}>
             <Icon name="info" />
             About and updates
@@ -1057,7 +1094,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 type="button"
                 className="button quiet live-toggle"
                 aria-pressed={gifLive === 'on'}
-                title="Play every GIF in the list"
+                title="Play every animation in the list"
                 onClick={() => setGifLive(gifLive === 'on' ? 'off' : 'on')}
               >
                 <Icon name="gif" />
@@ -1517,7 +1554,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             lib={lib}
             pack={opening.pack}
             preview={opening.preview}
-            onOpened={emitPackOpened}
+            onOpened={(detail) => detail.source !== 'starter' && emitPackOpened(detail)}
             onAddToCollection={(ids) => {
               setSelected(new Set(ids));
               setOpening(null);
@@ -1533,8 +1570,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
       {switching && (
         <>
-          <div className="switcher-scrim" onClick={() => setSwitching(false)} />
-          <div className="switcher" role="group" aria-label="Choose a category">
+          <div className="switcher-scrim" onClick={closeSwitcher} />
+          <div className="switcher" data-leaving={leaving || undefined} style={{ '--i': Math.max(0, CATEGORIES.indexOf(screenKind ?? 'stickers')) } as CSSProperties} role="group" aria-label="Choose a category">
+            <span className="switcher-pill" aria-hidden="true" />
             {CATEGORIES.map((kind) => (
               <button
                 key={kind}
@@ -1542,7 +1580,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 aria-pressed={screenKind === kind}
                 onClick={() => {
                   show({ type: 'collections', kind });
-                  setSwitching(false);
+                  closeSwitcher();
                 }}
               >
                 <Icon name={CATEGORY_INFO[kind].icon} />
@@ -1566,12 +1604,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </button>
         <button
           type="button"
-          aria-label="Stickers, GIFs and emoticons"
+          aria-label="Stickers, animations and emoticons"
           aria-haspopup="true"
-          aria-expanded={switching}
+          aria-expanded={switching && !leaving}
           aria-current={(!switching && activeTab === 'collections') || undefined}
-          className={switching ? 'is-open' : undefined}
-          onClick={() => setSwitching(!switching)}
+          className={switching && !leaving ? 'is-open' : undefined}
+          onClick={() => (switching ? closeSwitcher() : setSwitching(true))}
         >
           <span className="tab-icon">
             <Icon name="stickers" />

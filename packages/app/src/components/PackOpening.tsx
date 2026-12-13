@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Library, Sticker } from '@stickerkit/core';
+import { categoryOf, type Library, type Sticker } from '@stickerkit/core';
 import { useObjectUrl } from '../hooks';
 import { ownPicture, restingPicture, type Resting } from '../thumbCache';
 import { getPackSound, useReducedMotion } from '../settings';
@@ -20,6 +20,12 @@ interface Props {
 
 type Stage = 'sealed' | 'tearing' | 'cards' | 'summary';
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** What a pack's contents are called: stickers, emoticons and animations are all "things" in a mixed pack. */
+const thing = (n: number, stickers: Sticker[], fresh = false) => {
+  const kinds = new Set(stickers.map(categoryOf));
+  const noun = kinds.size === 1 ? { stickers: 'sticker', gifs: 'animation', emoticons: 'emoticon' }[[...kinds][0]!] : 'item';
+  return plural(n, (fresh ? 'new ' : '') + noun);
+};
 
 /** One card's picture. Moving ones play only on the card being looked at, and only for someone who has not asked for calm. */
 function CardPicture({ lib, sticker, live }: { lib: Library; sticker: Sticker; live: boolean }) {
@@ -223,7 +229,7 @@ export default function PackOpening({ lib, pack, preview = false, onOpened, onAd
             type="button"
             className={`pk-pack${stage === 'tearing' ? ' tearing' : ''}${motion === 'drag' ? ' dragging' : ''}`}
             style={{ ['--tear' as string]: pull, ...(stage === 'sealed' ? style : undefined) }}
-            aria-label={`Open the pack of ${plural(total, 'sticker')}`}
+            aria-label={`Open the pack of ${thing(total, pack.stickers)}`}
             onPointerDown={begin}
             onPointerMove={track}
             onPointerCancel={() => {
@@ -250,7 +256,7 @@ export default function PackOpening({ lib, pack, preview = false, onOpened, onAd
             <span className="pk-flap" />
             <span className="pk-body">
               <span className="pk-logo" aria-hidden="true">★</span>
-              <strong>{plural(total, 'sticker')}</strong>
+              <strong>{thing(total, pack.stickers)}</strong>
               <span className="pk-sub">
                 {[moving ? `${moving} moving` : '', pack.owned.length ? `${pack.owned.length} you already had` : ''].filter(Boolean).join(' · ') || 'New pack'}
               </span>
@@ -336,7 +342,7 @@ export default function PackOpening({ lib, pack, preview = false, onOpened, onAd
 
       {stage === 'summary' && (
         <div className="pk-stage pk-summary">
-          <h2>{preview ? 'That is how it looks' : total ? plural(total, 'new sticker') : 'Nothing new'}</h2>
+          <h2>{preview ? 'That is how it looks' : pack.source === 'starter' && total ? `${thing(total, pack.stickers, true)} from Sticker Kit` : total ? thing(total, pack.stickers, true) : 'Nothing new'}</h2>
           <p className="pk-sub">
             {total === 0 && pack.owned.length
               ? `All ${pack.owned.length} were already in your library, so nothing was copied.`
