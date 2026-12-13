@@ -1,5 +1,5 @@
 import { StickerDb } from './db';
-import { categoryOf, cleanEmoticon, HOME_NAME, type Category } from './category';
+import { categoryOf, cleanEmoticon, HOME_NAME, LEGACY_GIF_HOME, type Category } from './category';
 import { sha256Hex } from './hash';
 import { inspectMedia, looksLikeVector, type MediaInfo } from './media';
 import { cleanMeta, metaSearchText, META_KEYS, type StickerMeta } from './meta';
@@ -124,6 +124,15 @@ export class Library {
 
   /** The default collection for a kind, made if it is not there yet. */
   async homeFor(kind: Category): Promise<Collection> {
+    // The animations home used to be called "My GIFs": rename it rather than start a second one.
+    if (kind === 'gifs') {
+      const old = await this.findCollection(LEGACY_GIF_HOME);
+      if (old && !(await this.findCollection(HOME_NAME.gifs))) {
+        const renamed = { ...old, name: HOME_NAME.gifs, kind: 'gifs' as const };
+        await this.db.collections.update(old.id, { name: renamed.name, kind: 'gifs', updatedAt: this.now() });
+        return renamed;
+      }
+    }
     return this.createCollection(HOME_NAME[kind], kind);
   }
 

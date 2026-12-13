@@ -49,6 +49,7 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --quick: 120ms;
   --smooth: 220ms;
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* Room the system takes at the screen's edges. Android's WebView reports it as --safe-area-inset-*, browsers as env(). */
   --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
@@ -1282,7 +1283,7 @@ input,
     max-width: 100%;
     height: 30px;
     border-radius: var(--r-pill);
-    transition: transform var(--quick) var(--ease);
+    transition: transform 260ms var(--spring);
   }
 
   /* The pill behind the current tab grows in from the middle. */
@@ -1296,7 +1297,7 @@ input,
     transform: scaleX(0.4);
     transition:
       opacity var(--smooth) var(--ease),
-      transform var(--smooth) var(--ease);
+      transform 360ms var(--spring);
   }
 
   .tabbar button[aria-current],
@@ -1311,13 +1312,26 @@ input,
   }
 
   .tabbar button:active .tab-icon {
-    transform: scale(0.9);
+    transform: scale(0.88);
+    transition-duration: 90ms;
   }
 
   .tab-icon .icon {
     position: relative;
     width: 24px;
     height: 24px;
+    transition: transform 360ms var(--spring);
+  }
+
+  /* The current tab's icon pops up a little. */
+  .tabbar button[aria-current] .tab-icon .icon,
+  .tabbar button.is-open .tab-icon .icon {
+    transform: scale(1.12);
+  }
+
+  /* The middle sticker peels up a touch while the switcher is open. */
+  .tabbar button.is-open .tab-icon .icon {
+    transform: scale(1.18) rotate(-10deg);
   }
 
   /* Category switcher: opens from the middle tab, in the row the Add button sits in. It takes the space left of Add,
@@ -1334,7 +1348,6 @@ input,
     right: calc(max(var(--s4), var(--safe-right)) + 56px + var(--s3));
     bottom: calc(var(--tabbar) + var(--s4) + var(--safe-bottom));
     z-index: 5;
-    display: flex;
     gap: 2px;
     height: 56px;
     padding: 4px;
@@ -1342,12 +1355,32 @@ input,
     border-radius: var(--r-lg);
     background: var(--panel);
     box-shadow: var(--shadow-2);
-    transform-origin: 50% 100%;
-    animation: switcher-in var(--smooth) var(--ease);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    transform-origin: 30% 100%;
+    animation: switcher-in 380ms var(--spring) both;
+  }
+
+  .switcher[data-leaving] {
+    animation: switcher-out 150ms var(--ease) forwards;
+    pointer-events: none;
+  }
+
+  /* One pill that slides to the chosen category, instead of each button flashing its own. */
+  .switcher-pill {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 8px - 4px) / 3);
+    border-radius: calc(var(--r-lg) - 4px);
+    background: color-mix(in srgb, var(--cut) 16%, transparent);
+    transform: translateX(calc(var(--i, 0) * (100% + 2px)));
+    transition: transform 420ms var(--spring);
   }
 
   .switcher button {
-    flex: 1;
+    position: relative;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -1363,12 +1396,13 @@ input,
     transition:
       background-color var(--quick) var(--ease),
       color var(--quick) var(--ease),
-      transform var(--quick) var(--ease);
+      transform 300ms var(--spring);
   }
 
   .switcher button .icon {
     width: 22px;
     height: 22px;
+    transition: transform 360ms var(--spring);
   }
 
   .switcher button span {
@@ -1378,19 +1412,32 @@ input,
     white-space: nowrap;
   }
 
+  /* The chosen category grows a little. */
   .switcher button[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--cut) 16%, transparent);
     color: var(--cut);
+    transform: scale(1.08);
+  }
+
+  .switcher button[aria-pressed='true'] .icon {
+    transform: scale(1.18) translateY(-1px);
   }
 
   .switcher button:active {
-    transform: scale(0.96);
+    transform: scale(0.94);
+    transition-duration: 80ms;
   }
 
   @keyframes switcher-in {
     from {
       opacity: 0;
-      transform: translateY(8px) scale(0.97);
+      transform: translateY(14px) scale(0.86);
+    }
+  }
+
+  @keyframes switcher-out {
+    to {
+      opacity: 0;
+      transform: translateY(10px) scale(0.92);
     }
   }
 
@@ -4032,6 +4079,21 @@ input,
   text-transform: uppercase;
   color: var(--muted);
 }
+
+/* Dock: no springs or pops for anyone who asked for calm. The state still changes, only without the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .switcher,
+  .switcher[data-leaving] { animation: none; }
+  .switcher-pill,
+  .switcher button,
+  .switcher button .icon,
+  .tab-icon,
+  .tab-icon::before,
+  .tab-icon .icon { transition: none; }
+  .switcher button[aria-pressed='true'],
+  .switcher button[aria-pressed='true'] .icon,
+  .tabbar button[aria-current] .tab-icon .icon,
+  .tabbar button.is-open .tab-icon .icon { transform: none; }
 
 /* Globe page: fixed to the screen, no scrolling. The globe takes what the rest leaves. */
 
