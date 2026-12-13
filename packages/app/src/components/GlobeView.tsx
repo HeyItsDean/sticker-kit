@@ -43,11 +43,27 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef(0);
   const lastTap = useRef(0);
+  // The globe fills its whole box. The sphere sits in the middle of it at zoom 1; zoomed in, the view fills the rectangle.
+  const [box, setBox] = useState({ w: 1, h: 1 });
 
   const zoomTo = (z: number) => {
     zoomRef.current = clampZoom(z);
     setZoom(zoomRef.current);
   };
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => setBox({ w: Math.max(1, el.clientWidth), h: Math.max(1, el.clientHeight) });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const short = Math.min(box.w, box.h);
+  // Half-extent of what is visible, in globe units: the shorter side shows 1.04 / zoom, the longer side more.
+  const halfX = (1.04 / zoom) * (box.w / short);
+  const halfY = (1.04 / zoom) * (box.h / short);
 
   // Wheel and trackpad pinch (which arrives as ctrl+wheel) zoom the globe. Needs a non-passive listener to stop the page from scrolling.
   useEffect(() => {
@@ -129,7 +145,7 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
   return (
     <div
       ref={root}
-      className="globe"
+      className={zoom > 1.35 ? 'globe zoomed' : 'globe'}
       role="group"
       aria-label="Globe. Drag it, or use the arrow keys, to turn it. Pinch, scroll or press plus and minus to zoom. The places list has the same places."
       tabIndex={0}
@@ -165,7 +181,7 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
         }
         const d = drag.current;
         if (!d) return;
-        const k = 120 / zoomRef.current / e.currentTarget.getBoundingClientRect().width;
+        const k = 120 / zoomRef.current / short;
         const dx = e.clientX - d.x;
         const dy = e.clientY - d.y;
         d.x = e.clientX;
@@ -199,10 +215,9 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
         }
         // A tap, not a drag: pick the pin nearest to where the finger landed.
         if (!d || d.moved > 6) return;
-        const box = e.currentTarget.getBoundingClientRect();
-        const half = 1.04 / zoomRef.current;
-        const ux = ((e.clientX - box.left) / box.width) * 2 * half - half;
-        const uy = ((e.clientY - box.top) / box.height) * 2 * half - half;
+        const rect = e.currentTarget.getBoundingClientRect();
+        const ux = ((e.clientX - rect.left) / rect.width) * 2 * halfX - halfX;
+        const uy = ((e.clientY - rect.top) / rect.height) * 2 * halfY - halfY;
         let best: Pin | undefined;
         let bestD = (0.12 / zoomRef.current) ** 2 + 0.0004;
         for (const dot of dots) {
@@ -220,7 +235,7 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
         drag.current = null;
       }}
     >
-      <svg style={{ '--z': zoom } as React.CSSProperties} viewBox={`${-1.04 / zoom} ${-1.04 / zoom} ${2.08 / zoom} ${2.08 / zoom}`} aria-hidden="true" focusable="false">
+      <svg style={{ '--z': zoom } as React.CSSProperties} viewBox={`${-halfX} ${-halfY} ${halfX * 2} ${halfY * 2}`} aria-hidden="true" focusable="false">
         <circle className="globe-sea" r="1" />
         {paths.map(({ code, d }) => (d ? <path key={code} d={d} className={code === selected ? 'globe-land selected' : 'globe-land'} /> : null))}
         <circle className="globe-rim" r="1" />

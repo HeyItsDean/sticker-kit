@@ -108,28 +108,27 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
                 Loading the globe…
               </div>
             )}
-          </div>
-
-          {state.on && trails.length === 0 && <p className="hint globe-hint">Pins appear here as your stickers travel.</p>}
-
           {place && (
-            <div className="journey-card" aria-live="polite">
-              <h3>
-                {flagOf(place)} {placeName(place)}
-              </h3>
+            <div className="journey-card journey-sheet" aria-live="polite">
+              <div className="journey-sheet-head">
+                <h3>
+                  {flagOf(place)} {placeName(place)}
+                  {here.length > 0 && <span className="muted"> · {here.length === 1 ? '1 sticker' : `${here.length} stickers`}</span>}
+                </h3>
+                <button type="button" className="button quiet" aria-label="Close" onClick={() => { setPlace(undefined); setStickerId(undefined); }}>
+                  <Icon name="close" />
+                </button>
+              </div>
               {here.length === 0 ? (
                 <p className="hint">You are here. Trails start on this spot.</p>
               ) : (
-                <>
-                  <p className="hint">{here.length === 1 ? '1 sticker' : `${here.length} stickers`} · tap for its trail</p>
-                  <div className="journey-strip">
-                    {here.map((s) => (
-                      <button key={s.id} type="button" aria-pressed={s.id === stickerId} aria-label={s.name} onClick={() => setStickerId(s.id === stickerId ? undefined : s.id)}>
-                        <Thumb lib={lib} sticker={s} />
-                      </button>
-                    ))}
-                  </div>
-                </>
+                <div className="journey-strip" role="group" aria-label="Stickers here. Tap one to see its trail.">
+                  {here.map((s) => (
+                    <button key={s.id} type="button" aria-pressed={s.id === stickerId} aria-label={s.name} onClick={() => setStickerId(s.id === stickerId ? undefined : s.id)}>
+                      <Thumb lib={lib} sticker={s} />
+                    </button>
+                  ))}
+                </div>
               )}
               {chosen && (
                 <ol className="journey-trail" aria-label={`Trail of ${chosen.name}`}>
@@ -137,7 +136,7 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
                     <li key={h.id}>
                       <span aria-hidden="true">{flagOf(h.place)}</span>
                       <span>
-                        {KIND[h.kind]} in {placeName(h.place)}
+                        {KIND[h.kind]} · {placeName(h.place)}
                       </span>
                       <time className="muted">{dayText(h.day)}</time>
                     </li>
@@ -146,6 +145,9 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
               )}
             </div>
           )}
+          </div>
+
+          {state.on && trails.length === 0 && <p className="hint globe-hint">Pins appear here as your stickers travel.</p>}
 
           {places.length > 0 && (
             <div className="journey-places">
