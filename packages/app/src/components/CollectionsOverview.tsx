@@ -1,4 +1,4 @@
-import type { CollectionSummary, Library, Sticker } from '@stickerkit/core';
+import { countLabel, type CollectionSummary, type Library, type Sticker } from '@stickerkit/core';
 import { Icon } from './Icon';
 import { Thumb } from './Thumb';
 import { densityClass, type ViewMode } from '../viewMode';
@@ -23,7 +23,7 @@ export function CollectionsOverview({ lib, collections, covers, layout, preview,
         const cover = covers.get(collection.id) ?? [];
         return (
           <li key={collection.id} style={{ '--i': Math.min(index, 14) } as React.CSSProperties}>
-            <button type="button" className="folder" onClick={() => onOpen(collection.id)} aria-label={`${collection.name}, ${collection.count} ${collection.count === 1 ? 'sticker' : 'stickers'}`}>
+            <button type="button" className="folder" onClick={() => onOpen(collection.id)} aria-label={`${collection.name}, ${countLabel(collection.count, collection.kind)}`}>
               <span className="folder-body" aria-hidden="true">
                 {cover.length === 0 ? (
                   <span className="folder-empty">
@@ -36,7 +36,7 @@ export function CollectionsOverview({ lib, collections, covers, layout, preview,
               <span className="folder-text">
                 <span className="folder-name">{collection.name}</span>
                 <span className="folder-count">
-                  {collection.count} {collection.count === 1 ? 'sticker' : 'stickers'}
+                  {countLabel(collection.count, collection.kind)}
                 </span>
               </span>
             </button>
