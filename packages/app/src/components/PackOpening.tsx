@@ -81,10 +81,13 @@ export default function PackOpening({ lib, pack, preview = false, onOpened, onAd
   const told = useRef(false);
   const gesture = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null);
   const turned = useRef(new Set<string>());
+  const openedList = useRef<HTMLDivElement>(null);
 
   const cards = pack.cards;
   const batches = batchCount(cards);
   const batch = useMemo(() => batchOf(cards, batchIndex), [cards, batchIndex]);
+  /** Everything from the batches already turned over: it stays on screen and grows as more are opened. */
+  const opened = useMemo(() => cards.slice(0, batchIndex * 3), [cards, batchIndex]);
   const summaryCards = useMemo(() => pack.stickers.slice(0, MAX_SUMMARY), [pack]);
   const ownedCards = useMemo(() => pack.owned.slice(0, MAX_SUMMARY), [pack]);
 
@@ -98,6 +101,12 @@ export default function PackOpening({ lib, pack, preview = false, onOpened, onAd
     if (stage !== 'cards') return;
     for (const next of batchOf(cards, batchIndex + 1)) void restingPicture(lib, next.sticker);
   }, [lib, cards, batchIndex, stage]);
+
+  // Keep the newest of the opened cards in view as the list grows.
+  useEffect(() => {
+    const el = openedList.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: calm ? 'auto' : 'smooth' });
+  }, [opened.length, calm]);
 
   const announce = () => {
     if (told.current || preview) return;
@@ -275,6 +284,15 @@ export default function PackOpening({ lib, pack, preview = false, onOpened, onAd
           <div className="pk-progress" aria-hidden="true">
             <i style={{ width: `${(to / cards.length) * 100}%` }} />
           </div>
+          {opened.length > 0 && (
+            <div ref={openedList} className="pk-opened" role="list" aria-label={`Opened so far: ${opened.length}`}>
+              {opened.map((card) => (
+                <span key={card.sticker.id} role="listitem" className={`pk-chip r-${card.rarity}`}>
+                  <Thumb lib={lib} sticker={card.sticker} className="pk-mini thumb" />
+                </span>
+              ))}
+            </div>
+          )}
           <div
             key={batchIndex}
             className={`pk-batch n${batch.length}`}

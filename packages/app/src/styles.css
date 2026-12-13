@@ -3160,6 +3160,13 @@ input,
 .pk-batch[data-motion='idle'] { transition: transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .pk-batch[data-motion='fly'] { transition: transform 0.24s ease-in, opacity 0.24s ease-in; opacity: 0; }
 .pk-batch:focus-visible { outline: 3px solid #fff; outline-offset: 6px; border-radius: var(--r-md); }
+.pk-opened { flex: 1 1 0; min-height: 64px; width: min(100%, 460px); overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); align-content: start; gap: var(--s2); padding: var(--s2); border-radius: var(--r-md); background: rgb(255 255 255 / 0.07); }
+.pk-chip { --glow: #9aa3b8; display: block; border-radius: var(--r-sm); box-shadow: 0 0 0 2px var(--glow); }
+.pk-chip.r-uncommon { --glow: #3fbf7f; }
+.pk-chip.r-rare { --glow: #3b82f6; }
+.pk-chip.r-epic { --glow: #a855f7; }
+.pk-chip.r-legendary { --glow: #f5b301; }
+.pk-chip .pk-mini { animation: none; }
 .pk-next { margin-top: var(--s2); min-width: 8rem; }
 .pk-card { position: relative; width: var(--w); flex: none; aspect-ratio: 3 / 4; perspective: 900px; color: inherit; margin-inline: -6px; rotate: calc((var(--i) - (var(--n, 3) - 1) / 2) * 7deg); animation: pk-deal 0.35s ease-out backwards; animation-delay: calc(var(--i) * 70ms); }
 .pk-batch.n1 { --n: 1; }
@@ -3761,14 +3768,14 @@ input,
 }
 
 .globe {
-  width: min(100cqw, 100cqh, 900px);
-  aspect-ratio: 1;
-  margin: 0 auto;
+  position: absolute;
+  inset: 0;
+  min-width: 0;
   overflow: hidden;
-  border-radius: 50%;
+  border-radius: var(--r-md);
   touch-action: none;
   cursor: grab;
-  outline-offset: 4px;
+  outline-offset: -2px;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -3778,6 +3785,8 @@ input,
 }
 
 .globe svg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -3791,7 +3800,17 @@ input,
 }
 
 .globe-sea {
-  fill: var(--sunken);
+  fill: color-mix(in srgb, var(--sunken) 80%, var(--cut));
+  transition: fill 0.2s;
+}
+
+/* Zoomed in, the picture fills the whole rectangle: no round cutout. */
+.globe.zoomed {
+  background: color-mix(in srgb, var(--sunken) 80%, var(--cut));
+}
+
+.globe.zoomed .globe-rim {
+  stroke: none;
 }
 
 .globe-land {
@@ -4099,6 +4118,8 @@ input,
 /* Globe page: fixed to the screen, no scrolling. The globe takes what the rest leaves. */
 
 .main-fixed {
+  max-width: 100vw;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4125,11 +4146,43 @@ input,
 }
 
 .globe-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: grid;
-  place-items: center;
-  container-type: size;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.journey-fixed > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.journey-sheet {
+  position: absolute;
+  left: var(--s2);
+  right: var(--s2);
+  bottom: var(--s2);
+  max-height: 46%;
+  overflow-y: auto;
+  box-shadow: var(--shadow-2, var(--shadow-1));
+}
+
+.journey-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.journey-sheet-head h3 {
+  font-size: 1rem;
+}
+
+.journey-sheet .journey-strip {
+  flex-wrap: wrap;
+  overflow: visible;
 }
 
 .journey-fixed .globe-hint {
@@ -4140,11 +4193,18 @@ input,
 .journey-fixed .journey-card {
   padding: var(--s3);
   gap: var(--s1);
-  max-height: 34dvh;
-  overflow-y: auto;
+}
+
+.journey-fixed .journey-places {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .journey-fixed .journey-places ul {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
   display: flex;
   gap: var(--s1);
   overflow-x: auto;
