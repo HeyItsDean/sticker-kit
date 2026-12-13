@@ -8,7 +8,8 @@ interface Props {
   /** Closes when any button inside is pressed. */
   closeOnPress?: boolean;
   onClose(): void;
-  children: ReactNode;
+  /** A function receives `leave`, which plays the exit and then closes. */
+  children: ReactNode | ((leave: () => void) => ReactNode);
 }
 
 /** A layer that slides up from the bottom of a phone, with a dimmed backdrop, and plays its exit. */
@@ -33,7 +34,7 @@ export function Sheet({ label, kind, closeOnPress, onClose, children }: Props) {
         }}
       >
         <div className="grabber" aria-hidden="true" />
-        {children}
+        {typeof children === 'function' ? children(leave) : children}
       </div>
     </>
   );

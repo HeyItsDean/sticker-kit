@@ -5,6 +5,7 @@ import { EMOTICON_IDEAS, EMOTICON_STYLE, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
 import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
+import { AddTargetSheet } from './components/AddTargetSheet';
 import { CollectionsOverview } from './components/CollectionsOverview';
 import { Dialog } from './components/Dialog';
 import { WhatsAppNotice, WhatsAppSheet } from './components/WhatsAppSheet';
@@ -164,9 +165,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }, 150);
   }, []);
   // Set while the app is asking which collection something goes into. `kind` narrows the list; null shows every kind.
-  const [choosing, setChoosing] = useState<{ kind: Category | null; resolve: (id: string | null) => void } | null>(null);
+  const [choosing, setChoosing] = useState<{ kind: Category | null; resolve: (choice: { id: string; kind: Category } | null) => void } | null>(null);
   // The collection picked for the files about to be chosen; used once by the next add.
   const addTarget = useRef<string | null>(null);
+  // Set when the Add sheet made a choice, so closing it afterwards does not read as backing out.
+  const choiceMade = useRef(false);
   const emoticonTarget = useRef<string | null>(null);
   const [viewing, setViewing] = useState(false);
   // On a phone or tablet, Add asks where the picture comes from (camera, photos or files). With a mouse it opens the file picker.
@@ -349,9 +352,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     [lib, notify, warnAboutFlashing],
   );
 
-  /** Asks which collection something goes into. Resolves to its id, or null when the person backs out. */
+  /** Asks what and where: with no kind it asks the kind first, then which collection. Resolves to the choice, or null when the person backs out. */
   const askCollection = useCallback(
-    (kind: Category | null) => new Promise<string | null>((resolve) => setChoosing({ kind, resolve })),
+    (kind: Category | null) => new Promise<{ id: string; kind: Category } | null>((resolve) => setChoosing({ kind, resolve })),
     [],
   );
 
@@ -366,23 +369,28 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       if (!target && onlyZips) return addPicked(picked, undefined, unreadable);
       if (!target) {
         const moving = picked.some(({ file }) => /\.(gif|webm|mp4|m4v|apng)$/i.test(file.name) || /gif|video/.test(file.type));
-        target = await askCollection(categoryOfScreen(view, collections) ?? (moving ? 'gifs' : 'stickers'));
-        if (!target) return;
+        const chosen = await askCollection(categoryOfScreen(view, collections) ?? (moving ? 'gifs' : 'stickers'));
+        if (!chosen) return;
+        target = chosen.id;
       }
       await addPicked(picked, target, unreadable);
     },
     [addPicked, askCollection, collections, view],
   );
 
-  /** The Add button: choose the collection first (the open one is the default), then what to add. */
+  /** The Add button: inside a collection that one is the default. Anywhere else, ask what to add, then which collection. */
   const startAdd = useCallback(async () => {
-    const kind = categoryOfScreen(view, collections);
-    let target = view.type === 'collection' ? view.id : null;
-    if (!target) {
-      target = await askCollection(kind);
-      if (!target) return;
+    let target: string;
+    let kindOfTarget: Category;
+    if (view.type === 'collection') {
+      target = view.id;
+      kindOfTarget = kindOf(collections.find((c) => c.id === view.id) ?? {});
+    } else {
+      const chosen = await askCollection(null);
+      if (!chosen) return;
+      target = chosen.id;
+      kindOfTarget = chosen.kind;
     }
-    const kindOfTarget = kind ?? kindOf(collections.find((c) => c.id === target) ?? {});
     if (kindOfTarget === 'emoticons') {
       emoticonTarget.current = target;
       setDialog('emoticon');
@@ -1441,34 +1449,24 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       )}
 
       {choosing && (
-        <Dialog
-          title="Which collection?"
-          submitLabel="Continue"
+        <AddTargetSheet
+          lib={lib}
+          collections={collections}
+          covers={covers ?? new Map()}
+          preview={preview}
+          shuffle={shuffle}
+          kind={choosing.kind}
+          onChoose={(choice) => {
+            // Resolve now, so the file picker opens from the tap itself; the sheet plays its exit on its own.
+            choosing.resolve(choice);
+            choiceMade.current = true;
+          }}
           onClose={() => {
-            choosing.resolve(null);
+            if (!choiceMade.current) choosing.resolve(null);
+            choiceMade.current = false;
             setChoosing(null);
           }}
-          onSubmit={async (data) => {
-            const name = String(data.get('name') ?? '').trim();
-            const kind = choosing.kind ?? 'stickers';
-            const id = name ? (await lib.createCollection(name, kind)).id : String(data.get('collection') ?? '');
-            if (!id) throw new Error('Choose a collection or name a new one');
-            choosing.resolve(id);
-            // Closing after a choice must not read as backing out.
-            setChoosing(null);
-          }}
-        >
-          {collections
-            .filter((c) => !choosing.kind || kindOf(c) === choosing.kind)
-            .map((c, index) => (
-              <label key={c.id} className="check">
-                <input type="radio" name="collection" value={c.id} defaultChecked={index === 0} />
-                {c.name}
-                {!choosing.kind && <small className="muted"> {CATEGORY_LABEL[kindOf(c)]}</small>}
-              </label>
-            ))}
-          <input className="field" name="name" aria-label="New collection name" placeholder={collections.some((c) => !choosing.kind || kindOf(c) === choosing.kind) ? 'Or name a new collection' : 'Name your first collection'} />
-        </Dialog>
+        />
       )}
 
       {dialog === 'emoticon' && (
