@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
-import { EMOTICON_IDEAS, renderEmoticon } from './emoticon';
+import { EMOTICON_IDEAS, EMOTICON_STYLE, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
 import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
@@ -166,6 +166,14 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   // Nothing lives outside a collection. Older libraries and things that arrived by sync get sorted on the way in.
   useEffect(() => {
     void lib.ensureHomes().catch(() => undefined);
+    // Emoticons drawn by an older look are redrawn from their text, once.
+    const key = 'sticker-kit.emoticon-style';
+    if (localStorage.getItem(key) !== String(EMOTICON_STYLE)) {
+      void lib
+        .redrawEmoticons((text) => renderEmoticon(text))
+        .then(() => localStorage.setItem(key, String(EMOTICON_STYLE)))
+        .catch(() => undefined);
+    }
   }, [lib]);
   const collections = useLiveQuery(() => lib.collections(), [lib]) ?? [];
   // A moving picture opens in the GIF editor; stills (and GIFs already made still) open in the sticker editor.

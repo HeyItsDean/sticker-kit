@@ -164,7 +164,7 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
         sortable?.register(node);
       }}
       type="button"
-      className={['tile', layout === 'list' && 'row-tile', sortable && 'sortable', sortable?.dragging && 'dragging'].filter(Boolean).join(' ')}
+      className={['tile', layout === 'list' && 'row-tile', sortable && 'sortable', sticker.text && 'tile-emoticon', sortable?.dragging && 'dragging'].filter(Boolean).join(' ')}
       style={{ '--i': Math.min(index, 14) } as CSSProperties}
       aria-label={sticker.alt ? `${sticker.name}. ${sticker.alt}` : sticker.name}
       aria-pressed={selecting ? selected : undefined}
