@@ -140,7 +140,7 @@ export async function importBundle(lib: Library, entries: Record<string, Uint8Ar
       const bytes = entries[path];
       if (!bytes) continue;
       const ext = path.slice(path.lastIndexOf('.') + 1);
-      const tried = await lib.add([{ name: `${saved.title}.${ext}`, bytes }]);
+      const tried = await lib.add([{ name: `${saved.title}.${ext}`, bytes }], { skipHome: true });
       if (tried.added.length || tried.existing.length) {
         result = tried;
         break;
@@ -187,5 +187,6 @@ export async function importBundle(lib: Library, entries: Record<string, Uint8Ar
     await lib.addToCollection(collection.id, members);
     await lib.reorderCollection(collection.id, members);
   }
+  await lib.ensureHomes([...report.added, ...report.existing]);
   return report;
 }

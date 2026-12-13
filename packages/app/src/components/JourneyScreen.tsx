@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { CollectionSummary, Hop, Library, Sticker } from '@stickerkit/core';
-import { BADGES, buildStats, type Stats } from '../journey/achievements';
+import { BADGE_GROUPS, BADGES, buildStats, type Stats } from '../journey/achievements';
 import { freshBadges } from '../journey/watch';
 import { flagOf, placeName } from '../journey/places';
 import { useJourney } from '../journey/store';
@@ -24,12 +24,12 @@ const KIND: Record<Hop['kind'], string> = { made: 'Started', shared: 'Sent', rec
 const dayText = (day: number) => new Date(day * 86_400_000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 const STAT_TILES: { key: keyof Stats; label: string }[] = [
-  { key: 'stickers', label: 'Collected' },
   { key: 'made', label: 'Made' },
   { key: 'shared', label: 'Shared' },
-  { key: 'countries', label: 'Countries' },
   { key: 'packs', label: 'Packs opened' },
-  { key: 'streak', label: 'Day streak' },
+  { key: 'packsShared', label: 'Packs shared' },
+  { key: 'stickers', label: 'Collected' },
+  { key: 'countries', label: 'Countries' },
 ];
 
 /** The Journey tab: a globe of where your stickers came from, and badges for making, sharing and collecting. */
@@ -175,23 +175,28 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
               </div>
             ))}
           </div>
-          <ul className="badges" aria-label="Badges">
-            {BADGES.map((badge) => {
-              const value = Math.min(badge.value(stats), badge.goal);
-              const done = value >= badge.goal;
-              return (
-                <li key={badge.id} className={['badge', done && 'earned', fresh.has(badge.id) && 'fresh'].filter(Boolean).join(' ')}>
-                  <span className="badge-icon" aria-hidden="true">
-                    {done ? badge.emoji : '🔒'}
-                  </span>
-                  <span className="badge-title">{badge.title}</span>
-                  <span className="badge-blurb">{badge.blurb}</span>
-                  <progress max={badge.goal} value={value} aria-label={`${badge.title}: ${value} of ${badge.goal}`} />
-                  <span className="badge-count">{done ? 'Earned' : `${value} / ${badge.goal}`}</span>
-                </li>
-              );
-            })}
-          </ul>
+          {BADGE_GROUPS.map((group) => (
+            <section key={group.id} aria-label={`${group.title} badges`}>
+              <h3 className="badge-group">{group.title}</h3>
+              <ul className="badges">
+                {BADGES.filter((badge) => badge.group === group.id).map((badge) => {
+                  const value = Math.min(badge.value(stats), badge.goal);
+                  const done = value >= badge.goal;
+                  return (
+                    <li key={badge.id} className={['badge', done && 'earned', fresh.has(badge.id) && 'fresh'].filter(Boolean).join(' ')}>
+                      <span className="badge-icon" aria-hidden="true">
+                        {done ? badge.emoji : '🔒'}
+                      </span>
+                      <span className="badge-title">{badge.title}</span>
+                      <span className="badge-blurb">{badge.blurb}</span>
+                      <progress max={badge.goal} value={value} aria-label={`${badge.title}: ${value} of ${badge.goal}`} />
+                      <span className="badge-count">{done ? 'Earned' : `${value} / ${badge.goal}`}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </>
       )}
 

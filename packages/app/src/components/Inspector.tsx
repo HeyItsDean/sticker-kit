@@ -19,6 +19,8 @@ interface Props {
   id: string;
   collections: CollectionSummary[];
   onSend(file: StickerFile, action: SendAction): void;
+  /** For an emoticon: copies the text itself. */
+  onCopyText?(): void;
   onDelete(): void;
   onEdit(): void;
   onExport(): void;
@@ -33,7 +35,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onDelete, onEdit, onExport, onSent, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onDelete, onEdit, onExport, onSent, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -181,27 +183,34 @@ export function Inspector({ lib, platform, id, collections, onSend, onDelete, on
       </div>
 
       <div className="row actions">
+        {record.text && (
+          <button type="button" className="button primary grow" onClick={onCopyText}>
+            Copy text
+          </button>
+        )}
         {actions.map((action, index) => (
           <button
             key={action}
             type="button"
-            className={index === 0 ? 'button primary grow' : 'button'}
+            className={index === 0 && !record.text ? 'button primary grow' : 'button'}
             disabled={!file}
             onClick={() => file && onSend(file, action)}
           >
             {ACTION_LABELS[action]}
           </button>
         ))}
-        <button
-          type="button"
-          className="icon-button edit-button"
-          aria-label={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
-          title={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
-          disabled={!file}
-          onClick={onEdit}
-        >
-          <Icon name="edit" />
-        </button>
+        {!record.text && (
+          <button
+            type="button"
+            className="icon-button edit-button"
+            aria-label={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+            title={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+            disabled={!file}
+            onClick={onEdit}
+          >
+            <Icon name="edit" />
+          </button>
+        )}
       </div>
       {!isVideo && record && <ShareRow lib={lib} device={platform} sticker={record} notify={notify} onSent={onSent} />}
       {!isVideo && (

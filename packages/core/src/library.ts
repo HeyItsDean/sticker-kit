@@ -1,4 +1,5 @@
 import { StickerDb } from './db';
+import { categoryOf, cleanEmoticon, HOME_NAME, type Category } from './category';
 import { sha256Hex } from './hash';
 import { inspectMedia, looksLikeVector, type MediaInfo } from './media';
 import { cleanMeta, metaSearchText, META_KEYS, type StickerMeta } from './meta';
@@ -31,18 +32,22 @@ export interface LibraryOptions {
   name?: string;
   makeThumbnail?: Thumbnailer;
   now?: () => number;
+  /** Put anything that is in no collection into the default one for its kind. On unless told otherwise (tests of syncing turn it off). */
+  autoHome?: boolean;
 }
 
 export class Library {
   readonly db: StickerDb;
   private readonly makeThumbnail?: Thumbnailer;
   private readonly now: () => number;
+  private readonly autoHome: boolean;
   private lastAdded = 0;
 
   constructor(options: LibraryOptions = {}) {
     this.db = new StickerDb(options.name ?? 'sticker-kit');
     this.makeThumbnail = options.makeThumbnail;
     this.now = options.now ?? Date.now;
+    this.autoHome = options.autoHome ?? true;
   }
 
   // Importing
@@ -74,7 +79,66 @@ export class Library {
         await this.addToCollection(folder.id, [id]);
       }
     }
+    if (!options.skipHome) await this.ensureHomes([...report.added, ...report.existing]);
     return report;
+  }
+
+  /**
+   * Adds an emoticon such as :-) . `picture` is a PNG of the text, drawn by the app, so it shows in grids and travels
+   * like any sticker. Goes into `collectionId`, or the default emoticon collection. Returns the item's id.
+   */
+  async addEmoticon(rawText: string, picture: Uint8Array, collectionId?: string): Promise<string> {
+    const text = cleanEmoticon(rawText);
+    if (!text) throw new Error('Type an emoticon first');
+    const home = collectionId ? undefined : await this.homeFor('emoticons');
+    const report = await this.add([{ name: text, bytes: picture }], { collectionId: collectionId ?? home!.id, skipHome: true });
+    const id = report.added[0] ?? report.existing[0];
+    if (!id) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t add that emoticon');
+    await this.db.stickers.update(id, { text, name: text, animated: false, updatedAt: this.now() });
+    return id;
+  }
+
+  /** The default collection for a kind, made if it is not there yet. */
+  async homeFor(kind: Category): Promise<Collection> {
+    return this.createCollection(HOME_NAME[kind], kind);
+  }
+
+  /**
+   * Makes sure every collection has a kind and every live item is in at least one live collection: anything that is
+   * not goes into the default collection for its kind. Safe to call at any time. Returns where items were put, so a
+   * caller can take it back.
+   */
+  async ensureHomes(only?: string[]): Promise<{ collectionId: string; ids: string[] }[]> {
+    if (!this.autoHome) return [];
+    const stickers = (await this.db.stickers.toArray()).filter((s) => s.deletedAt === null && !s.mergedInto);
+    const live = await this.liveCollections();
+    const members = (await this.db.memberships.toArray()).filter((m) => m.deletedAt === null);
+    const liveIds = new Set(live.map((c) => c.id));
+    const byId = new Map(stickers.map((s) => [s.id, s]));
+
+    // Collections from before kinds existed: whatever most of their members are, or stickers when empty.
+    for (const c of live.filter((c) => !c.kind)) {
+      const tally = new Map<Category, number>();
+      for (const m of members) {
+        const item = m.collectionId === c.id ? byId.get(m.stickerId) : undefined;
+        if (item) tally.set(categoryOf(item), (tally.get(categoryOf(item)) ?? 0) + 1);
+      }
+      const kind = ([...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'stickers') as Category;
+      await this.db.collections.update(c.id, { kind, updatedAt: this.now() });
+    }
+
+    const homed = new Set(members.filter((m) => liveIds.has(m.collectionId)).map((m) => m.stickerId));
+    const wanted = only && new Set(only);
+    const orphans = stickers.filter((s) => !homed.has(s.id) && (!wanted || wanted.has(s.id)));
+    const placed: { collectionId: string; ids: string[] }[] = [];
+    for (const kind of ['stickers', 'gifs', 'emoticons'] as const) {
+      const ids = orphans.filter((s) => categoryOf(s) === kind).map((s) => s.id);
+      if (!ids.length) continue;
+      const home = await this.homeFor(kind);
+      await this.addToCollection(home.id, ids);
+      placed.push({ collectionId: home.id, ids });
+    }
+    return placed;
   }
 
   private async store(file: IncomingFile, info: MediaInfo, tags: string[]) {
@@ -162,11 +226,11 @@ export class Library {
     } else {
       result = live
         .filter((s) => {
-          if (view.type === 'stickers') return !s.animated;
-          if (view.type === 'gifs') return s.animated;
+          if (view.type === 'stickers' || view.type === 'gifs' || view.type === 'emoticons') return categoryOf(s) === view.type;
+          if (view.type === 'recent') return s.usedAt > 0;
           return view.type === 'all' || s.favorite;
         })
-        .sort((a, b) => b.createdAt - a.createdAt);
+        .sort(view.type === 'recent' ? (a, b) => b.usedAt - a.usedAt : (a, b) => b.createdAt - a.createdAt);
     }
     if (!text.trim()) return result;
 
@@ -178,7 +242,7 @@ export class Library {
       collectionNames.set(m.stickerId, [...(collectionNames.get(m.stickerId) ?? []), name]);
     }
     // A moving sticker can be found by searching for "moving".
-    return result.filter((s) => matches(text, [s.name, ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(collectionNames.get(s.id) ?? [])]));
+    return result.filter((s) => matches(text, [s.name, s.text ?? '', ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(collectionNames.get(s.id) ?? [])]));
   }
 
   async file(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {
@@ -413,14 +477,20 @@ export class Library {
   // Collections
 
   /** Returns the collection with this name, creating it if there is none. */
-  async createCollection(name: string): Promise<Collection> {
+  async createCollection(name: string, kind?: Category): Promise<Collection> {
     const clean = name.trim();
     if (!clean) throw new Error('Give the collection a name');
     return this.db.transaction('rw', this.db.collections, async () => {
       const found = await this.findCollection(clean);
-      if (found) return found;
+      if (found) {
+        if (kind && !found.kind) {
+          await this.db.collections.update(found.id, { kind, updatedAt: this.now() });
+          return { ...found, kind };
+        }
+        return found;
+      }
       const now = this.now();
-      const collection = { id: crypto.randomUUID(), name: clean, createdAt: now, updatedAt: now, deletedAt: null };
+      const collection: Collection = { id: crypto.randomUUID(), name: clean, ...(kind && { kind }), createdAt: now, updatedAt: now, deletedAt: null };
       await this.db.collections.add(collection);
       return collection;
     });
@@ -445,7 +515,12 @@ export class Library {
       await this.db.collections.update(id, { deletedAt, updatedAt: this.now() });
     };
     await set(this.now());
-    return () => set(null);
+    // Nothing lives outside a collection: what was only in this one moves to the default collection for its kind.
+    const placed = await this.ensureHomes();
+    return async () => {
+      await set(null);
+      for (const { collectionId, ids } of placed) await this.unlink(collectionId, ids);
+    };
   }
 
   /** Returns the ids that were not already members. */
@@ -465,7 +540,17 @@ export class Library {
     });
   }
 
+  /** Takes items out of a collection. Anything that would be left in none goes to the default collection for its kind. */
   async removeFromCollection(collectionId: string, stickerIds: string[]): Promise<Undo> {
+    const undo = await this.unlink(collectionId, stickerIds);
+    const placed = await this.ensureHomes(stickerIds);
+    return async () => {
+      await undo();
+      for (const { collectionId: home, ids } of placed) await this.unlink(home, ids);
+    };
+  }
+
+  private async unlink(collectionId: string, stickerIds: string[]): Promise<Undo> {
     const { memberships } = this.db;
     const removed = await this.db.transaction('rw', memberships, async () => {
       const rows: Membership[] = [];

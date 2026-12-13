@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { exportBackup, LICENSES, parseEmoji, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
+import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
+import { EMOTICON_IDEAS, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
 import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
@@ -55,35 +56,58 @@ interface Toast {
 // Loaded only the first time a pack is opened, so the animation costs nothing until then.
 const PackOpening = lazy(() => import('./components/PackOpening'));
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
-type Screen = View | { type: 'collections' } | { type: 'journey' };
+type Screen = View | { type: 'collections'; kind: Category } | { type: 'journey' };
+
+/** What each category is called, its icon and what it holds, for the switcher and the menus. */
+const CATEGORY_INFO: Record<Category, { icon: IconName; hint: string; add: string }> = {
+  stickers: { icon: 'stickers', hint: 'Pictures and cut-outs', add: 'Add stickers' },
+  gifs: { icon: 'gif', hint: 'Moving pictures', add: 'Add GIFs' },
+  emoticons: { icon: 'emoticon', hint: 'Text faces like :-)', add: 'New emoticon' },
+};
+
+/** The kind a collection is; ones from before kinds existed count as stickers until the library sorts them. */
+const kindOf = (c: { kind?: Category }): Category => c.kind ?? 'stickers';
+
+/** The category a screen is about, when it is about one. */
+function categoryOfScreen(screen: Screen, collections: { id: string; kind?: Category }[]): Category | null {
+  if (screen.type === 'collections') return screen.kind;
+  if (screen.type === 'collection') {
+    const found = collections.find((c) => c.id === screen.id);
+    return found ? kindOf(found) : null;
+  }
+  return screen.type === 'stickers' || screen.type === 'gifs' || screen.type === 'emoticons' ? screen.type : null;
+}
 
 const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip,video/webm,.webm,video/mp4,.mp4,.m4v,image/svg+xml,.svg,.tgs,.lottie,.json,application/json';
-const TABS: { screen: Screen; label: string; icon: IconName }[] = [
-  { screen: { type: 'stickers' }, label: 'Stickers', icon: 'stickers' },
-  { screen: { type: 'gifs' }, label: 'GIFs', icon: 'gif' },
+/** The places that are not a category: what was used lately, what is loved, and the globe. */
+const NAV: { screen: Screen; label: string; icon: IconName }[] = [
+  { screen: { type: 'recent' }, label: 'Recent', icon: 'clock' },
   { screen: { type: 'favorites' }, label: 'Favourites', icon: 'heart' },
-  { screen: { type: 'collections' }, label: 'Collections', icon: 'collections' },
-  { screen: { type: 'journey' }, label: 'Journey', icon: 'globe' },
+  { screen: { type: 'journey' }, label: 'Globe', icon: 'globe' },
 ];
+
+const SCREEN_TITLES: Record<string, string> = { recent: 'Recent', favorites: 'Favourites', journey: 'Globe', all: 'Everything', stickers: 'Stickers', gifs: 'GIFs', emoticons: 'Emoticons' };
 
 const EMPTY_HINTS: Record<Screen['type'], string> = {
   all: 'Add files, folders or a ZIP. You can also paste, or drop them anywhere here.',
   stickers: 'Add pictures, files, folders or a ZIP. You can also paste, or drop them anywhere here.',
   gifs: 'Add GIFs or other moving pictures. You can also share one to Sticker Kit from another app.',
+  emoticons: 'Add text faces like :-) and keep them here, ready to paste.',
+  recent: 'What you send, copy or drag out shows up here, newest first.',
   favorites: 'Open a sticker or GIF and press the heart to keep it here.',
   collection: 'Add files while this collection is open, or pick stickers with Select and add them here.',
-  collections: 'Collections group your stickers, like folders. Make one to start.',
+  collections: 'Everything lives in a collection, like a folder. Make one to start.',
   journey: '',
 };
 
 /** The tab a screen belongs to. A collection is inside the Collections tab. */
-const tabOf = (screen: Screen): Screen['type'] => (screen.type === 'collection' ? 'collections' : screen.type);
+const tabOf = (screen: Screen): Screen['type'] => (screen.type === 'collection' || screen.type === 'stickers' || screen.type === 'gifs' || screen.type === 'emoticons' ? 'collections' : screen.type);
 
 export function App({ lib, platform }: { lib: Library; platform: Platform }) {
-  const [view, setView] = useState<Screen>({ type: 'stickers' });
+  const [view, setView] = useState<Screen>({ type: 'collections', kind: 'stickers' });
   const [journeyTab, setJourneyTab] = useState<JourneyTab>('globe');
   const [text, setText] = useState('');
   const query = useDeferredValue(text);
@@ -125,13 +149,24 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const photosRef = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
+  // The category switcher that opens from the middle button of the tab bar.
+  const [switching, setSwitching] = useState(false);
+  // Set while the app is asking which collection something goes into. `kind` narrows the list; null shows every kind.
+  const [choosing, setChoosing] = useState<{ kind: Category | null; resolve: (id: string | null) => void } | null>(null);
+  // The collection picked for the files about to be chosen; used once by the next add.
+  const addTarget = useRef<string | null>(null);
+  const emoticonTarget = useRef<string | null>(null);
   const [viewing, setViewing] = useState(false);
   // On a phone or tablet, Add asks where the picture comes from (camera, photos or files). With a mouse it opens the file picker.
-  const openAdd = () => {
+  const openPicker = () => {
     if (matchMedia('(pointer: coarse)').matches) setAdding(true);
     else filesRef.current?.click();
   };
 
+  // Nothing lives outside a collection. Older libraries and things that arrived by sync get sorted on the way in.
+  useEffect(() => {
+    void lib.ensureHomes().catch(() => undefined);
+  }, [lib]);
   const collections = useLiveQuery(() => lib.collections(), [lib]) ?? [];
   // A moving picture opens in the GIF editor; stills (and GIFs already made still) open in the sticker editor.
   // Decided once, when the editor opens, so saving a GIF as a still does not swap the screen under the person.
@@ -147,7 +182,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const editingGif = editId && editorKind?.id === editId ? editorKind.gif && !editorKind.video : undefined;
   const editingVideo = !!editId && editorKind?.id === editId && editorKind.video;
   const stickers = useLiveQuery(
-    () => (view.type === 'collections' || view.type === 'journey' ? Promise.resolve([] as Sticker[]) : lib.list({ view, text: query })),
+    () =>
+      view.type === 'journey' || (view.type === 'collections' && !query.trim())
+        ? Promise.resolve([] as Sticker[])
+        : // Typing in a category looks through everything of that kind, not only the collection names.
+          lib.list({ view: view.type === 'collections' ? { type: view.kind } : view, text: query }),
     [lib, view, query],
   );
   const [preview] = usePreviewSetting();
@@ -266,28 +305,60 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       );
       // Quickly flashing pictures get a warning, never a block. Looked at after the message is up, in a worker.
       if (moving) void warnAboutFlashing(records.filter((s) => s.animated).slice(0, 12));
-      // Show where they went: GIFs have their own tab. Files added inside a collection stay in that collection.
-      if (!collectionId && records.length && (moving === 0 || moving === records.length)) {
-        setView({ type: moving === 0 ? 'stickers' : 'gifs' });
-        setReordering(false);
-      }
       // Ask the browser not to clear the library when the disk runs low.
       if (report.added.length) void navigator.storage?.persist?.();
     },
     [lib, notify, warnAboutFlashing],
   );
 
-  // Files dropped or picked while a collection is open go into that collection.
-  const add = useCallback(
-    (picked: Picked[]) => addPicked(picked, view.type === 'collection' ? view.id : undefined),
-    [addPicked, view],
+  /** Asks which collection something goes into. Resolves to its id, or null when the person backs out. */
+  const askCollection = useCallback(
+    (kind: Category | null) => new Promise<string | null>((resolve) => setChoosing({ kind, resolve })),
+    [],
   );
 
+  // Everything lives in a collection. Inside one, that collection is the default. A picked target (from the Add button)
+  // is used once; anything else (a drop, a paste, a file from another app) asks first.
+  const add = useCallback(
+    async (picked: Picked[], unreadable: IncomingProblem[] = []) => {
+      let target = addTarget.current ?? (view.type === 'collection' ? view.id : null);
+      addTarget.current = null;
+      // A ZIP (a backup, a shared pack) says where its own things go; the library files the rest.
+      const onlyZips = picked.length > 0 && picked.every(({ file }) => /\.zip$/i.test(file.name) || file.type === 'application/zip');
+      if (!target && onlyZips) return addPicked(picked, undefined, unreadable);
+      if (!target) {
+        const moving = picked.some(({ file }) => /\.(gif|webm|mp4|m4v|apng)$/i.test(file.name) || /gif|video/.test(file.type));
+        target = await askCollection(categoryOfScreen(view, collections) ?? (moving ? 'gifs' : 'stickers'));
+        if (!target) return;
+      }
+      await addPicked(picked, target, unreadable);
+    },
+    [addPicked, askCollection, collections, view],
+  );
+
+  /** The Add button: choose the collection first (the open one is the default), then what to add. */
+  const startAdd = useCallback(async () => {
+    const kind = categoryOfScreen(view, collections);
+    let target = view.type === 'collection' ? view.id : null;
+    if (!target) {
+      target = await askCollection(kind);
+      if (!target) return;
+    }
+    const kindOfTarget = kind ?? kindOf(collections.find((c) => c.id === target) ?? {});
+    if (kindOfTarget === 'emoticons') {
+      emoticonTarget.current = target;
+      setDialog('emoticon');
+      return;
+    }
+    addTarget.current = target;
+    openPicker();
+  }, [askCollection, collections, view]);
+
   // Files other apps send in. They always land in the library itself, and the grid shows them.
-  const addPickedRef = useRef(addPicked);
+  const addRef = useRef(add);
   useEffect(() => {
-    addPickedRef.current = addPicked;
-  }, [addPicked]);
+    addRef.current = add;
+  }, [add]);
   useEffect(
     () =>
       platform.onIncoming?.((files, skipped) => {
@@ -295,7 +366,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         setOpenId(null);
         setSelected(null);
         setReordering(false);
-        void addPickedRef.current(fromFiles(files), undefined, skipped);
+        void addRef.current(fromFiles(files), skipped);
       }),
     [platform],
   );
@@ -351,11 +422,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     else if (openId) setOpenId(null);
     else if (selected) setSelected(null);
     else if (reordering) setReordering(false);
-    else if (view.type === 'collection') setView({ type: 'collections' });
-    else if (view.type !== 'stickers') setView({ type: 'stickers' });
+    else if (switching) setSwitching(false);
+    else if (view.type === 'collection') setView({ type: 'collections', kind: categoryOfScreen(view, collections) ?? 'stickers' });
     else return false;
     return true;
-  }, [dialog, editId, menu, openId, options, reordering, selected, styling, view]);
+  }, [collections, dialog, editId, menu, openId, options, reordering, selected, styling, switching, view]);
 
   useEffect(() => platform.onBack?.(back), [platform, back]);
 
@@ -391,13 +462,27 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     return { name, mime, animated, fileName: safeFileName(name, ext), bytes: outgoing(stored.bytes, sticker) };
   };
 
+  /** An emoticon is pasted as text, so sending one copies the text itself. */
+  const copyText = async (sticker: Sticker) => {
+    try {
+      await navigator.clipboard.writeText(sticker.text ?? sticker.name);
+      notify(`Copied ${sticker.text}`);
+      emitJourney({ type: 'shared', count: 1 });
+      await lib.markUsed(sticker.id);
+    } catch {
+      notify('Couldn’t copy. Open it and select the text instead.');
+    }
+  };
+
   const quickSend = async (sticker: Sticker) => {
+    if (sticker.text) return copyText(sticker);
     const file = await stickerFile(sticker);
     if (file) await send(sticker.id, file, platform.actions(sticker)[0]);
   };
 
   // Holding a sticker copies it, so it can be pasted straight into a chat.
   const quickCopy = async (sticker: Sticker) => {
+    if (sticker.text) return copyText(sticker);
     const file = await stickerFile(sticker);
     if (!file) return;
     const action = platform.actions(sticker).find((a) => a === 'copy' || a === 'copyFile');
@@ -410,8 +495,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
   // Asks the library again: the grid may not have caught up with what was just typed.
   const sendFirstMatch = async (typed: string) => {
-    if (view.type === 'collections' || view.type === 'journey') return;
-    const [first] = await lib.list({ view, text: typed });
+    if (view.type === 'journey') return;
+    const [first] = await lib.list({ view: view.type === 'collections' ? { type: view.kind } : view, text: typed });
     if (first) await quickSend(first);
   };
 
@@ -468,7 +553,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       const names = collections.filter((c) => ids.includes(c.id)).map((c) => c.name);
       const label = names.length === 1 ? names[0].replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'collection' : 'collections';
       const message = await platform.saveFile(`sticker-kit-${label}.zip`, await exportToShare(lib, ids), 'application/zip');
-      if (message) notify(message);
+      if (message) {
+        notify(message);
+        emitJourney({ type: 'pack-shared', count: 1 });
+      }
     } catch (error) {
       notify(`Couldn’t export: ${reason(error)}.`);
     } finally {
@@ -499,14 +587,21 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     setSelected(next);
   };
 
+  const screenKind = categoryOfScreen(view, collections);
   const title =
-    view.type === 'collection' ? (collection?.name ?? 'Collection') : (TABS.find((tab) => tab.screen.type === view.type)?.label ?? 'Stickers');
-  const folderMode = view.type === 'collections';
+    view.type === 'collection'
+      ? (collection?.name ?? 'Collection')
+      : view.type === 'collections'
+        ? CATEGORY_LABEL[view.kind]
+        : (SCREEN_TITLES[view.type] ?? 'Stickers');
+  // The folders of a category. Typing in the search box swaps them for the matching items.
+  const folderMode = view.type === 'collections' && !query.trim();
   const journeyMode = view.type === 'journey';
-  const shownCollections = useMemo(
-    () => collections.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())),
-    [collections, query],
+  const kindCollections = useMemo(
+    () => (view.type === 'collections' ? collections.filter((c) => kindOf(c) === view.kind) : collections),
+    [collections, view],
   );
+  const shownCollections = kindCollections;
   const canReorder = view.type === 'collection' && !query.trim() && (stickers?.length ?? 0) > 1;
   const ids = useMemo(() => stickers?.map((sticker) => sticker.id) ?? [], [stickers]);
   const sorter = useReorder(ids, reordering && canReorder, async (order) => {
@@ -524,13 +619,14 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const pending = updates.pending;
   const hasStickers = (stickers?.length ?? 0) > 0;
   const activeTab = tabOf(view);
+  const openAdd = () => void startAdd();
 
   return (
     <div className={[openId && 'inspecting', (menu || options || styling) && 'sheeting', 'app'].filter(Boolean).join(' ')}>
       <nav className="sidebar" aria-label="Library">
         <h1 className="wordmark">Sticker Kit</h1>
         <ul>
-          {TABS.filter((tab) => tab.screen.type !== 'collections').map(({ screen, label, icon }) => (
+          {NAV.map(({ screen, label, icon }) => (
             <li key={screen.type}>
               <button type="button" aria-current={view.type === screen.type || undefined} onClick={() => show(screen)}>
                 <Icon name={icon} />
@@ -539,31 +635,45 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             </li>
           ))}
         </ul>
-        <div className="sidebar-heading">
-          <h2>
-            <button type="button" aria-current={view.type === 'collections' || undefined} onClick={() => show({ type: 'collections' })}>
-              Collections
-            </button>
-          </h2>
-          <button type="button" className="icon-button" aria-label="New collection" onClick={() => setDialog('new-collection')}>
-            <Icon name="plus" />
-          </button>
-        </div>
-        <ul>
-          {collections.map((item) => (
-            <li key={item.id}>
+        {CATEGORIES.map((kind) => (
+          <section key={kind} aria-label={CATEGORY_LABEL[kind]}>
+            <div className="sidebar-heading">
+              <h2>
+                <button type="button" aria-current={(view.type === 'collections' && view.kind === kind) || undefined} onClick={() => show({ type: 'collections', kind })}>
+                  {CATEGORY_LABEL[kind]}
+                </button>
+              </h2>
               <button
                 type="button"
-                aria-current={collection?.id === item.id || undefined}
-                onClick={() => show({ type: 'collection', id: item.id })}
+                className="icon-button"
+                aria-label={`New ${CATEGORY_LABEL[kind].toLowerCase()} collection`}
+                onClick={() => {
+                  setView({ type: 'collections', kind });
+                  setDialog('new-collection');
+                }}
               >
-                <Icon name="folder" />
-                <span className="label">{item.name}</span>
-                <span className="count">{item.count}</span>
+                <Icon name="plus" />
               </button>
-            </li>
-          ))}
-        </ul>
+            </div>
+            <ul>
+              {collections
+                .filter((item) => kindOf(item) === kind)
+                .map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-current={collection?.id === item.id || undefined}
+                      onClick={() => show({ type: 'collection', id: item.id })}
+                    >
+                      <Icon name="folder" />
+                      <span className="label">{item.name}</span>
+                      <span className="count">{item.count}</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ))}
       </nav>
 
       {selected ? (
@@ -693,8 +803,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <input
               ref={searchRef}
               type="search"
-              placeholder={folderMode ? 'Search collections' : 'Search stickers'}
-              aria-label={folderMode ? 'Search collections' : 'Search stickers'}
+              placeholder={screenKind ? `Search ${CATEGORY_LABEL[screenKind].toLowerCase()}` : 'Search'}
+              aria-label={screenKind ? `Search ${CATEGORY_LABEL[screenKind].toLowerCase()}` : 'Search'}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -798,7 +908,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="share" />
             Export for apps…
           </button>
-          {collections.length > 1 && (
+          {collections.filter((c) => kindOf(c) === kindOf(collection)).length > 1 && (
             <button type="button" onClick={() => setDialog('merge')}>
               <Icon name="folderPlus" />
               Merge other collections in
@@ -809,8 +919,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             type="button"
             onClick={async () => {
               const undo = await lib.removeCollection(collection.id);
-              show({ type: 'collections' });
-              notify(`Deleted the collection “${collection.name}”. Its stickers are still in your library.`, undo);
+              show({ type: 'collections', kind: kindOf(collection) });
+              notify(`Deleted the collection “${collection.name}”. Anything only in it moved to “${HOME_NAME[kindOf(collection)]}”.`, undo);
             }}
           >
             <Icon name="trash" />
@@ -939,7 +1049,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 WhatsApp
               </button>
             )}
-            {view.type === 'gifs' && hasStickers && (
+            {screenKind === 'gifs' && !folderMode && hasStickers && (
               <button
                 type="button"
                 className="button quiet live-toggle"
@@ -975,7 +1085,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 <span>New</span>
               </button>
             )}
-            {(folderMode ? collections.length > 0 : hasStickers) && (
+            {(folderMode ? kindCollections.length > 0 : hasStickers) && (
               <button
                 type="button"
                 className="icon-button"
@@ -1006,20 +1116,13 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <JourneyScreen lib={lib} collections={collections} tab={journeyTab} onTab={setJourneyTab} />
           </Suspense>
         ) : folderMode ? (
-          collections.length === 0 ? (
+          shownCollections.length === 0 ? (
             <div className="empty">
               <StickerMark />
               <p className="empty-title">No collections yet</p>
               <p>{EMPTY_HINTS.collections}</p>
               <button type="button" className="button primary" onClick={() => setDialog('new-collection')}>
                 New collection
-              </button>
-            </div>
-          ) : shownCollections.length === 0 ? (
-            <div className="empty">
-              <p className="empty-title">Nothing matches “{query.trim()}”</p>
-              <button type="button" className="button" onClick={() => setText('')}>
-                Clear search
               </button>
             </div>
           ) : (
@@ -1048,10 +1151,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                   <>
                     <StickerMark />
                     <p className="empty-title">{total === 0 ? 'Start your collection' : 'Nothing here yet'}</p>
-                    <p>{EMPTY_HINTS[view.type]}</p>
-                    {(view.type === 'stickers' || view.type === 'gifs' || view.type === 'collection') && (
+                    <p>{EMPTY_HINTS[view.type === 'collection' && screenKind === 'emoticons' ? 'emoticons' : view.type]}</p>
+                    {(view.type === 'collection' || view.type === 'collections') && (
                       <button type="button" className="button primary" onClick={openAdd}>
-                        {view.type === 'gifs' ? 'Add GIFs' : 'Add stickers'}
+                        {CATEGORY_INFO[screenKind ?? 'stickers'].add}
                       </button>
                     )}
                   </>
@@ -1115,7 +1218,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         )}
       </main>
 
-      {hasStickers && !selected && !openId && !reordering && !folderMode && !journeyMode && (
+      {(hasStickers || view.type === 'collections' || view.type === 'collection') && !selected && !openId && !reordering && !journeyMode && (
         <button type="button" className="fab" aria-label="Add" onClick={openAdd}>
           <Icon name="plus" />
         </button>
@@ -1128,6 +1231,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           id={openId}
           collections={collections}
           onSend={(file, action) => void send(openId, file, action)}
+          onCopyText={() => {
+            const found = stickers?.find((x) => x.id === openId);
+            if (found) void copyText(found);
+          }}
           onDelete={() => void remove([openId])}
           onEdit={() => setEditId(openId)}
           onExport={() => setExportIds([openId])}
@@ -1143,13 +1250,13 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
       {(dialog === 'new-collection' || (dialog === 'rename-collection' && collection)) && (
         <Dialog
-          title={dialog === 'new-collection' ? 'New collection' : 'Rename collection'}
+          title={dialog === 'new-collection' ? `New ${CATEGORY_LABEL[screenKind ?? 'stickers'].toLowerCase()} collection` : 'Rename collection'}
           submitLabel={dialog === 'new-collection' ? 'Create' : 'Rename'}
           onClose={() => setDialog(null)}
           onSubmit={async (data) => {
             const name = String(data.get('name'));
             if (dialog === 'rename-collection') await lib.renameCollection(collection!.id, name);
-            else show({ type: 'collection', id: (await lib.createCollection(name)).id });
+            else show({ type: 'collection', id: (await lib.createCollection(name, screenKind ?? 'stickers')).id });
           }}
         >
           <input
@@ -1177,7 +1284,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         >
           <p>The collections you pick move into this one and disappear from the list.</p>
           {collections
-            .filter((c) => c.id !== collection.id)
+            .filter((c) => c.id !== collection.id && kindOf(c) === kindOf(collection))
             .map((c) => (
               <label key={c.id} className="check">
                 <input type="checkbox" name="source" value={c.id} />
@@ -1270,6 +1377,71 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Dialog>
       )}
 
+      {choosing && (
+        <Dialog
+          title="Which collection?"
+          submitLabel="Continue"
+          onClose={() => {
+            choosing.resolve(null);
+            setChoosing(null);
+          }}
+          onSubmit={async (data) => {
+            const name = String(data.get('name') ?? '').trim();
+            const kind = choosing.kind ?? 'stickers';
+            const id = name ? (await lib.createCollection(name, kind)).id : String(data.get('collection') ?? '');
+            if (!id) throw new Error('Choose a collection or name a new one');
+            choosing.resolve(id);
+            // Closing after a choice must not read as backing out.
+            setChoosing(null);
+          }}
+        >
+          {collections
+            .filter((c) => !choosing.kind || kindOf(c) === choosing.kind)
+            .map((c, index) => (
+              <label key={c.id} className="check">
+                <input type="radio" name="collection" value={c.id} defaultChecked={index === 0} />
+                {c.name}
+                {!choosing.kind && <small className="muted"> {CATEGORY_LABEL[kindOf(c)]}</small>}
+              </label>
+            ))}
+          <input className="field" name="name" aria-label="New collection name" placeholder={collections.some((c) => !choosing.kind || kindOf(c) === choosing.kind) ? 'Or name a new collection' : 'Name your first collection'} />
+        </Dialog>
+      )}
+
+      {dialog === 'emoticon' && (
+        <Dialog
+          title="New emoticon"
+          submitLabel="Add"
+          onClose={() => setDialog(null)}
+          onSubmit={async (data) => {
+            const text = String(data.get('text') ?? '');
+            const target = emoticonTarget.current ?? undefined;
+            await lib.addEmoticon(text, await renderEmoticon(text.trim()), target);
+            emitJourney({ type: 'added', count: 1 });
+            notify(`Added ${text.trim()}`);
+            if (target) show({ type: 'collection', id: target });
+          }}
+        >
+          <input className="field" name="text" aria-label="Emoticon" placeholder="Type or paste one, like :-)" maxLength={60} autoFocus autoComplete="off" />
+          <div className="chips" role="group" aria-label="Ideas">
+            {EMOTICON_IDEAS.map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                className="chip"
+                onClick={(event) => {
+                  const box = event.currentTarget.closest('form')!.elements.namedItem('text') as HTMLInputElement;
+                  box.value = idea;
+                  box.focus();
+                }}
+              >
+                {idea}
+              </button>
+            ))}
+          </div>
+        </Dialog>
+      )}
+
       {dialog === 'add-to' && (
         <Dialog
           title="Add to collection"
@@ -1324,7 +1496,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         />
       )}
 
-      {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onReceived={(ids, source) => void receivePack(ids, source)} onClose={() => setDialog(null)} />}
+      {dialog === 'sync' && (
+        <SyncDialog
+          lib={lib}
+          platform={platform}
+          onReceived={(ids, source) => void receivePack(ids, source)}
+          onClose={() => {
+            setDialog(null);
+            void lib.ensureHomes().catch(() => undefined);
+          }}
+        />
+      )}
 
       {opening && (
         <Suspense fallback={null}>
@@ -1346,21 +1528,62 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       {dialog === 'appearance' && <AppearanceSheet choice={themeChoice} onChange={changeTheme} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
+      {switching && (
+        <>
+          <div className="switcher-scrim" onClick={() => setSwitching(false)} />
+          <div className="switcher" role="group" aria-label="Choose a category">
+            {CATEGORIES.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={screenKind === kind}
+                onClick={() => {
+                  show({ type: 'collections', kind });
+                  setSwitching(false);
+                }}
+              >
+                <Icon name={CATEGORY_INFO[kind].icon} />
+                <span>{CATEGORY_LABEL[kind]}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
       <nav className="tabbar" aria-label="Library">
-        {TABS.map(({ screen, label, icon }) => (
-          <button key={screen.type} type="button" aria-current={activeTab === screen.type || undefined} onClick={() => show(screen)}>
-            <span className="tab-icon">
-              <Icon name={icon} />
-            </span>
-            <span className="tab-label">{label}</span>
-          </button>
-        ))}
+        <button type="button" aria-label="Recent" aria-current={view.type === 'recent' || undefined} onClick={() => show({ type: 'recent' })}>
+          <span className="tab-icon">
+            <Icon name="clock" />
+          </span>
+        </button>
+        <button type="button" aria-label="Favourites" aria-current={view.type === 'favorites' || undefined} onClick={() => show({ type: 'favorites' })}>
+          <span className="tab-icon">
+            <Icon name="heart" />
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label="Stickers, GIFs and emoticons"
+          aria-haspopup="true"
+          aria-expanded={switching}
+          aria-current={(!switching && activeTab === 'collections') || undefined}
+          className={switching ? 'is-open' : undefined}
+          onClick={() => setSwitching(!switching)}
+        >
+          <span className="tab-icon">
+            <Icon name="stickers" />
+          </span>
+        </button>
+        <button type="button" aria-label="Globe" aria-current={view.type === 'journey' || undefined} onClick={() => show({ type: 'journey' })}>
+          <span className="tab-icon">
+            <Icon name="globe" />
+          </span>
+        </button>
         <button type="button" aria-expanded={menu} aria-label={pending ? 'More, update available' : 'More'} onClick={() => setMenu(true)}>
           <span className="tab-icon">
             <Icon name="more" />
             {pending && <span className="dot" />}
           </span>
-          <span className="tab-label">More</span>
         </button>
       </nav>
 

@@ -16,8 +16,8 @@ export interface JourneyState {
   quiet: string[];
   /** Ids of hops this person added, so "clear my hops" can find them. */
   mine: string[];
-  counters: { added: number; made: number; shared: number; received: number; packs: number };
-  /** Days (YYYY-MM-DD) something was added, made, shared or received. Newest last. */
+  counters: { added: number; made: number; shared: number; received: number; packs: number; packsShared: number };
+  /** Days (YYYY-MM-DD) something happened. Kept from earlier versions; nothing is made of it any more. */
   days: string[];
   /** Badge id → the day (ms) it was first earned. */
   unlocked: Record<string, number>;
@@ -28,7 +28,7 @@ export const EMPTY_STATE: JourneyState = {
   place: '',
   quiet: [],
   mine: [],
-  counters: { added: 0, made: 0, shared: 0, received: 0, packs: 0 },
+  counters: { added: 0, made: 0, shared: 0, received: 0, packs: 0, packsShared: 0 },
   days: [],
   unlocked: {},
 };
@@ -49,7 +49,7 @@ export function parseState(raw: unknown): JourneyState {
     place,
     quiet: strings(from.quiet, 500),
     mine: strings(from.mine, MAX_MINE).filter((id) => /^[0-9a-f]{12}$/.test(id)),
-    counters: { added: count(counters.added), made: count(counters.made), shared: count(counters.shared), received: count(counters.received), packs: count(counters.packs) },
+    counters: { added: count(counters.added), made: count(counters.made), shared: count(counters.shared), received: count(counters.received), packs: count(counters.packs), packsShared: count(counters.packsShared) },
     days: strings(from.days, MAX_DAYS).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
     unlocked,
   };
@@ -64,6 +64,7 @@ export function applyEvent(state: JourneyState, event: JourneyEvent, now: number
   else if (event.type === 'made') counters.made += event.count;
   else if (event.type === 'shared') counters.shared += event.count;
   else if (event.type === 'received') counters.received += event.count;
+  else if (event.type === 'pack-shared') counters.packsShared += event.count;
   else counters.packs += event.count;
   const today = dayKey(now);
   const days = state.days.at(-1) === today ? state.days : [...state.days, today].slice(-MAX_DAYS);

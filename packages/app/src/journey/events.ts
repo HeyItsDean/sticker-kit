@@ -13,6 +13,8 @@ export type JourneyEvent =
   | { type: 'shared'; count: number }
   /** Stickers that arrived from someone. */
   | { type: 'received'; count: number }
+  /** A pack or set of collections was sent to someone. */
+  | { type: 'pack-shared'; count: number }
   /** A received pack was opened. */
   | { type: 'pack-opened'; count: number };
 

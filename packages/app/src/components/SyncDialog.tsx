@@ -279,7 +279,10 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
         onConnected(l);
         try {
           const result = await sendCollections(lib, l.transport, mode.ids, { journey: sendJourney() });
-          if (result.accepted) emitJourney({ type: 'shared', count: result.stickers });
+          if (result.accepted) {
+            emitJourney({ type: 'shared', count: result.stickers });
+            emitJourney({ type: 'pack-shared', count: 1 });
+          }
           setPhase({ step: 'sent', message: result.accepted ? 'Sent.' : 'The other device said no thanks.' });
           finished = true;
         } finally {

@@ -1,6 +1,7 @@
 import type { Ext, Mime } from './media';
 import type { Hop } from './journey';
 import type { StickerMeta } from './meta';
+import type { Category } from './category';
 
 // Records carry `updatedAt` and `deletedAt` instead of being removed, so that
 // a later sync step can tell other devices what changed.
@@ -41,6 +42,8 @@ export interface Sticker extends StickerMeta {
   recipe?: Recipe;
   /** Where it has been: an anonymous, opt-in trail of countries. See journey.ts. Never put into picture files. */
   journey?: Hop[];
+  /** Set for an emoticon such as :-) . The picture is a rendering of this text; the text is what gets pasted. */
+  text?: string;
   tags: string[];
   favorite: boolean;
   createdAt: number;
@@ -54,6 +57,8 @@ export interface Sticker extends StickerMeta {
 export interface Collection {
   id: string;
   name: string;
+  /** Which kind of thing it holds. Collections from before kinds existed get one from what is in them. */
+  kind?: Category;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -78,6 +83,10 @@ export type View =
   | { type: 'all' }
   /** Still pictures only. */
   | { type: 'stickers' }
+  /** Emoticons (text such as :-) ). */
+  | { type: 'emoticons' }
+  /** What was used most recently, newest first. */
+  | { type: 'recent' }
   /** Moving pictures only. */
   | { type: 'gifs' }
   | { type: 'favorites' }
@@ -97,6 +106,8 @@ export interface IncomingFile {
 
 export interface ImportOptions {
   collectionId?: string;
+  /** Do not put new items into the default collection yet; the caller will place them and then call ensureHomes. */
+  skipHome?: boolean;
   tags?: string[];
 }
 

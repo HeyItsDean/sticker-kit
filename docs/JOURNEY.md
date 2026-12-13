@@ -53,7 +53,7 @@ Kept on this device only (`localStorage`, `sticker-kit.journey`):
 ## Badges
 
 Computed locally from the library and a few counters (`achievements.ts`): collected, made, shared, received,
-packs opened, countries, longest trail, day streak. Counting does not need journeys to be on, and nothing about it is
+packs opened, countries, longest trail, packs shared. Counting does not need journeys to be on, and nothing about it is
 shared. A new badge shows a toast and a short pop animation (none with reduced motion).
 
 ## Events

@@ -136,10 +136,11 @@ export async function applyResults(lib: Library, items: Item[], mode: 'replace' 
       undos.push(await lib.applyEdit(sticker.id, { bytes, recipe }));
     } else {
       const label = convert ? { 'image/gif': 'GIF', 'image/webp': 'WebP', 'image/png': 'APNG', 'image/jpeg': 'JPEG' }[outcome.mime ?? 'image/gif'] : 'small';
-      const report = await lib.add([{ name: `${sticker.name} (${label})`, bytes }], { tags: sticker.tags });
+      const report = await lib.add([{ name: `${sticker.name} (${label})`, bytes }], { tags: sticker.tags, skipHome: true });
       const id = report.added[0] ?? report.existing[0];
       if (!id) continue;
       for (const collectionId of await lib.collectionsOf(sticker.id)) await lib.addToCollection(collectionId, [id]);
+      await lib.ensureHomes([id]);
       if (report.added[0]) undos.push(async () => void (await lib.remove([id])));
     }
     changed++;
