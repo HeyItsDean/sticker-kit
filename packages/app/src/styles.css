@@ -586,6 +586,19 @@ input,
 }
 
 
+/* An emoticon already has its one solid outline baked in, so it never gets the die-cut edge on top (that made a double outline). */
+.tile.tile-emoticon:focus-visible img,
+.tile.tile-emoticon[aria-current] img,
+.tile.tile-emoticon[aria-pressed='true'] img {
+  filter: drop-shadow(0 6px 8px var(--lift));
+}
+
+@media (hover: hover) {
+  .tile.tile-emoticon:hover img {
+    filter: drop-shadow(0 6px 8px var(--lift));
+  }
+}
+
 .fav {
   position: absolute;
   right: 6px;

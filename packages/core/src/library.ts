@@ -98,6 +98,30 @@ export class Library {
     return id;
   }
 
+  /** Redraws every emoticon from its stored text, keeping name, tags and collections. Returns how many changed. */
+  async redrawEmoticons(draw: (text: string) => Promise<Uint8Array>): Promise<number> {
+    const items = (await this.db.stickers.toArray()).filter((s) => s.text && s.deletedAt === null && !s.mergedInto);
+    let changed = 0;
+    for (const item of items) {
+      try {
+        const bytes = new Uint8Array(await draw(item.text!));
+        const info = inspectMedia(bytes);
+        if (!info) continue;
+        const hash = await sha256Hex(bytes);
+        if (hash === item.hash) continue;
+        await this.db.transaction('rw', this.db.stickers, this.db.blobs, async () => {
+          if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes });
+          await this.db.stickers.update(item.id, { ...info, hash, size: bytes.length, updatedAt: this.now() });
+        });
+        await this.ensureThumbnail(hash, bytes, info);
+        changed++;
+      } catch {
+        // Leave that one as it was.
+      }
+    }
+    return changed;
+  }
+
   /** The default collection for a kind, made if it is not there yet. */
   async homeFor(kind: Category): Promise<Collection> {
     // The animations home used to be called "My GIFs": rename it rather than start a second one.

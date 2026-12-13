@@ -67,6 +67,16 @@ describe('emoticons', () => {
     expect((await lib.collections()).map((c) => [c.name, c.kind, c.count])).toEqual([['My emoticons', 'emoticons', 1]]);
   });
 
+  test('are redrawn from their text, keeping their collection and name', async () => {
+    const id = await lib.addEmoticon(':-)', fixture('still.png'));
+    const before = (await lib.list({ view: { type: 'emoticons' } }))[0]!;
+    expect(await lib.redrawEmoticons(async () => fixture('anim.gif'))).toBe(1);
+    const after = (await lib.list({ view: { type: 'emoticons' } }))[0]!;
+    expect(after).toMatchObject({ id, text: ':-)', name: ':-)' });
+    expect(after.hash).not.toBe(before.hash);
+    expect(await lib.redrawEmoticons(async () => fixture('anim.gif'))).toBe(0);
+  });
+
   test('refuse empty text and go to a chosen collection', async () => {
     await expect(lib.addEmoticon('  ', fixture('still.png'))).rejects.toThrow();
     const faces = await lib.createCollection('Faces', 'emoticons');
