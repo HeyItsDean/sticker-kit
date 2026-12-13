@@ -50,7 +50,7 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function mix(a: string, b: string, t: number): string {
+export function mix(a: string, b: string, t: number): string {
   const [x, y] = [parseHex(a), parseHex(b)];
   return toHex([0, 1, 2].map((i) => x[i] + (y[i] - x[i]) * t) as RGB);
 }

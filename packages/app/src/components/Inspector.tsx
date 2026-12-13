@@ -21,6 +21,8 @@ interface Props {
   onSend(file: StickerFile, action: SendAction): void;
   /** For an emoticon: copies the text itself. */
   onCopyText?(): void;
+  /** For an emoticon: keeps a sticker copy that looks like the chip. */
+  onMakeSticker?(): void;
   onDelete(): void;
   onEdit(): void;
   onExport(): void;
@@ -35,7 +37,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onDelete, onEdit, onExport, onSent, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onExport, onSent, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -137,7 +139,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
             onPlay={() => setPlayed(true)}
           />
         )}
-        {url && (!isVideo || holdStill) && (
+        {record.text && <span className="emoticon-chip big">{record.text}</span>}
+        {url && !record.text && (!isVideo || holdStill) && (
           <img
             src={url}
             alt={record.alt || record.name}
@@ -186,6 +189,11 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
         {record.text && (
           <button type="button" className="button primary grow" onClick={onCopyText}>
             Copy text
+          </button>
+        )}
+        {record.text && (
+          <button type="button" className="button" disabled={!file} onClick={onMakeSticker}>
+            Make sticker
           </button>
         )}
         {actions.map((action, index) => (
