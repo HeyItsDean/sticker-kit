@@ -1,7 +1,7 @@
 # Pack opening
 
 When stickers arrive from someone (a sync, a direct receive, or a pack ZIP added in the app), they open as a
-full-screen pack: tear it, turn each card, see a summary. Skip and Escape always work.
+full-screen pack: swipe it open in any direction (or tap), then see the cards three at a time and swipe each handful away in any direction (Next/Finish buttons and arrow keys too). The summary lists new stickers and, separately, ones already in the library that were merged instead of copied. Skip and Escape always work.
 
 - **Where:** `packages/app/src/packs/opening.ts` (rarity, ordering, event), `packs/feel.ts` (haptics, sound),
   `components/PackOpening.tsx` (screen, loaded on first use as its own chunk).
@@ -18,3 +18,7 @@ full-screen pack: tear it, turn each card, see a summary. Skip and Escape always
   `onPackOpened(handler)` from `packs/opening.ts`. Sync and receive pass only stickers the device had never seen
   (`SyncReport.added`), so repeating a sync announces nothing.
 - Receiving is unchanged underneath: hash checks and imports run first, the pack is shown from what was stored.
+
+
+## Duplicates
+Same bytes means same sticker (content hash). Pack ZIPs, backups and direct imports go through `Library.add`, which reuses the existing sticker and only adds it to the extra collection. Sync folds same-hash twins (`SyncReport.existing`), joining tags, trail (`mergeJourney`), favourite and collections. Those ids reach the opening as `Pack.owned` and show in the summary as already owned.

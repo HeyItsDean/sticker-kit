@@ -65,6 +65,8 @@ export interface SyncReport {
   filesFailed: number;
   /** Ids of stickers this device had never seen, so the app can show them off. Not changes to ones it had. */
   added: string[];
+  /** Ids of stickers this device already had, under another id, that were folded into one. Same picture, so no copy. */
+  existing: string[];
 }
 
 export const PROTOCOL = 2;
@@ -123,9 +125,9 @@ export async function exportRecords(lib: Library, keys: { stickers: string[]; co
  * (`mergedInto`). Both devices work this out from the same two records, so they end up identical without talking
  * about it, and a later sync finds nothing left to do.
  */
-export async function applyRecords(lib: Library, records: Records, skew = 0): Promise<Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged' | 'added'>> {
+export async function applyRecords(lib: Library, records: Records, skew = 0): Promise<Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged' | 'added' | 'existing'>> {
   const { stickers, collections, memberships } = lib.db;
-  const report: Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged' | 'added'> = { stickers: 0, collections: 0, memberships: 0, merged: 0, added: [] };
+  const report: Pick<SyncReport, 'stickers' | 'collections' | 'memberships' | 'merged' | 'added' | 'existing'> = { stickers: 0, collections: 0, memberships: 0, merged: 0, added: [], existing: [] };
   const shift = <T extends { updatedAt: number; deletedAt: number | null }>(r: T): T => ({
     ...r,
     updatedAt: r.updatedAt - skew,
@@ -215,7 +217,10 @@ export async function applyRecords(lib: Library, records: Records, skew = 0): Pr
         const twin = (await stickers.where('hash').equals(sticker.hash).toArray())
           .filter((s) => !s.mergedInto && (s.source ?? '') === (sticker.source ?? ''))
           .sort(byId)[0];
-        if (twin) await fold2(stickers, twin, sticker, undefined, 'stickerId');
+        if (twin) {
+          await fold2(stickers, twin, sticker, undefined, 'stickerId');
+          if (sticker.deletedAt === null) report.existing.push(twin.id);
+        }
         else {
           await stickers.put(sticker);
           report.stickers++;
@@ -254,6 +259,11 @@ function mergePair<T extends Sticker | Collection>(a: T, b: T, survivorId = a.id
     const s = survivor as Sticker;
     s.tags = normalizeTags([...(first as Sticker).tags, ...(second as Sticker).tags]).sort();
     s.usedAt = Math.max((a as Sticker).usedAt, (b as Sticker).usedAt);
+    // A favourite on either side stays a favourite.
+    if (!s.favorite && ((a as Sticker).favorite || (b as Sticker).favorite)) {
+      s.favorite = true;
+      s.updatedAt = Math.max(s.updatedAt, at + 1);
+    }
     // What the newer record says wins; what it leaves empty is filled from the other, so nothing said is lost.
     const other = (newer === first ? second : first) as Sticker;
     let filled = false;
@@ -320,7 +330,7 @@ export async function missingHashes(lib: Library): Promise<string[]> {
  * same time. Safe to run again after an interruption: it only ever moves what is still different.
  */
 export async function runSync(lib: Library, transport: Transport, now: () => number = Date.now, onProgress: (progress: SyncProgress) => void = () => undefined): Promise<SyncReport> {
-  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0, filesFailed: 0, added: [] };
+  const report: SyncReport = { stickers: 0, collections: 0, memberships: 0, merged: 0, filesReceived: 0, filesSent: 0, filesFailed: 0, added: [], existing: [] };
   const expect = async <T extends Message['type']>(type: T): Promise<Extract<Message, { type: T }>> => {
     const message = await transport.receive();
     if (message.type !== type) throw new Error(`Sync out of step: expected ${type}, got ${message.type}`);

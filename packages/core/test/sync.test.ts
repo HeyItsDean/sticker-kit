@@ -296,6 +296,22 @@ describe('the same thing on both devices is never duplicated', () => {
     expect(await b.file(onA[0][0] as string)).not.toBeNull();
   });
 
+  test('a received picture already here is reported as existing, keeps its favourite, and joins the new collection', async () => {
+    const [x] = (await a.add([file('Cat.png', 'still.png')])).added;
+    await a.db.stickers.update(x, { favorite: true, updatedAt: 5000 });
+    const [y] = (await b.add([file('Kitty.png', 'still.png')])).added;
+    const pack = await b.createCollection('Cats pack');
+    await b.addToCollection(pack.id, [y]);
+    const [first] = await sync();
+    // A already had it: nothing new to deal, one to say was merged.
+    expect(first.added).toEqual([]);
+    expect(first.existing).toHaveLength(1);
+    const onA = await a.list();
+    expect(onA).toHaveLength(1);
+    expect(onA[0].favorite).toBe(true);
+    expect(await a.collectionsOf(onA[0].id)).toHaveLength(1);
+  });
+
   test('the newer name wins when the two copies were named differently', async () => {
     await a.add([file('Old name.png', 'still.png')]);
     clockB = clockA + 50;

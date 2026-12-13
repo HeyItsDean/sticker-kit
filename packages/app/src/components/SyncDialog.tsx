@@ -22,7 +22,8 @@ interface Props {
   /** Whole-library sync (the default), sending some collections once, or receiving them. */
   mode?: { type: 'sync' } | { type: 'send'; ids: string[] } | { type: 'receive' };
   /** Stickers this device had never seen, once they have arrived, so the app can open them as a pack. */
-  onReceived?(ids: string[], source: 'sync' | 'send'): void;
+  /** `owned` are stickers received that this device already had: merged into the existing ones, never copied. */
+  onReceived?(ids: string[], source: 'sync' | 'send', owned?: string[]): void;
   /** Sending only: show how the pack will open for the person who gets it. */
   onPreview?(collectionIds: string[]): void;
   onClose(): void;
@@ -299,9 +300,9 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
             receiveJourney(),
           );
           const added = got?.report.added.length ?? 0;
-          if (got) onReceived?.(got.report.added, 'send');
+          if (got) onReceived?.(got.report.added, 'send', got.report.existing);
           emitJourney({ type: 'received', count: added });
-          setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}. Nothing you already had was duplicated.` : 'Declined. Nothing was added.' });
+          setPhase({ step: 'sent', message: got ? `Received ${plural(added, 'new sticker')}${got.report.existing.length ? `, and merged ${got.report.existing.length} you already had` : ''}. Nothing was duplicated.` : 'Declined. Nothing was added.' });
           finished = true;
         } finally {
           await l.close(finished ? LINGER_MS : 0);
@@ -333,7 +334,7 @@ export function SyncDialog({ lib, platform, mode = { type: 'sync' }, onReceived,
           },
         });
         setPhase({ step: 'done', report });
-        onReceived?.(report.added, 'sync');
+        onReceived?.(report.added, 'sync', report.existing);
         finished = true;
       }
     } catch (problem) {
