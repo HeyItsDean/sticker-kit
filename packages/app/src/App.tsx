@@ -1066,7 +1066,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         }}
       />
 
-      <main className="main">
+      <main className={journeyMode && journeyTab === 'globe' ? 'main main-fixed' : 'main'}>
         {pending && (
           <section className="notice" aria-label="Update available">
             <span className="grow">Version {pending.version} is out.</span>
