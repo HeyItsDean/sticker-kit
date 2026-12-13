@@ -214,10 +214,13 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
   /** New stickers have arrived from someone: open them as a pack, or just announce them when opening is turned off. */
   const receivePack = useCallback(
-    async (ids: string[], source: Exclude<PackSource, 'preview'>) => {
-      const found = (await Promise.all(ids.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s && s.deletedAt === null && !s.mergedInto);
-      if (!found.length) return;
-      const pack = buildPack(found, source);
+    async (ids: string[], source: Exclude<PackSource, 'preview'>, ownedIds: string[] = []) => {
+      const live = async (list: string[]) => (await Promise.all(list.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s && s.deletedAt === null && !s.mergedInto);
+      const found = await live(ids);
+      // Pictures that were already here are merged in, not dealt again. They still show in the summary as "already had".
+      const owned = (await live([...new Set(ownedIds)])).filter((s) => !found.some((f) => f.id === s.id));
+      if (!found.length && !owned.length) return;
+      const pack = buildPack(found, source, owned);
       if (getPackOpening() === 'off') emitPackOpened(packOpenedDetail(pack, false));
       else setOpening({ pack, preview: false });
     },
@@ -243,7 +246,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       report.skipped.push(...unreadable);
       setProgress('');
       // A pack file someone shared arrives as a pack to open. A single picture just gets added.
-      if (report.added.length && picked.some(({ file }) => /\.zip$/i.test(file.name) || file.type === 'application/zip')) void receivePack(report.added, 'bundle');
+      if ((report.added.length || report.existing.length) && picked.some(({ file }) => /\.zip$/i.test(file.name) || file.type === 'application/zip')) void receivePack(report.added, 'bundle', report.existing);
       // Journeys: new stickers start their trail here (only when turned on), and the badges hear about it.
       void startTrails(lib, report.added).catch(() => undefined);
       emitJourney({ type: 'added', count: report.added.length });
@@ -1233,7 +1236,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       )}
 
       {dialog === 'send' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'send', ids: sendIds }} onPreview={(ids) => void previewPack(ids)} onClose={() => setDialog(null)} />}
-      {dialog === 'receive' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'receive' }} onReceived={(ids, source) => void receivePack(ids, source)} onClose={() => setDialog(null)} />}
+      {dialog === 'receive' && <SyncDialog lib={lib} platform={platform} mode={{ type: 'receive' }} onReceived={(ids, source, owned) => void receivePack(ids, source, owned)} onClose={() => setDialog(null)} />}
 
       {dialog === 'describe' && (
         <Dialog
@@ -1324,7 +1327,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         />
       )}
 
-      {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onReceived={(ids, source) => void receivePack(ids, source)} onClose={() => setDialog(null)} />}
+      {dialog === 'sync' && <SyncDialog lib={lib} platform={platform} onReceived={(ids, source, owned) => void receivePack(ids, source, owned)} onClose={() => setDialog(null)} />}
 
       {opening && (
         <Suspense fallback={null}>

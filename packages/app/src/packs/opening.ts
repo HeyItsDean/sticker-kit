@@ -10,8 +10,10 @@ export const rank = (r: Rarity) => RARITIES.indexOf(r);
 /** Where a pack came from. `preview` is the sender trying it out: nothing is added and nothing is announced. */
 export type PackSource = 'sync' | 'send' | 'bundle' | 'preview';
 
-/** Most cards turned over one at a time. A bigger pack keeps its best ones and the rest show in the summary. */
-export const MAX_CARDS = 12;
+/** Cards shown together in one go, so a big pack goes quickly. */
+export const BATCH = 3;
+/** Most cards dealt out. A bigger pack keeps its best ones and the rest show in the summary. */
+export const MAX_CARDS = 60;
 /** Most pictures in the closing summary. */
 export const MAX_SUMMARY = 24;
 
@@ -25,8 +27,10 @@ export interface Pack {
   cards: PackCard[];
   /** Stickers in the pack beyond the cards turned over. */
   more: number;
-  /** Everything that arrived, for the summary. */
+  /** Everything new that arrived, for the summary. */
   stickers: Sticker[];
+  /** Stickers that came in but were already in the library. They were merged into the one already here, not copied. */
+  owned: Sticker[];
   best: Rarity;
 }
 
@@ -46,14 +50,20 @@ export function rarityOf(sticker: Sticker): Rarity {
   return score >= 6 ? 'legendary' : score >= 4 ? 'epic' : score >= 3 ? 'rare' : score >= 2 ? 'uncommon' : 'common';
 }
 
+/** The cards in batch `n` (0 is the first), a few at a time. */
+export function batchOf(cards: PackCard[], n: number, size = BATCH): PackCard[] {
+  return cards.slice(n * size, n * size + size);
+}
+export const batchCount = (cards: PackCard[], size = BATCH) => Math.ceil(cards.length / size);
+
 /** The best come last, as in a real pack: common first, the rarest as the final card. */
-export function buildPack(stickers: Sticker[], source: PackSource): Pack {
+export function buildPack(stickers: Sticker[], source: PackSource, owned: Sticker[] = []): Pack {
   const rated = stickers.map((sticker) => ({ sticker, rarity: rarityOf(sticker) }));
   const best = rated.reduce<Rarity>((top, c) => (rank(c.rarity) > rank(top) ? c.rarity : top), 'common');
   // Keep the best when there are too many, then lay out from the least rare up. The sort is stable.
   const kept = [...rated].sort((a, b) => rank(b.rarity) - rank(a.rarity)).slice(0, MAX_CARDS);
   const cards = kept.sort((a, b) => rank(a.rarity) - rank(b.rarity));
-  return { source, cards, more: rated.length - cards.length, stickers, best };
+  return { source, cards, more: rated.length - cards.length, stickers, owned, best };
 }
 
 /** What `pack-opened` carries. Sent when a person finishes (or skips) opening, or straight away when opening is turned off. */
@@ -61,6 +71,8 @@ export interface PackOpenedDetail {
   source: Exclude<PackSource, 'preview'>;
   /** How many stickers were in the pack. */
   stickers: number;
+  /** How many more were already in the library and were merged instead of added. */
+  merged?: number;
   animated: number;
   best: Rarity;
   /** Ids of the stickers, so a listener can look them up. */
@@ -75,6 +87,7 @@ export function packOpenedDetail(pack: Pack, shown: boolean): PackOpenedDetail {
   return {
     source: pack.source === 'preview' ? 'sync' : pack.source,
     stickers: pack.stickers.length,
+    merged: pack.owned.length,
     animated: pack.stickers.filter((s) => s.animated).length,
     best: pack.best,
     ids: pack.stickers.map((s) => s.id),
