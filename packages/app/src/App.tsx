@@ -512,6 +512,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
   };
 
+  /** Keeps a sticker that looks like the emoticon's chip, in the sticker collection of the person's choice (the default one). */
+  const makeSticker = async (sticker: Sticker) => {
+    try {
+      const bytes = await renderEmoticon(sticker.text!, { sticker: true });
+      const report = await lib.add([{ name: sticker.text!, bytes }], {});
+      notify(report.added.length ? 'Made a sticker from it. Find it in Stickers.' : 'You already have that sticker.');
+    } catch {
+      notify('Couldn’t make a sticker from that.');
+    }
+  };
+
   const quickSend = async (sticker: Sticker) => {
     if (sticker.text) return copyText(sticker);
     const file = await stickerFile(sticker);
@@ -1282,6 +1293,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onCopyText={() => {
             const found = stickers?.find((x) => x.id === openId);
             if (found) void copyText(found);
+          }}
+          onMakeSticker={() => {
+            const found = stickers?.find((x) => x.id === openId);
+            if (found?.text) void makeSticker(found);
           }}
           onDelete={() => void remove([openId])}
           onEdit={() => setEditId(openId)}

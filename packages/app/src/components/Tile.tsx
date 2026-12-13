@@ -126,6 +126,8 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
       <span className="tile-picture">
         {isVideo && originalUrl && playing ? (
           <video src={originalUrl} poster={restUrl} autoPlay loop muted playsInline />
+        ) : sticker.text ? (
+          <span className="emoticon-chip">{sticker.text}</span>
         ) : (
           picture && <img src={isVideo ? restUrl : picture} alt="" decoding="async" draggable={false} />
         )}

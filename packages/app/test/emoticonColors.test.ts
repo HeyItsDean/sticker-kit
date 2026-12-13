@@ -1,18 +1,17 @@
 import { describe, expect, test } from 'vitest';
-import { EMOTICON_FILL, EMOTICON_OUTLINE } from '../src/emoticon';
-import { THEMES } from '../src/themes';
-import { contrast } from '../src/theme';
+import { chipInk, chipReadable } from '../src/emoticon';
+import { ACCENT_PRESETS, THEMES } from '../src/themes';
+import { contrast, mix, themeVariables } from '../src/theme';
 
-describe('emoticon colours', () => {
-  test('letters stand out from their outline', () => {
-    expect(contrast(EMOTICON_FILL, EMOTICON_OUTLINE)).toBeGreaterThanOrEqual(7);
-  });
-
-  test('every theme sees either the outline or the letters at strong contrast (AA, 4.5)', () => {
+describe('emoticon chip colours', () => {
+  test('text reads on the chip (CSS, 4.5+) and the exported chip (7+) in every theme and accent', () => {
     for (const theme of THEMES) {
-      for (const bg of [theme.sheet, theme.panel, theme.sunken]) {
-        const best = Math.max(contrast(EMOTICON_OUTLINE, bg), contrast(EMOTICON_FILL, bg));
-        expect(best, `${theme.id} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      for (const accent of ['theme', ...ACCENT_PRESETS.map((p) => p.id), '#ffff00', '#000000']) {
+        const v = themeVariables(theme, accent);
+        const fill = mix(v['--panel'], v['--cut'], 0.1); // same mix the CSS does
+        expect(contrast(v['--ink'], fill), `${theme.id}/${accent} css`).toBeGreaterThanOrEqual(4.5);
+        const ink = chipInk(v['--ink'], fill);
+        expect(chipReadable({ fill, ink, edge: v['--cut'] }), `${theme.id}/${accent} png`).toBe(true);
       }
     }
   });
