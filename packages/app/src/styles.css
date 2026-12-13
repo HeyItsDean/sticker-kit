@@ -3714,9 +3714,10 @@ input,
 }
 
 .globe {
-  width: min(100%, 420px);
+  width: min(100cqw, 100cqh, 900px);
   aspect-ratio: 1;
   margin: 0 auto;
+  overflow: hidden;
   border-radius: 50%;
   touch-action: none;
   cursor: grab;
@@ -3749,7 +3750,7 @@ input,
 .globe-land {
   fill: color-mix(in srgb, var(--muted) 38%, var(--panel));
   stroke: var(--panel);
-  stroke-width: 0.004;
+  stroke-width: calc(0.004 / var(--z, 1));
   stroke-linejoin: round;
 }
 
@@ -4030,4 +4031,78 @@ input,
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+/* Globe page: fixed to the screen, no scrolling. The globe takes what the rest leaves. */
+
+.main-fixed {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: var(--s2);
+}
+
+.main-fixed > .journey-fixed {
+  flex: 1;
+  min-height: 0;
+}
+
+.journey-fixed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: none;
+  width: 100%;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.journey-fixed .journey-head .button span {
+  display: none;
+}
+
+.globe-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.journey-fixed .globe-hint {
+  margin: 0;
+  text-align: center;
+}
+
+.journey-fixed .journey-card {
+  padding: var(--s3);
+  gap: var(--s1);
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+
+.journey-fixed .journey-places ul {
+  display: flex;
+  gap: var(--s1);
+  overflow-x: auto;
+  padding-bottom: var(--s1);
+}
+
+.journey-fixed .journey-places li {
+  flex: none;
+}
+
+.journey-fixed .journey-places button {
+  width: auto;
+  min-height: 36px;
+  gap: var(--s2);
+  background: var(--panel);
+  box-shadow: var(--shadow-1);
+  border-radius: 999px;
+}
+
+@media (max-width: 640px) {
+  .main-fixed {
+    padding-bottom: calc(var(--tabbar) + var(--safe-bottom) + var(--s2));
+  }
 }

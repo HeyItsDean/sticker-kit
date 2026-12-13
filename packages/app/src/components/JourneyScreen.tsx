@@ -73,7 +73,7 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
   };
 
   return (
-    <section className="journey" aria-label="Journey">
+    <section className={tab === 'globe' ? 'journey journey-fixed' : 'journey'} aria-label="Journey">
       <div className="journey-head">
         <div className="chips" role="group" aria-label="Journey view">
           <button type="button" className="chip" aria-pressed={tab === 'globe'} onClick={() => onTab('globe')}>
@@ -83,7 +83,7 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
             Badges
           </button>
         </div>
-        <button type="button" className="button quiet" onClick={() => setSettings(true)}>
+        <button type="button" className="button quiet" aria-label="Privacy" onClick={() => setSettings(true)}>
           <Icon name="info" />
           <span>Privacy</span>
         </button>
@@ -93,23 +93,24 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
         <>
           {!state.on && (
             <div className="journey-card">
-              <p className="empty-title">Where have your stickers been?</p>
-              <p>Turn on journeys and each sticker you add, send or receive picks up a small stamp with your country. Share it onward and the trail grows, so you can watch it travel the world. Only a country, only if you say so, and you can take it back any time.</p>
+              <p className="hint">Stamp stickers with your country and watch them travel. Country only, opt-in.</p>
               <button type="button" className="button primary" onClick={() => setSettings(true)}>
-                Set up journeys
+                Set up
               </button>
             </div>
           )}
 
-          {world ? (
-            <GlobeView world={world} pins={pins} trail={trailCodes} selected={place} focus={place} onPick={pick} />
-          ) : (
-            <div className="globe globe-loading" role="status">
-              Loading the globe…
-            </div>
-          )}
+          <div className="globe-stage">
+            {world ? (
+              <GlobeView world={world} pins={pins} trail={trailCodes} selected={place} focus={place} onPick={pick} />
+            ) : (
+              <div className="globe globe-loading" role="status">
+                Loading the globe…
+              </div>
+            )}
+          </div>
 
-          {state.on && trails.length === 0 && <p className="hint">Your next stickers will show up here, with a pin where they started.</p>}
+          {state.on && trails.length === 0 && <p className="hint globe-hint">Pins appear here as your stickers travel.</p>}
 
           {place && (
             <div className="journey-card" aria-live="polite">
@@ -117,10 +118,10 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
                 {flagOf(place)} {placeName(place)}
               </h3>
               {here.length === 0 ? (
-                <p className="hint">That’s you. Stickers you add and share from here start their trail on this spot.</p>
+                <p className="hint">You are here. Trails start on this spot.</p>
               ) : (
                 <>
-                  <p className="hint">{here.length === 1 ? '1 sticker has' : `${here.length} stickers have`} been through here. Tap one to see its trail.</p>
+                  <p className="hint">{here.length === 1 ? '1 sticker' : `${here.length} stickers`} · tap for its trail</p>
                   <div className="journey-strip">
                     {here.map((s) => (
                       <button key={s.id} type="button" aria-pressed={s.id === stickerId} aria-label={s.name} onClick={() => setStickerId(s.id === stickerId ? undefined : s.id)}>
@@ -148,8 +149,7 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
 
           {places.length > 0 && (
             <div className="journey-places">
-              <h3>Places</h3>
-              <ul>
+              <ul aria-label="Places">
                 {places.map(([code, list]) => (
                   <li key={code}>
                     <button type="button" aria-current={place === code || undefined} onClick={() => pick(code)}>
