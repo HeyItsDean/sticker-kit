@@ -1286,11 +1286,13 @@ input,
       transform var(--smooth) var(--ease);
   }
 
-  .tabbar button[aria-current] {
+  .tabbar button[aria-current],
+  .tabbar button.is-open {
     color: var(--cut);
   }
 
-  .tabbar button[aria-current] .tab-icon::before {
+  .tabbar button[aria-current] .tab-icon::before,
+  .tabbar button.is-open .tab-icon::before {
     opacity: 1;
     transform: none;
   }
@@ -1301,6 +1303,82 @@ input,
 
   .tab-icon .icon {
     position: relative;
+    width: 24px;
+    height: 24px;
+  }
+
+  /* Category switcher: opens from the middle tab, in the row the Add button sits in. It takes the space left of Add,
+     so the two never overlap, and is as tall as Add so they read as one row. */
+  .switcher-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+  }
+
+  .switcher {
+    position: fixed;
+    left: max(var(--s3), var(--safe-left));
+    right: calc(max(var(--s4), var(--safe-right)) + 56px + var(--s3));
+    bottom: calc(var(--tabbar) + var(--s4) + var(--safe-bottom));
+    z-index: 5;
+    display: flex;
+    gap: 2px;
+    height: 56px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--panel);
+    box-shadow: var(--shadow-2);
+    transform-origin: 50% 100%;
+    animation: switcher-in var(--smooth) var(--ease);
+  }
+
+  .switcher button {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: calc(var(--r-lg) - 4px);
+    color: var(--muted);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--quick) var(--ease),
+      color var(--quick) var(--ease),
+      transform var(--quick) var(--ease);
+  }
+
+  .switcher button .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .switcher button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .switcher button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--cut) 16%, transparent);
+    color: var(--cut);
+  }
+
+  .switcher button:active {
+    transform: scale(0.96);
+  }
+
+  @keyframes switcher-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.97);
+    }
   }
 
   .tab-icon .dot {
@@ -3929,4 +4007,14 @@ input,
   border-radius: var(--r-sm);
   background: var(--sunken);
   font-size: var(--text-sm);
+}
+
+/* Badges are grouped: making, sharing and packs first. */
+.badge-group {
+  margin: var(--s4) 0 var(--s2);
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
 }

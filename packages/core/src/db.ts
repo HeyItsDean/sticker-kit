@@ -29,5 +29,7 @@ export class StickerDb extends Dexie {
     this.version(3).stores({ stickers: 'id, hash' });
     // Stickers gain an optional `journey`, a short anonymous trail of countries. Not indexed; same reasoning as version 3.
     this.version(4).stores({ stickers: 'id, hash' });
+    // Stickers gain an optional `text` (emoticons) and collections an optional `kind`. Neither is indexed.
+    this.version(5).stores({ stickers: 'id, hash' });
   }
 }

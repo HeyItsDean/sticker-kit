@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped, type Zippable } from 'fflate';
 import { MAX_FILE_BYTES, type Library } from './library';
+import { cleanEmoticon, isCategory, type Category } from './category';
 import { cleanJourney, mergeJourney, type Hop } from './journey';
 import { fromBase64, toBase64 } from './mask-codec';
 import { inspectMedia } from './media';
@@ -24,6 +25,8 @@ interface ManifestSticker {
   favorite: boolean;
   createdAt: number;
   usedAt: number;
+  /** Set for an emoticon: the text itself. The file is its picture. */
+  text?: string;
   /** Emoji, description, author, license and source, when the sticker has any. */
   meta?: StickerMeta;
   /** The sticker's anonymous trail of countries (journey.ts, version 1), when it has one and it is allowed to travel. */
@@ -36,7 +39,7 @@ interface ManifestSticker {
 interface Manifest {
   version: 1 | 2;
   stickers: ManifestSticker[];
-  collections: { name: string; members: string[] }[];
+  collections: { name: string; kind?: Category; members: string[] }[];
 }
 
 export interface ExportOptions {
@@ -76,6 +79,7 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     const entry: ManifestSticker = { id, name, hash, ext, tags, favorite, createdAt, usedAt };
     const meta = cleanMeta(sticker);
     if (Object.keys(meta).length) entry.meta = meta;
+    if (sticker.text) entry.text = sticker.text;
     if (options.journey !== false && !quiet.has(id) && sticker.journey?.length) entry.journey = sticker.journey;
     // Images are already compressed, so store them as they are.
     // Older stickers kept before stripping was always on are cleaned on the way out too.
@@ -91,7 +95,7 @@ export async function exportBackup(lib: Library, options: ExportOptions = {}): P
     manifest.stickers.push(entry);
   }
   for (const collection of shared) {
-    manifest.collections.push({ name: collection.name, members: members.get(collection.id) ?? [] });
+    manifest.collections.push({ name: collection.name, ...(collection.kind && { kind: collection.kind }), members: members.get(collection.id) ?? [] });
   }
   files[MANIFEST] = strToU8(JSON.stringify(manifest));
   return zipSync(files);
@@ -196,7 +200,7 @@ async function restore(lib: Library, entries: Unzipped, keepTrails: boolean): Pr
       report.skipped.push({ name: saved.name, reason: 'File is missing from the backup' });
       continue;
     }
-    const result = await lib.add([{ name: `${saved.name}.${saved.ext}`, bytes }]);
+    const result = await lib.add([{ name: `${saved.name}.${saved.ext}`, bytes }], { skipHome: true });
     report.skipped.push(...result.skipped.map((s) => ({ ...s, name: saved.name })));
     const [added] = result.added;
     const id = added ?? result.existing[0];
@@ -223,8 +227,10 @@ async function restore(lib: Library, entries: Unzipped, keepTrails: boolean): Pr
     const fill: Record<string, unknown> = {};
     for (const key of META_KEYS) if (meta[key] !== undefined && (added || local[key] === undefined)) fill[key] = meta[key];
     const journey = trail.length ? mergeJourney(local.journey, trail) : undefined;
+    const text = cleanEmoticon(saved.text);
     await lib.db.stickers.update(id, {
       ...fill,
+      ...(text && added && { text, animated: false }),
       ...(journey && journey.length !== (local.journey?.length ?? 0) && { journey }),
       tags: normalizeTags([...local.tags, ...saved.tags]),
       favorite: local.favorite || saved.favorite === true,
@@ -235,10 +241,11 @@ async function restore(lib: Library, entries: Unzipped, keepTrails: boolean): Pr
 
   for (const saved of manifest.collections) {
     if (!saved.name.trim()) continue;
-    const collection = await lib.createCollection(saved.name);
+    const collection = await lib.createCollection(saved.name, isCategory(saved.kind) ? saved.kind : undefined);
     const members = saved.members.flatMap((member) => ids.get(member) ?? []);
     await lib.addToCollection(collection.id, members);
     await lib.reorderCollection(collection.id, members);
   }
+  await lib.ensureHomes([...report.added, ...report.existing]);
   return report;
 }

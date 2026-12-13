@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Sticker } from '@stickerkit/core';
-import { BADGES, buildStats, earned, streakOf } from '../src/journey/achievements';
+import { BADGE_GROUPS, BADGES, buildStats, earned } from '../src/journey/achievements';
 import { emitJourney, onJourney } from '../src/journey/events';
 import { flagOf, placeName } from '../src/journey/places';
 import { applyEvent, EMPTY_STATE, parseState } from '../src/journey/store';
@@ -38,11 +38,13 @@ describe('journey settings', () => {
 });
 
 describe('badges', () => {
-  test('streaks count days in a row up to today or yesterday', () => {
-    expect(streakOf(['2026-12-10', '2026-12-11', '2026-12-12'], '2026-12-12')).toEqual({ streak: 3, best: 3 });
-    expect(streakOf(['2026-12-10', '2026-12-11'], '2026-12-12').streak).toBe(2);
-    expect(streakOf(['2026-12-01', '2026-12-02'], '2026-12-12')).toEqual({ streak: 0, best: 2 });
-    expect(streakOf([], '2026-12-12')).toEqual({ streak: 0, best: 0 });
+  test('making, sharing and packs come first, and nothing rewards time or daily use', () => {
+    expect(BADGE_GROUPS.slice(0, 3).map((g) => g.id)).toEqual(['make', 'share', 'packs']);
+    expect(BADGES.every((b) => BADGE_GROUPS.some((g) => g.id === b.group))).toBe(true);
+    expect(BADGES.some((b) => /streak|day|week/i.test(`${b.id} ${b.title} ${b.blurb}`))).toBe(false);
+    const sent = applyEvent(EMPTY_STATE, { type: 'pack-shared', count: 2 }, NOON);
+    expect(sent.counters.packsShared).toBe(2);
+    expect(earned(buildStats([], 0, sent)).map((b) => b.id)).toContain('packshare1');
   });
 
   test('stats and badges come from the library and the counters', () => {
@@ -52,7 +54,7 @@ describe('badges', () => {
       sticker({ deletedAt: 5 }),
     ];
     const state = { ...EMPTY_STATE, on: true, place: 'NZ', counters: { ...EMPTY_STATE.counters, shared: 1 } };
-    const stats = buildStats(stickers, 3, state, NOON);
+    const stats = buildStats(stickers, 3, state);
     expect(stats).toMatchObject({ stickers: 2, made: 1, collections: 3, shared: 1, countries: 4, trail: 3 });
     const ids = earned(stats).map((b) => b.id);
     expect(ids).toEqual(expect.arrayContaining(['first', 'maker', 'curator', 'share1', 'passport', 'long-way']));

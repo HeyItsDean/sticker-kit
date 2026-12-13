@@ -153,8 +153,11 @@ describe('organising', () => {
     await lib.addToCollection(memes.id, [cat, dog]);
     const undo = await lib.removeFromCollection(memes.id, [cat]);
     expect(await names({ view: { type: 'collection', id: memes.id } })).toEqual(['sad dog']);
-    expect(await lib.collectionsOf(cat)).toEqual([]);
+    // Nothing lives outside a collection: it went back to the default one for GIFs.
+    expect(await lib.collectionsOf(cat)).not.toContain(memes.id);
+    expect(await lib.collectionsOf(cat)).toHaveLength(1);
     await undo();
+    expect(await lib.collectionsOf(cat)).toEqual(expect.arrayContaining([memes.id]));
     expect(await names({ view: { type: 'collection', id: memes.id } })).toEqual(['Party Cat', 'sad dog']);
   });
 
@@ -163,10 +166,11 @@ describe('organising', () => {
     const memes = await lib.createCollection('Memes');
     await lib.addToCollection(memes.id, [cat]);
     const undo = await lib.removeCollection(memes.id);
-    expect(await lib.collections()).toEqual([]);
+    const custom = async () => (await lib.collections()).filter((c) => !c.name.startsWith('My '));
+    expect(await custom()).toEqual([]);
     expect(await lib.list()).toHaveLength(3);
     await undo();
-    expect((await lib.collections())[0].count).toBe(1);
+    expect((await custom())[0].count).toBe(1);
   });
 
   test('renaming a collection to an existing name is refused', async () => {
@@ -184,10 +188,11 @@ describe('organising', () => {
     await lib.addToCollection(source.id, [cafe]);
 
     const undo = await lib.mergeCollections(target.id, [source.id, target.id]);
-    expect((await lib.collections()).map((c) => [c.name, c.count])).toEqual([['Target', 3]]);
+    const custom = async () => (await lib.collections()).filter((c) => !c.name.startsWith('My ')).map((c) => [c.name, c.count]);
+    expect(await custom()).toEqual([['Target', 3]]);
 
     await undo();
-    expect((await lib.collections()).map((c) => [c.name, c.count])).toEqual([
+    expect(await custom()).toEqual([
       ['Source', 3],
       ['Target', 1],
     ]);

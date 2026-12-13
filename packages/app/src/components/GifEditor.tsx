@@ -326,11 +326,12 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         const undo = await lib.applyEdit(id, { bytes, recipe });
         onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
-        const report = await lib.add([{ name: `${editedName(record.name)}.${made.ext}`, bytes }]);
+        const report = await lib.add([{ name: `${editedName(record.name)}.${made.ext}`, bytes }], { skipHome: true });
         const [newId] = [...report.added, ...report.existing];
         if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
         if (report.added.length) await lib.attachSource(newId, originalBytes.current, recipe);
         for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+        await lib.ensureHomes([newId]);
         onSaved(`Saved “${editedName(record.name)}” as a new ${made.format === 'apng' ? 'APNG' : made.format.toUpperCase()}.`);
       }
       leave();
@@ -357,10 +358,11 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     try {
       const bytes = await stillBytes();
       const name = `${record.name} frame ${head + 1}`;
-      const report = await lib.add([{ name: `${name}.png`, bytes }]);
+      const report = await lib.add([{ name: `${name}.png`, bytes }], { skipHome: true });
       const [newId] = [...report.added, ...report.existing];
       if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
       for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+      await lib.ensureHomes([newId]);
       setNote(report.added.length ? `Added “${name}” as a new sticker. The GIF is unchanged.` : 'That frame is already in your stickers.');
     } catch (error) {
       setProblem((error as Error).message);

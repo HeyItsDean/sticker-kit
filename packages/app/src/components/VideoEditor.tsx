@@ -252,11 +252,12 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         const undo = await lib.applyEdit(id, { bytes: made.bytes, recipe });
         onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
-        const report = await lib.add([{ name: `${editedName(record.name)}.${made.ext}`, bytes: made.bytes }]);
+        const report = await lib.add([{ name: `${editedName(record.name)}.${made.ext}`, bytes: made.bytes }], { skipHome: true });
         const [newId] = [...report.added, ...report.existing];
         if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the video');
         if (report.added.length) await lib.attachSource(newId, original, recipe);
         for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+        await lib.ensureHomes([newId]);
         onSaved(`Saved “${editedName(record.name)}” as a new ${made.ext.toUpperCase()} video.`);
       }
       leave();

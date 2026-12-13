@@ -128,7 +128,8 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
         d.x = e.clientX;
         d.y = e.clientY;
         d.moved += Math.abs(dx) + Math.abs(dy);
-        turn(-dx * k * 1.4, dy * k * 1.4);
+        // The surface follows the finger: dragging right brings the west into view, so the centre moves west.
+        turn(dx * k * 1.4, dy * k * 1.4);
       }}
       onPointerUp={(e) => {
         const d = drag.current;

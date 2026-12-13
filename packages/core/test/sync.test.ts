@@ -12,8 +12,8 @@ let clockA = 1000;
 let clockB = 1000;
 
 beforeEach(() => {
-  a = new Library({ name: `sync-a-${++dbCount}`, now: () => ++clockA });
-  b = new Library({ name: `sync-b-${dbCount}`, now: () => ++clockB });
+  a = new Library({ name: `sync-a-${++dbCount}`, now: () => ++clockA, autoHome: false });
+  b = new Library({ name: `sync-b-${dbCount}`, now: () => ++clockB, autoHome: false });
 });
 
 /** Two connected ends. Messages are queued, so both sides can send before either reads. */
@@ -382,7 +382,7 @@ describe('the same thing on both devices is never duplicated', () => {
   });
 
   test('a third device that never heard about the merge joins without creating a copy', async () => {
-    const c = new Library({ name: `sync-c-${dbCount}`, now: () => ++clockA });
+    const c = new Library({ name: `sync-c-${dbCount}`, now: () => ++clockA, autoHome: false });
     await a.add([file('Cat.png', 'still.png')]);
     await b.add([file('Cat.png', 'still.png')]);
     const [cid] = (await c.add([file('Cat.png', 'still.png')], { tags: ['third'] })).added;

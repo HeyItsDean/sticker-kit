@@ -429,11 +429,12 @@ export function Editor({ lib, id, onSaved, onClose, backRef, startTool = 'reshap
         const undo = await lib.applyEdit(id, { bytes, recipe: toRecipe(state, originalMoves.current) });
         onSaved(`Saved “${record.name}”. The original is kept, so you can change it again.`, undo);
       } else {
-        const report = await lib.add([{ name: `${editedName(record.name)}.${ext}`, bytes }]);
+        const report = await lib.add([{ name: `${editedName(record.name)}.${ext}`, bytes }], { skipHome: true });
         const [newId] = [...report.added, ...report.existing];
         if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save the picture');
         if (report.added.length && originalBytes.current) await lib.attachSource(newId, originalBytes.current, toRecipe(state, originalMoves.current));
         for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+        await lib.ensureHomes([newId]);
         onSaved(`Saved “${editedName(record.name)}” as a new sticker.`);
       }
       leave();
