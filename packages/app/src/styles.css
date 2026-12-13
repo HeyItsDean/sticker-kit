@@ -4094,6 +4094,7 @@ input,
   .switcher button[aria-pressed='true'] .icon,
   .tabbar button[aria-current] .tab-icon .icon,
   .tabbar button.is-open .tab-icon .icon { transform: none; }
+}
 
 /* Globe page: fixed to the screen, no scrolling. The globe takes what the rest leaves. */
 
@@ -4199,4 +4200,98 @@ input,
   min-height: 0;
   padding: 0.5em 1.4em;
   font-size: 28px;
+}
+
+/* Add: what to add, then which folder. */
+.add-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.add-sub {
+  margin: calc(var(--s2) * -1) var(--s3) 0;
+}
+
+.add-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s2);
+  padding: 0 var(--s2);
+}
+
+.sheet .add-kind {
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s1);
+  min-height: 112px;
+  padding: var(--s3) var(--s2);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--cut) 9%, var(--panel));
+  box-shadow: var(--shadow-1);
+  text-align: center;
+  transition: transform var(--quick) var(--ease);
+}
+
+.sheet .add-kind:active {
+  transform: scale(0.96);
+}
+
+.sheet .add-kind .icon {
+  width: 32px;
+  height: 32px;
+  color: var(--cut);
+}
+
+.add-kind-name {
+  font-weight: 600;
+}
+
+.add-kind small {
+  line-height: 1.25;
+}
+
+.add-sheet .folders {
+  padding: 0 var(--s2);
+}
+
+.sheet .add-sheet .folder {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s2);
+  min-height: 0;
+  padding: 0;
+}
+
+.add-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: 0 var(--s3);
+}
+
+.add-new .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.add-new .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.sheet .add-new-button,
+.sheet .add-back {
+  justify-content: center;
+}
+
+.sheet .add-back {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .add-step {
+    animation: rise var(--smooth) var(--ease);
+  }
 }
