@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Sticker } from '@stickerkit/core';
-import { MAX_CARDS, PACK_OPENED, buildPack, emitPackOpened, onPackOpened, packOpenedDetail, rank, rarityOf } from '../src/packs/opening';
+import { BATCH, MAX_CARDS, batchCount, batchOf, PACK_OPENED, buildPack, emitPackOpened, onPackOpened, packOpenedDetail, rank, rarityOf } from '../src/packs/opening';
 
 let n = 0;
 const sticker = (over: Partial<Sticker> = {}): Sticker => ({
@@ -72,7 +72,31 @@ describe('the pack-opened event', () => {
     emitPackOpened(packOpenedDetail(pack, true), target);
     stop();
     emitPackOpened(packOpenedDetail(pack, true), target);
-    expect(heard).toEqual([{ source: 'send', stickers: 2, animated: 1, best: 'uncommon', ids: pack.stickers.map((s) => s.id), shown: true }]);
+    expect(heard).toEqual([{ source: 'send', stickers: 2, merged: 0, animated: 1, best: 'uncommon', ids: pack.stickers.map((s) => s.id), shown: true }]);
     expect(PACK_OPENED).toBe('stickerkit:pack-opened');
+  });
+});
+
+describe('dealing in batches and merged duplicates', () => {
+  test('a pack comes out three at a time, the last batch shorter', () => {
+    const pack = buildPack(Array.from({ length: 7 }, () => sticker()), 'bundle');
+    expect(BATCH).toBe(3);
+    expect(batchCount(pack.cards)).toBe(3);
+    expect([0, 1, 2].map((n) => batchOf(pack.cards, n).length)).toEqual([3, 3, 1]);
+    expect(batchOf(pack.cards, 3)).toEqual([]);
+  });
+
+  test('thirty stickers take ten swipes and are all dealt', () => {
+    const pack = buildPack(Array.from({ length: 30 }, () => sticker()), 'bundle');
+    expect(batchCount(pack.cards)).toBe(10);
+    expect(pack.cards).toHaveLength(30);
+  });
+
+  test('stickers already owned are kept apart, never dealt as cards, and counted', () => {
+    const have = [sticker(), sticker()];
+    const pack = buildPack([sticker()], 'sync', have);
+    expect(pack.cards).toHaveLength(1);
+    expect(pack.owned).toEqual(have);
+    expect(packOpenedDetail(pack, true)).toMatchObject({ stickers: 1, merged: 2 });
   });
 });

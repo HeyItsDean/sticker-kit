@@ -53,31 +53,42 @@ with sync_playwright() as p:
     expect(pack.get_by_role("button", name="Open the pack of 4 stickers")).to_be_visible()
     page.wait_for_timeout(400)
     page.screenshot(path=str(shots / "pack-1-sealed.png"))
-    pack.get_by_role("button", name="Open the pack").click(force=True)
-    card = pack.locator(".pk-card")
-    expect(card).to_be_visible(timeout=5000)
-    page.wait_for_timeout(300)
-    page.screenshot(path=str(shots / "pack-2-card-back.png"))
-    shot = 3
-    for i in range(4):
-        card.click()  # turn over
-        expect(card).to_have_class(__import__("re").compile("flipped"))
-        page.wait_for_timeout(900)
-        page.screenshot(path=str(shots / f"pack-{shot}-card-{i + 1}.png"))
-        shot += 1
-        card.click()  # next, or the summary after the last
-        page.wait_for_timeout(250)
+    # Swipe the pack open diagonally: any direction works.
+    box = pack.locator(".pk-pack").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx - 80, cy + 90, steps=8)
+    page.mouse.up()
+    cards = pack.locator(".pk-card")
+    expect(cards).to_have_count(3, timeout=5000)
+    expect(pack.locator(".pk-count")).to_contain_text("1–3 of 4")
+    page.wait_for_timeout(1400)
+    expect(pack.locator(".pk-card.flipped")).to_have_count(3)
+    page.screenshot(path=str(shots / "pack-2-batch.png"))
+    # Swipe the batch away (down and left): the last card of four comes next.
+    box = pack.locator(".pk-batch").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx - 120, cy + 120, steps=8)
+    page.mouse.up()
+    expect(cards).to_have_count(1, timeout=5000)
+    expect(pack.locator(".pk-count")).to_contain_text("4 of 4")
+    page.wait_for_timeout(900)
+    page.screenshot(path=str(shots / "pack-3-last.png"))
+    pack.get_by_role("button", name="Finish").click()
     expect(pack.locator(".pk-summary")).to_be_visible()
     expect(pack.locator(".pk-mini")).to_have_count(4)
     page.wait_for_timeout(700)
-    page.screenshot(path=str(shots / "pack-7-summary.png"))
-    assert page.evaluate("window.__packs.length") == 1, "announced once the last card is turned"
+    page.screenshot(path=str(shots / "pack-4-summary.png"))
+    assert page.evaluate("window.__packs.length") == 1, "announced once at the end"
     pack.get_by_role("button", name="Done").click()
     expect(pack).to_have_count(0)
     heard = page.evaluate("window.__packs")
     assert len(heard) == 1 and heard[0]["stickers"] == 4 and heard[0]["source"] == "bundle" and heard[0]["shown"], heard
 
-    # 2. Skip still counts, and the same pack again adds nothing new, so nothing opens.
+    # 2. Skip still counts, and the same pack again merges into what is there: a summary, no copies, no ceremony.
     page = phone()
     page.get_by_test_id("files").set_input_files(str(bundle))
     expect(page.locator("dialog.pk")).to_be_visible(timeout=30000)
@@ -87,8 +98,11 @@ with sync_playwright() as p:
     expect(page.locator("dialog.pk")).to_have_count(0)
     assert page.evaluate("window.__packs.length") == 1
     page.get_by_test_id("files").set_input_files(str(bundle))
-    page.wait_for_timeout(1500)
-    expect(page.locator("dialog.pk")).to_have_count(0)
+    expect(page.locator("dialog.pk .pk-summary")).to_be_visible(timeout=15000)
+    expect(page.locator("dialog.pk .pk-owned .pk-mini")).to_have_count(4)
+    assert "already" in page.locator("dialog.pk .pk-sub").first.inner_text()
+    page.keyboard.press("Escape")
+    expect(page.locator(".grid .tile")).to_have_count(3)
 
     # 3. Turned off: the stickers are added and the event still fires, unshown.
     page = phone()
@@ -106,7 +120,7 @@ with sync_playwright() as p:
     page.get_by_test_id("files").set_input_files(str(bundle))
     expect(page.locator("dialog.pk")).to_be_visible(timeout=30000)
     page.locator(".pk-pack").click(force=True)
-    expect(page.locator(".pk-card")).to_be_visible(timeout=1000)
+    expect(page.locator(".pk-card").first).to_be_visible(timeout=1000)
     page.screenshot(path=str(shots / "pack-8-reduced.png"))
 
 browser.close() if False else None
