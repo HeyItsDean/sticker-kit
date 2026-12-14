@@ -14,7 +14,7 @@ function megabytes(bytes: number): string {
 
 export function InstallDialog({ onClose }: { onClose(): void }) {
   const { installed, kind, install } = usePwaInstall();
-  const [storage, setStorage] = useState<StorageStatus | null>(null);
+  const [space, setStorage] = useState<StorageStatus | null>(null);
   useEffect(() => void storageStatus().then(setStorage), []);
 
   return (
@@ -26,14 +26,14 @@ export function InstallDialog({ onClose }: { onClose(): void }) {
         </button>
       )}
       {!installed && kind !== 'prompt' && <p>{STEPS[kind]}</p>}
-      {storage && (
+      {space && (
         <p className="meta">
-          {storage.persisted
+          {space.persisted
             ? 'Your library is set to be kept: the browser will not clear it when space runs low.'
             : kind === 'ios' || kind === 'ipados-mac'
               ? 'Safari may clear a website’s data after about 7 days without a visit. Installing it to the Home Screen avoids that. Keep a backup either way (More, Back up library).'
               : 'The browser has not promised to keep your library. Installing helps, and so does a backup (More, Back up library).'}
-          {storage.usage !== undefined && storage.quota ? ` Using ${megabytes(storage.usage)} of ${megabytes(storage.quota)}.` : ''}
+          {space.usage !== undefined && space.quota ? ` Using ${megabytes(space.usage)} of ${megabytes(space.quota)}.` : ''}
         </p>
       )}
     </Dialog>

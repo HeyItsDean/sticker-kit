@@ -23,8 +23,8 @@ describe('isInstalled', () => {
 describe('storage', () => {
   it('does not ask again once persisted', async () => {
     let asked = false;
-    const storage = { persisted: async () => true, persist: async () => ((asked = true), true) } as unknown as StorageManager;
-    expect(await requestPersistence(storage)).toBe(true);
+    const store = { persisted: async () => true, persist: async () => ((asked = true), true) } as unknown as StorageManager;
+    expect(await requestPersistence(store)).toBe(true);
     expect(asked).toBe(false);
   });
   it('reports a refusal and a missing API', async () => {

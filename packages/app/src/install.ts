@@ -73,19 +73,19 @@ export interface StorageStatus {
 }
 
 /** Asks for storage that is kept. Safe to call every launch: browsers answer from what they already decided. */
-export async function requestPersistence(storage: StorageManager | undefined = navigator.storage): Promise<boolean> {
+export async function requestPersistence(store: StorageManager | undefined = navigator.storage): Promise<boolean> {
   try {
-    if (!storage?.persist) return false;
-    if (await storage.persisted?.()) return true;
-    return await storage.persist();
+    if (!store?.persist) return false;
+    if (await store.persisted?.()) return true;
+    return await store.persist();
   } catch {
     return false;
   }
 }
 
-export async function storageStatus(storage: StorageManager | undefined = navigator.storage): Promise<StorageStatus> {
+export async function storageStatus(store: StorageManager | undefined = navigator.storage): Promise<StorageStatus> {
   try {
-    const [persisted, estimate] = await Promise.all([storage?.persisted?.() ?? false, storage?.estimate?.() ?? {}]);
+    const [persisted, estimate] = await Promise.all([store?.persisted?.() ?? false, store?.estimate?.() ?? {}]);
     return { persisted, usage: estimate.usage, quota: estimate.quota };
   } catch {
     return { persisted: false };
