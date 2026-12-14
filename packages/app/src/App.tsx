@@ -181,6 +181,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   // Nothing lives outside a collection. Older libraries and things that arrived by sync get sorted on the way in.
   useEffect(() => {
     void lib.ensureHomes().catch(() => undefined);
+    // Grid pictures of turned phone photos were squashed once; draw them again, once.
+    if (localStorage.getItem('sticker-kit.photo-thumbs') !== '1')
+      void lib
+        .redrawPhotoThumbnails()
+        .then(() => localStorage.setItem('sticker-kit.photo-thumbs', '1'))
+        .catch(() => undefined);
     // Emoticons drawn by an older look are redrawn from their text, once.
     const key = 'sticker-kit.emoticon-style';
     if (localStorage.getItem(key) !== String(EMOTICON_STYLE)) {

@@ -102,7 +102,20 @@ export default function JourneyScreen({ lib, collections, tab, onTab }: Props) {
 
           <div className="globe-stage">
             {world ? (
-              <GlobeView world={world} pins={pins} trail={trailCodes} selected={place} focus={place} onPick={pick} />
+              <GlobeView
+                world={world}
+                pins={pins}
+                lib={lib}
+                stickers={trails}
+                trail={trailCodes}
+                selected={place}
+                focus={place}
+                onPick={pick}
+                onPickSticker={(sticker, code) => {
+                  setPlace(code);
+                  setStickerId(sticker.id);
+                }}
+              />
             ) : (
               <div className="globe globe-loading" role="status">
                 Loading the globe…
