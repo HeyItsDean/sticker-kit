@@ -182,10 +182,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   useEffect(() => {
     void lib.ensureHomes().catch(() => undefined);
     // Grid pictures of turned phone photos were squashed once; draw them again, once.
-    if (localStorage.getItem('sticker-kit.photo-thumbs') !== '1')
+    if (localStorage.getItem('sticker-kit.photo-thumbs-2') !== '1')
       void lib
         .redrawPhotoThumbnails()
-        .then(() => localStorage.setItem('sticker-kit.photo-thumbs', '1'))
+        .then(() => localStorage.setItem('sticker-kit.photo-thumbs-2', '1'))
         .catch(() => undefined);
     // Emoticons drawn by an older look are redrawn from their text, once.
     const key = 'sticker-kit.emoticon-style';

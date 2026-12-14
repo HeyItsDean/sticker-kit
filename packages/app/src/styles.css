@@ -3847,14 +3847,13 @@ input,
   left: 0;
   top: 0;
   display: block;
-  will-change: transform;
 }
 
 .globe-sticker img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
 }
 
 .globe.zoomed .globe-rim {
@@ -3924,8 +3923,18 @@ input,
 }
 
 .journey-strip .thumb {
+  display: block;
   width: 100%;
   height: 100%;
+  overflow: hidden;
+}
+
+/* A picture in the strip fills its square. Without this a big photo showed at its own size and covered the sheet. */
+.journey-strip .thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .journey-trail {
