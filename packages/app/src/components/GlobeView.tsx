@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Library, Sticker } from '@stickerkit/core';
+import { groupByCountry, layoutStickers } from '../journey/mapStickers';
 import { arc, countryPath, project, type View, type World } from '../journey/world';
+import { Thumb } from './Thumb';
 
 export interface Pin {
   code: string;
@@ -11,23 +14,29 @@ export interface Pin {
 interface Props {
   world: World;
   pins: Pin[];
+  /** The stickers that go on the map, each in the country its trail began in. More show, and bigger, the closer you look. */
+  lib?: Library;
+  stickers?: Sticker[];
   /** Places of one sticker's journey, in order. Drawn as a path across the globe. */
   trail?: string[];
   selected?: string;
   /** Turn to face this place (when it changes). */
   focus?: string;
   onPick(code: string): void;
+  /** A sticker on the map was tapped. */
+  onPickSticker?(sticker: Sticker, code: string): void;
 }
 
 const reduced = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const MAX_ZOOM = 5;
+/** All the way in, a country fills the screen several times over. */
+const MAX_ZOOM = 120;
 const clampZoom = (z: number) => Math.max(1, Math.min(MAX_ZOOM, z));
 
 const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 /** A globe you can turn with a finger, a mouse or the arrow keys. Plain SVG, drawn from the bundled shapes. */
-export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props) {
+export function GlobeView({ world, pins, lib, stickers, trail, selected, focus, onPick, onPickSticker }: Props) {
   // Starts facing home, or the first pin, or the Atlantic when there is nothing to show yet.
   const [view, setView] = useState<View>(() => {
     const start = pins.find((p) => p.home) ?? pins[0];
@@ -109,11 +118,20 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
 
   const paths = useMemo(() => world.countries.map((c) => ({ code: c.code, d: countryPath(c, view) })), [world, view]);
 
+  const groups = useMemo(() => groupByCountry(stickers ?? []), [stickers]);
+  const pxPerUnit = (short * zoom) / 2.08;
+  const placed = useMemo(
+    () => (lib && groups.size ? layoutStickers(world, groups, view, pxPerUnit, halfX, halfY) : []),
+    [lib, groups, world, view, pxPerUnit, halfX, halfY],
+  );
+  const covered = useMemo(() => new Set(placed.map((p) => p.code)), [placed]);
+
   const dots = pins.flatMap((pin) => {
     const at = world.centre(pin.code);
     if (!at) return [];
     const p = project(at[0], at[1], view);
-    return p.front ? [{ ...pin, x: p.x, y: p.y, depth: p.depth }] : [];
+    // A place that shows its own stickers needs no dot (the home ring stays).
+    return p.front && (pin.home || !covered.has(pin.code)) ? [{ ...pin, x: p.x, y: p.y, depth: p.depth }] : [];
   });
 
   const line = useMemo(() => {
@@ -218,6 +236,18 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
         const rect = e.currentTarget.getBoundingClientRect();
         const ux = ((e.clientX - rect.left) / rect.width) * 2 * halfX - halfX;
         const uy = ((e.clientY - rect.top) / rect.height) * 2 * halfY - halfY;
+        // A sticker on the map takes the tap first.
+        if (onPickSticker) {
+          let hit: (typeof placed)[number] | undefined;
+          for (const item of placed) {
+            const half = item.size / 2 / pxPerUnit;
+            if (Math.abs(item.x - ux) <= half && Math.abs(item.y - uy) <= half) hit = item;
+          }
+          if (hit) {
+            onPickSticker(hit.sticker, hit.code);
+            return;
+          }
+        }
         let best: Pin | undefined;
         let bestD = (0.12 / zoomRef.current) ** 2 + 0.0004;
         for (const dot of dots) {
@@ -252,6 +282,23 @@ export function GlobeView({ world, pins, trail, selected, focus, onPick }: Props
           </g>
         ))}
       </svg>
+      {lib && placed.length > 0 && (
+        <div className="globe-stickers" aria-hidden="true">
+          {placed.map((item) => (
+            <Thumb
+              key={item.sticker.id}
+              lib={lib}
+              sticker={item.sticker}
+              className="globe-sticker"
+              style={{
+                width: item.size,
+                height: item.size,
+                transform: `translate(${(box.w / 2 + item.x * pxPerUnit - item.size / 2).toFixed(1)}px, ${(box.h / 2 + item.y * pxPerUnit - item.size / 2).toFixed(1)}px)`,
+              }}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

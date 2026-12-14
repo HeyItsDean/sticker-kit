@@ -122,6 +122,27 @@ export class Library {
     return changed;
   }
 
+  /** Draws again the grid pictures of photos (which may carry a turn flag). An earlier version squashed those. Returns how many changed. */
+  async redrawPhotoThumbnails(): Promise<number> {
+    const done = new Set<string>();
+    let changed = 0;
+    for (const item of await this.db.stickers.toArray()) {
+      if (item.animated || done.has(item.hash) || !/^image\/(jpeg|webp)$/.test(item.mime)) continue;
+      done.add(item.hash);
+      try {
+        if (!(await this.db.thumbs.get(item.hash))) continue;
+        const bytes = (await this.db.blobs.get(item.hash))?.bytes;
+        const info = bytes && inspectMedia(bytes);
+        if (!bytes || !info) continue;
+        await this.saveThumbnail(item.hash, bytes, info);
+        changed++;
+      } catch {
+        // Leave that one as it was.
+      }
+    }
+    return changed;
+  }
+
   /** The default collection for a kind, made if it is not there yet. */
   async homeFor(kind: Category): Promise<Collection> {
     // The animations home used to be called "My GIFs": rename it rather than start a second one.

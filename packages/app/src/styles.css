@@ -1805,6 +1805,11 @@ input,
   margin: 0;
 }
 
+/* The panel scrolls when it is full. Its rows keep their own height instead of squashing (which cropped the pills). */
+.editor-panel > * {
+  flex-shrink: 0;
+}
+
 .editor-panel .replace {
   margin-top: auto;
 }
@@ -3242,19 +3247,39 @@ input,
 }
 
 /* Video stickers: the editor's player and the sound mark on a tile. */
+.stage {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+/* The video fits the room the stage has, whatever its size, and keeps its shape (black bars fill the rest). */
 .video-stage {
   display: grid;
   place-items: center;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #000;
 }
 
 .video-stage video {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
   cursor: pointer;
+}
+
+/* In the details sheet a video fits the preview box too. */
+.preview video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: var(--r-sm);
 }
 
 .video-badge,
@@ -3800,13 +3825,36 @@ input,
 }
 
 .globe-sea {
-  fill: color-mix(in srgb, var(--sunken) 80%, var(--cut));
+  fill: var(--sunken);
   transition: fill 0.2s;
 }
 
 /* Zoomed in, the picture fills the whole rectangle: no round cutout. */
 .globe.zoomed {
-  background: color-mix(in srgb, var(--sunken) 80%, var(--cut));
+  background: var(--sunken);
+}
+
+/* Real stickers on the map. Positions are set per frame with transforms only. */
+.globe-stickers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.globe-sticker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  will-change: transform;
+}
+
+.globe-sticker img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
 }
 
 .globe.zoomed .globe-rim {
