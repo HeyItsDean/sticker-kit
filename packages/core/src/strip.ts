@@ -81,6 +81,29 @@ function exifOrientation(b: Uint8Array, start: number, end: number): number {
 
 const isAscii = (b: Uint8Array, at: number, text: string) => ascii(b, at, text.length) === text;
 
+/** The turn a JPEG's EXIF note asks for, 1 to 8 (1 when there is none or it is not a JPEG). */
+export function jpegOrientation(b: Uint8Array): number {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return 1;
+  let at = 2;
+  while (at + 4 <= b.length && b[at] === 0xff) {
+    const marker = b[at + 1];
+    if (marker === 0xff) {
+      at++;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      at += 2;
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) return 1;
+    const end = at + 2 + be16(b, at + 2);
+    if (end > b.length) return 1;
+    if (marker === 0xe1 && isAscii(b, at + 4, 'Exif')) return exifOrientation(b, at + 4, end);
+    at = end;
+  }
+  return 1;
+}
+
 function jpeg(b: Uint8Array): Uint8Array {
   if (b[0] !== 0xff || b[1] !== 0xd8) return b;
   const parts: Uint8Array[] = [b.subarray(0, 2)];
