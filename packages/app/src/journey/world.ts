@@ -58,6 +58,36 @@ export function loadWorld(): Promise<World> {
   return loading;
 }
 
+/** Where a country sits and how far its land reaches from there, in radians. Used to skip countries that are nowhere near the view. */
+const reach = new WeakMap<Country, { lon: number; lat: number; r: number }>();
+export function countryReach(c: Country): { lon: number; lat: number; r: number } {
+  let found = reach.get(c);
+  if (found) return found;
+  let lo = Infinity, hi = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const ring of c.rings)
+    for (let i = 0; i < ring.length; i += 2) {
+      lo = Math.min(lo, ring[i]!);
+      hi = Math.max(hi, ring[i]!);
+      bottom = Math.min(bottom, ring[i + 1]!);
+      top = Math.max(top, ring[i + 1]!);
+    }
+  const lon = (lo + hi) / 2;
+  const lat = (bottom + top) / 2;
+  let r = 0;
+  for (const ring of c.rings)
+    for (let i = 0; i < ring.length; i += 2) r = Math.max(r, angle(lon, lat, ring[i]!, ring[i + 1]!));
+  found = { lon, lat, r };
+  reach.set(c, found);
+  return found;
+}
+
+/** The angle between two places on the globe, in radians. */
+export function angle(lon1: number, lat1: number, lon2: number, lat2: number): number {
+  const a = lat1 * RAD;
+  const b = lat2 * RAD;
+  return Math.acos(Math.min(1, Math.max(-1, Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((lon2 - lon1) * RAD))));
+}
+
 /** Every place a person can pick, by name. */
 export function allCodes(world: World): string[] {
   return [...world.countries.map((c) => c.code), ...SMALL_PLACES.map(([code]) => code)];

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Library, Sticker } from '@stickerkit/core';
 import { groupByCountry, layoutStickers } from '../journey/mapStickers';
-import { arc, countryPath, project, type View, type World } from '../journey/world';
+import { angle, arc, countryPath, countryReach, project, type View, type World } from '../journey/world';
 import { Thumb } from './Thumb';
 
 export interface Pin {
@@ -116,7 +116,19 @@ export function GlobeView({ world, pins, lib, stickers, trail, selected, focus, 
     return () => cancelAnimationFrame(frame.current);
   }, [focus, world]);
 
-  const paths = useMemo(() => world.countries.map((c) => ({ code: c.code, d: countryPath(c, view) })), [world, view]);
+  // Zoomed in, only the countries that can be on screen are drawn: the rest are far away, and drawing them every frame is what makes turning slow.
+  const seen = Math.asin(Math.min(1, Math.hypot(halfX, halfY))) + 0.05;
+  const paths = useMemo(
+    () =>
+      world.countries.flatMap((c) => {
+        if (zoom > 2.5) {
+          const at = countryReach(c);
+          if (angle(view.lon, view.lat, at.lon, at.lat) - at.r > seen) return [];
+        }
+        return [{ code: c.code, d: countryPath(c, view) }];
+      }),
+    [world, view, zoom, seen],
+  );
 
   const groups = useMemo(() => groupByCountry(stickers ?? []), [stickers]);
   const pxPerUnit = (short * zoom) / 2.08;
