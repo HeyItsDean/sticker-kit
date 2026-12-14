@@ -236,6 +236,21 @@ export class Library {
     return true;
   }
 
+  /** Makes the grid picture again for stickers of these types (after a fix to how thumbnails are drawn). */
+  async rebuildThumbnails(mimes: string[]): Promise<number> {
+    const done = new Set<string>();
+    for (const sticker of await this.db.stickers.toArray()) {
+      if (!mimes.includes(sticker.mime) || done.has(sticker.hash)) continue;
+      done.add(sticker.hash);
+      const bytes = (await this.db.blobs.get(sticker.hash))?.bytes;
+      const info = bytes && inspectMedia(bytes);
+      if (!bytes || !info) continue;
+      await this.db.thumbs.delete(sticker.hash);
+      await this.saveThumbnail(sticker.hash, bytes, info);
+    }
+    return done.size;
+  }
+
   private async saveThumbnail(hash: string, bytes: Uint8Array, info: MediaInfo) {
     try {
       const thumb = await this.makeThumbnail?.(bytes, info);

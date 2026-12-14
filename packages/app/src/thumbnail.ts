@@ -17,9 +17,12 @@ export const makeThumbnail: Thumbnailer = async (bytes, info) => {
   // Small stills are already their own thumbnail.
   if (!info.animated && scale === 1 && bytes.length < 100_000) return null;
   const bitmap = await createImageBitmap(toBlob(bytes, info.mime));
+  // Size from the decoded picture, not the file header: a phone photo stored sideways and turned by its EXIF
+  // orientation decodes with width and height swapped, and drawing it into the header's shape squashes it.
+  const fit = Math.min(1, EDGE / Math.max(bitmap.width, bitmap.height));
   const canvas = new OffscreenCanvas(
-    Math.max(1, Math.round(info.width * scale)),
-    Math.max(1, Math.round(info.height * scale)),
+    Math.max(1, Math.round(bitmap.width * fit)),
+    Math.max(1, Math.round(bitmap.height * fit)),
   );
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();

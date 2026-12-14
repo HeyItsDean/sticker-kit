@@ -1677,6 +1677,8 @@ input,
   flex: 1;
   min-height: 0;
   display: grid;
+  /* One track that can't grow past the stage, so a big picture or video scales down instead of pushing the editor off screen. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: var(--s3);
   overflow: hidden;
@@ -1803,6 +1805,11 @@ input,
 .editor-panel .hint,
 .editor-panel .error {
   margin: 0;
+}
+
+/* The panel scrolls, so its rows keep their height instead of being squeezed (and their pills cut) to fit. */
+.editor-panel > * {
+  flex-shrink: 0;
 }
 
 .editor-panel .replace {
@@ -3245,15 +3252,21 @@ input,
 .video-stage {
   display: grid;
   place-items: center;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #000;
 }
 
 .video-stage video {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
   cursor: pointer;
 }
 

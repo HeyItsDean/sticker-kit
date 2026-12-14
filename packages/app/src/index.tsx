@@ -20,6 +20,11 @@ export function mountStickerKit(element: HTMLElement, platform: Platform): Libra
   lib.db.open().then(
     () => {
       void lib.purgeDeleted();
+      // Photos stored sideways (turned by their EXIF note) once got squashed grid pictures; redraw them once.
+      if (!localStorage.getItem('sticker-kit.thumbs-fixed')) {
+        localStorage.setItem('sticker-kit.thumbs-fixed', '1');
+        void lib.rebuildThumbnails(['image/jpeg', 'image/webp', 'image/png']).catch(() => localStorage.removeItem('sticker-kit.thumbs-fixed'));
+      }
       root.render(
         <StrictMode>
           <App lib={lib} platform={platform} />
