@@ -97,6 +97,14 @@ ships with the app. The larger ones live in `apps/web/public/models/`, are serve
 the web app's address, and are downloaded on first use, so on a fresh install they
 need the web app to be deployed and you to be online once.
 
+## Install the web app (PWA)
+
+The web app installs like an app and works offline. On Android Chrome and desktop Chrome or
+Edge use **More → Install the app**. On iPhone and iPad open it in Safari, press Share, then
+**Add to Home Screen**. The app asks the browser to keep its library
+(`navigator.storage.persist`). Safari clears a website's data after about 7 days without a visit
+unless it is added to the Home Screen, so install it there and keep a backup.
+
 ## Get it
 
 Every push to `main` builds all the platforms. Open the

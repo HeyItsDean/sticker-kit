@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { EMOTICON_IDEAS, EMOTICON_STYLE, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
+import { InstallDialog } from './components/InstallDialog';
+import { isInstalled, requestPersistence } from './install';
 import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
 import { AddTargetSheet } from './components/AddTargetSheet';
@@ -60,7 +62,7 @@ interface Toast {
 // Loaded only the first time a pack is opened, so the animation costs nothing until then.
 const PackOpening = lazy(() => import('./components/PackOpening'));
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | null;
+type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections'; kind: Category } | { type: 'journey' };
@@ -134,6 +136,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [themeChoice, changeTheme] = useTheme();
   // The "reduce motion" choice is read by the stylesheet from the page itself.
   const [motionSetting] = useMotionSetting();
+  // Ask for kept storage every launch: installed copies are usually granted it, and a browser that said no asks again later.
+  useEffect(() => void requestPersistence(), []);
+
   useEffect(() => {
     document.documentElement.dataset.motion = motionSetting;
   }, [motionSetting]);
@@ -353,7 +358,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       // Quickly flashing pictures get a warning, never a block. Looked at after the message is up, in a worker.
       if (moving) void warnAboutFlashing(records.filter((s) => s.animated).slice(0, 12));
       // Ask the browser not to clear the library when the disk runs low.
-      if (report.added.length) void navigator.storage?.persist?.();
+      if (report.added.length) void requestPersistence();
     },
     [lib, notify, warnAboutFlashing],
   );
@@ -945,6 +950,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="stickers" />
             Reopen the starter pack
           </button>
+          {platform.id === 'web' && !isInstalled() && (
+            <button type="button" onClick={() => setDialog('install')}>
+              <Icon name="download" />
+              Install the app
+            </button>
+          )}
           <button type="button" onClick={() => setDialog('about')}>
             <Icon name="info" />
             About and updates
@@ -1592,6 +1603,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Suspense>
       )}
 
+      {dialog === 'install' && <InstallDialog onClose={() => setDialog(null)} />}
       {dialog === 'appearance' && <AppearanceSheet choice={themeChoice} onChange={changeTheme} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
