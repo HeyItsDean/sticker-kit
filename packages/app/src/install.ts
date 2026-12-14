@@ -91,3 +91,21 @@ export async function storageStatus(store: StorageManager | undefined = navigato
     return { persisted: false };
   }
 }
+
+const DISMISS_KEY = 'stickerkit.install-dismissed';
+
+export function wasInstallDismissed(): boolean {
+  try {
+    return localStorage.getItem(DISMISS_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function dismissInstall(): void {
+  try {
+    localStorage.setItem(DISMISS_KEY, String(Date.now()));
+  } catch {
+    // Blocked storage: the banner then comes back next visit, which is fine.
+  }
+}

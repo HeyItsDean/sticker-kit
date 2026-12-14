@@ -33,3 +33,14 @@ describe('storage', () => {
     expect(await storageStatus(undefined)).toEqual({ persisted: false });
   });
 });
+
+describe('install banner dismissal', () => {
+  it('remembers being waved off', async () => {
+    const mem = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    const { wasInstallDismissed, dismissInstall } = await import('../src/install');
+    expect(wasInstallDismissed()).toBe(false);
+    dismissInstall();
+    expect(wasInstallDismissed()).toBe(true);
+  });
+});
