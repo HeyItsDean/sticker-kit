@@ -4,6 +4,7 @@ import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmo
 import { EMOTICON_IDEAS, EMOTICON_STYLE, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
 import { InstallDialog } from './components/InstallDialog';
+import { InstallBanner } from './components/InstallBanner';
 import { isInstalled, requestPersistence } from './install';
 import { SyncDialog } from './components/SyncDialog';
 import { CollectionStyleSheet } from './components/CollectionStyleSheet';
@@ -1712,6 +1713,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       )}
 
       {dropping && <div className="drop-overlay">Drop to add</div>}
+
+      {platform.id === 'web' && <InstallBanner onMore={() => setDialog('install')} />}
 
       <div className="toasts" role="status">
         {progress && <div className="toast">{progress}…</div>}
