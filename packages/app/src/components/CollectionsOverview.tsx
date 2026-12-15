@@ -1,5 +1,6 @@
 import { countLabel, type CollectionSummary, type Library, type Sticker } from '@stickerkit/core';
 import { Icon } from './Icon';
+import { useHold, type Point } from './useHold';
 import { Thumb } from './Thumb';
 import { densityClass, type ViewMode } from '../viewMode';
 import { gridFor, scatterPlaces, type PreviewMode } from '../collectionPreview';
@@ -13,17 +14,19 @@ interface Props {
   preview: PreviewMode;
   shuffle: string;
   onOpen(id: string): void;
+  /** Held down or right-clicked: the quick action menu for that collection. */
+  onMenu?(id: string, at: Point): void;
 }
 
 /** Each collection as a folder with some of its stickers showing, or as a row in a list. */
-export function CollectionsOverview({ lib, collections, covers, layout, preview, shuffle, onOpen }: Props) {
+export function CollectionsOverview({ lib, collections, covers, layout, preview, shuffle, onOpen, onMenu }: Props) {
   return (
     <ul className={['folders', layout === 'list' && 'list', densityClass(layout)].filter(Boolean).join(' ')} aria-label="Collections">
       {collections.map((collection, index) => {
         const cover = covers.get(collection.id) ?? [];
         return (
           <li key={collection.id} style={{ '--i': Math.min(index, 14) } as React.CSSProperties}>
-            <button type="button" className="folder" onClick={() => onOpen(collection.id)} aria-label={`${collection.name}, ${countLabel(collection.count, collection.kind)}`}>
+            <Folder collection={collection} onOpen={onOpen} onMenu={onMenu}>
               <span className="folder-body" aria-hidden="true">
                 {cover.length === 0 ? (
                   <span className="folder-empty">
@@ -39,7 +42,7 @@ export function CollectionsOverview({ lib, collections, covers, layout, preview,
                   {countLabel(collection.count, collection.kind)}
                 </span>
               </span>
-            </button>
+            </Folder>
           </li>
         );
       })}
@@ -82,5 +85,14 @@ function Mosaic({ lib, stickers, list, preview, seed }: { lib: Library; stickers
         <Thumb key={sticker.id} lib={lib} sticker={sticker} className="thumb" />
       ))}
     </span>
+  );
+}
+
+function Folder({ collection, onOpen, onMenu, children }: { collection: CollectionSummary; onOpen(id: string): void; onMenu?(id: string, at: Point): void; children: React.ReactNode }) {
+  const { props } = useHold((at) => onMenu?.(collection.id, at), !!onMenu);
+  return (
+    <button type="button" className="folder" onClick={() => onOpen(collection.id)} aria-haspopup="menu" aria-label={`${collection.name}, ${countLabel(collection.count, collection.kind)}`} {...props}>
+      {children}
+    </button>
   );
 }

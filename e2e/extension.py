@@ -85,6 +85,7 @@ with sync_playwright() as p:
     touch("touchStart", cx, cy)
     panel.wait_for_timeout(800)
     touch("touchEnd", cx, cy)
+    panel.get_by_role("menuitem", name="Copy", exact=True).click()
     expect(panel.locator(".toast").get_by_text("Copied")).to_be_visible()
     expect(panel.locator(".inspector")).to_have_count(0)
     print("ok   holding a sticker copies it")
