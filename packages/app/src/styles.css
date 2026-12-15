@@ -4638,7 +4638,7 @@ input,
 
 @media (pointer: coarse) {
   .context-menu button[role='menuitem'] {
-    min-height: var(--bar);
+    min-height: var(--hit);
   }
 }
 

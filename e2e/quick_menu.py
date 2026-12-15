@@ -122,6 +122,7 @@ with sync_playwright() as p:
     d.locator(".folder").first.click()
     d.locator(".grid .tile").first.click(button="right")
     expect(d.locator(".context-menu")).to_be_visible()
+    d.wait_for_timeout(500)
     d.get_by_role("menuitem", name="Delete").click()
     expect(d.locator(".toast")).to_contain_text("Deleted")
     ok("right click opens the menu and Delete works (with undo toast)")

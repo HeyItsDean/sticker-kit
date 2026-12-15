@@ -38,7 +38,7 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
     const w = node.offsetWidth;
     const h = node.offsetHeight;
     const left = Math.max(gap, Math.min(at.x, innerWidth - w - gap));
-    const top = at.y + h + gap > innerHeight ? Math.max(gap, at.y - h) : at.y;
+    const top = at.y + h + gap > innerHeight ? Math.max(gap, at.y - h - gap) : at.y + gap;
     setPlace({ left, top, visibility: 'visible' });
   }, [at.x, at.y]);
 
@@ -118,6 +118,8 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
               role="menuitem"
               className={item.danger ? 'danger' : undefined}
               onClick={() => {
+                // The finger that held down to open the menu may lift over an item: that is not a choice.
+                if (Date.now() - openedAt.current < 400) return;
                 onClose();
                 item.onSelect();
               }}
