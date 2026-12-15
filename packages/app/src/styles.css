@@ -4536,3 +4536,24 @@ input,
 .video-frame video {
   display: block;
 }
+
+/* A crash while drawing: say what failed instead of leaving a black screen. */
+.crash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--s3);
+  padding: var(--s5);
+  background: var(--bg, #fff);
+  color: var(--text, #111);
+}
+
+.crash-message {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}

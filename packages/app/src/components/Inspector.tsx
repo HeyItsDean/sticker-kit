@@ -69,6 +69,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
   const url = holdStill ? posterUrl : full;
   const [tag, setTag] = useState('');
   const [converting, setConverting] = useState(false);
+  const [addingSound, setAddingSound] = useState(false);
   useEffect(() => setTag(''), [id]);
 
   if (!record || record.deletedAt !== null) return null;
@@ -113,7 +114,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
     }
   };
 
-  const [addingSound, setAddingSound] = useState(false);
   /** Makes a silent video copy of this animation, then opens it in the video editor to add a sound. */
   const addSound = async () => {
     if (!data || !record || addingSound) return;

@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Library } from '@stickerkit/core';
 import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import type { Platform } from './platform';
 import { makeThumbnail } from './thumbnail';
 import { applyStoredTheme } from './theme';
@@ -22,7 +23,9 @@ export function mountStickerKit(element: HTMLElement, platform: Platform): Libra
       void lib.purgeDeleted();
       root.render(
         <StrictMode>
-          <App lib={lib} platform={platform} />
+          <ErrorBoundary>
+            <App lib={lib} platform={platform} />
+          </ErrorBoundary>
         </StrictMode>,
       );
     },

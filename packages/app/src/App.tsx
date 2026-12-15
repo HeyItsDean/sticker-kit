@@ -23,6 +23,7 @@ import { Sheet } from './components/Sheet';
 import { DRAG_TYPE, Tile } from './components/Tile';
 import { VIEW_MODES, VIEW_MODE_INFO, densityClass, type ViewMode } from './viewMode';
 import { MOVES, nextTile, type Move } from './gridKeys';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
 import { buildPack, emitPackOpened, packOpenedDetail, type Pack, type PackSource } from './packs/opening';
@@ -1326,6 +1327,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       )}
 
       {openId && (
+        <ErrorBoundary key={openId} label="the details" onReset={() => setOpenId(null)}>
         <Inspector
           lib={lib}
           platform={platform}
@@ -1355,6 +1357,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onClose={() => setOpenId(null)}
           notify={notify}
         />
+        </ErrorBoundary>
       )}
 
       {(dialog === 'new-collection' || (dialog === 'rename-collection' && collection)) && (
