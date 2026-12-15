@@ -7,7 +7,7 @@ export const HOW_TO: Record<string, { title: string; steps: string[] }> = {
     steps: [
       'Each folder here is one pack: 3 to 30 stickers, all still or all moving, with its icon (tray.png) and contents.json.',
       'Use a sticker-pack importer app that reads the WhatsApp format (search “sticker maker” in your app store), or the open-source starter kit at github.com/WhatsApp/stickers, and point it at a pack folder.',
-      'In Sticker Kit on Android you can skip this: open the collection and choose “Add to WhatsApp”.',
+      'In Sticker Kit on Android you can skip this: open the collection, then Add pack to… > WhatsApp.',
     ],
   },
   signal: {

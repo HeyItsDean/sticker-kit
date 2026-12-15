@@ -187,3 +187,25 @@ export function WhatsAppNotice({ lib, wa, collection, notify }: { lib: Library; 
     </section>
   );
 }
+
+/** Where the app can't hand a pack to WhatsApp itself (browsers, desktop, iPhone): says so plainly and offers what does work. */
+export function WhatsAppWebSheet({ collectionName, onExport, onShareZip, onClose }: { collectionName: string; onExport(): void; onShareZip(): void; onClose(): void }) {
+  return (
+    <Sheet label="WhatsApp stickers" kind="panel" onClose={onClose}>
+      <h2 className="sheet-title">WhatsApp stickers</h2>
+      <p className="hint">
+        A web page can’t put a sticker pack into WhatsApp. Only the Sticker Kit Android app can add “{collectionName}” to WhatsApp in one tap.
+      </p>
+      <p className="hint">Here, you can make a WhatsApp-ready pack (512 × 512 stickers, an icon and contents.json) and open it in a sticker-pack importer app, or send the ZIP to your Android phone and add it there.</p>
+      <button type="button" className="button" onClick={() => { onClose(); onExport(); }}>
+        <Icon name="share" />
+        <span>Make a WhatsApp pack</span>
+      </button>
+      <button type="button" className="button" onClick={() => { onClose(); onShareZip(); }}>
+        <Icon name="download" />
+        <span>Share the collection as a ZIP</span>
+      </button>
+      <p className="hint">On iPhone, WhatsApp only accepts packs through apps built for it, so use a sticker-pack importer from the App Store, or save single stickers to Photos and use Add Sticker in WhatsApp.</p>
+    </Sheet>
+  );
+}
