@@ -4,6 +4,14 @@ import { useRef, type MouseEvent as ReactMouse, type PointerEvent as ReactPointe
 export const HOLD_MS = 450;
 const MOVED = 10;
 
+const noSelect = (event: Event) => event.preventDefault();
+/** A long press makes some phones start selecting the text under the finger, which fights the menu. Held off while a press is down. */
+const holdOffSelection = (on: boolean) => {
+  if (on) document.addEventListener('selectstart', noSelect, true);
+  else setTimeout(() => document.removeEventListener('selectstart', noSelect, true), 800);
+  if (on) getSelection()?.removeAllRanges();
+};
+
 export interface Point {
   x: number;
   y: number;
@@ -27,6 +35,7 @@ export function useHold(onHold: (at: Point, element: HTMLElement) => void, enabl
       fired.current = false;
       if (!enabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
       cancel();
+      holdOffSelection(true);
       const element = event.currentTarget;
       state.current = {
         x: event.clientX,
@@ -34,6 +43,7 @@ export function useHold(onHold: (at: Point, element: HTMLElement) => void, enabl
         touch: event.pointerType !== 'mouse',
         timer: setTimeout(() => {
           fired.current = true;
+          getSelection()?.removeAllRanges();
           navigator.vibrate?.(12);
           onHold({ x: event.clientX, y: event.clientY }, element);
         }, HOLD_MS),
@@ -43,9 +53,9 @@ export function useHold(onHold: (at: Point, element: HTMLElement) => void, enabl
       const start = state.current;
       if (start && !fired.current && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVED) cancel();
     },
-    onPointerUp: () => cancel(),
-    onPointerCancel: () => cancel(),
-    onPointerLeave: () => cancel(),
+    onPointerUp: () => (cancel(), holdOffSelection(false)),
+    onPointerCancel: () => (cancel(), holdOffSelection(false)),
+    onPointerLeave: () => (cancel(), holdOffSelection(false)),
     onContextMenu(event: ReactMouse<HTMLElement>) {
       // The system's own menu never opens here: ours does, once, whether it came from a hold, a right click or the menu key.
       event.preventDefault();

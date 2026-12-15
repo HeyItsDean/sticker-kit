@@ -37,6 +37,22 @@ const changed = () => listeners.forEach((listener) => listener());
 const getSent = () => memory.sent;
 const getPublisher = () => memory.publisher;
 
+/** True once a pack from this collection has been given to WhatsApp, so menus can say Update instead of Add. */
+export const packSent = (collectionId: string) => Object.keys(memory.sent).some((id) => id.startsWith(`sk-${collectionId.replace(/[^A-Za-z0-9_-]/g, '_')}-`));
+export const whatsAppLabel = (collectionId: string) => (packSent(collectionId) ? 'Update WhatsApp pack' : 'Add to WhatsApp');
+
+/** Where Sticker Kit is running, in words, for saying why it can or can't add a pack. */
+export function describeHere(id: string): string {
+  const phone = /android/i.test(navigator.userAgent);
+  const iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const installed = matchMedia('(display-mode: standalone)').matches;
+  if (id === 'desktop') return 'You’re using the desktop app.';
+  if (id === 'extension') return 'You’re using the browser extension.';
+  if (iphone) return installed ? 'You’re using the installed web app on iPhone.' : 'You’re using the web app on iPhone.';
+  if (phone) return installed ? 'You’re using the installed web app (PWA) on Android, not the Android app.' : 'You’re using the web app in your Android browser, not the Android app.';
+  return 'You’re using the web app on a computer.';
+}
+
 interface Collection {
   id: string;
   name: string;
@@ -189,12 +205,12 @@ export function WhatsAppNotice({ lib, wa, collection, notify }: { lib: Library; 
 }
 
 /** Where the app can't hand a pack to WhatsApp itself (browsers, desktop, iPhone): says so plainly and offers what does work. */
-export function WhatsAppWebSheet({ collectionName, onExport, onShareZip, onClose }: { collectionName: string; onExport(): void; onShareZip(): void; onClose(): void }) {
+export function WhatsAppWebSheet({ here, collectionName, onExport, onShareZip, onClose }: { here: string; collectionName: string; onExport(): void; onShareZip(): void; onClose(): void }) {
   return (
     <Sheet label="WhatsApp stickers" kind="panel" onClose={onClose}>
       <h2 className="sheet-title">WhatsApp stickers</h2>
       <p className="hint">
-        A web page can’t put a sticker pack into WhatsApp. Only the Sticker Kit Android app can add “{collectionName}” to WhatsApp in one tap.
+        <strong>{here}</strong> A web page can’t put a sticker pack into WhatsApp. Only the Sticker Kit Android app can add “{collectionName}” to WhatsApp, and update it later when the collection changes.
       </p>
       <p className="hint">Here, you can make a WhatsApp-ready pack (512 × 512 stickers, an icon and contents.json) and open it in a sticker-pack importer app, or send the ZIP to your Android phone and add it there.</p>
       <button type="button" className="button" onClick={() => { onClose(); onExport(); }}>
