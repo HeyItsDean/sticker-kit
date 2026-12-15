@@ -7,10 +7,12 @@ interface Props {
   children: ReactNode;
   /** Return normally to close; throw to keep the dialog open and show why. */
   onSubmit?(data: FormData): Promise<void>;
+  /** The confirming button is red: for deleting. */
+  danger?: boolean;
   onClose(): void;
 }
 
-export function Dialog({ title, submitLabel, children, onSubmit, onClose }: Props) {
+export function Dialog({ title, submitLabel, children, onSubmit, onClose, danger }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
 
@@ -53,7 +55,7 @@ export function Dialog({ title, submitLabel, children, onSubmit, onClose }: Prop
               Cancel
             </button>
           )}
-          <button type="submit" className="button primary">
+          <button type="submit" className={danger ? 'button primary danger-fill' : 'button primary'}>
             {submitLabel ?? 'Done'}
           </button>
         </div>

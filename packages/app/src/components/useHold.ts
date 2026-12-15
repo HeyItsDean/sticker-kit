@@ -5,12 +5,38 @@ export const HOLD_MS = 450;
 const MOVED = 10;
 
 const noSelect = (event: Event) => event.preventDefault();
-/** A long press makes some phones start selecting the text under the finger, which fights the menu. Held off while a press is down. */
-const holdOffSelection = (on: boolean) => {
-  if (on) document.addEventListener('selectstart', noSelect, true);
-  else setTimeout(() => document.removeEventListener('selectstart', noSelect, true), 800);
-  if (on) getSelection()?.removeAllRanges();
+let blockers = 0;
+let off: ReturnType<typeof setTimeout> | undefined;
+/**
+ * A long press makes some phones start selecting the text under the finger (and show Translate / Copy bars), which fights
+ * the menu. While a press is down, and a moment after, selection is switched off for the whole page (see `html.holding`).
+ */
+export const holdOffSelection = (on: boolean) => {
+  clearTimeout(off);
+  if (on) {
+    if (!blockers++) document.addEventListener('selectstart', noSelect, true);
+    document.documentElement.classList.add('holding');
+    getSelection()?.removeAllRanges();
+  } else if (blockers) {
+    off = setTimeout(() => {
+      blockers = 0;
+      document.removeEventListener('selectstart', noSelect, true);
+      document.documentElement.classList.remove('holding');
+    }, 800);
+  }
 };
+
+/** Whether a finger or mouse button is down right now, and when the last one lifted. Lets a menu ignore the lift of the press that opened it. */
+export const press = { down: 0, downAt: 0, liftedAt: 0 };
+if (typeof window !== 'undefined') {
+  addEventListener('pointerdown', () => ((press.down += 1), (press.downAt = Date.now())), true);
+  const lift = () => {
+    press.down = Math.max(0, press.down - 1);
+    press.liftedAt = Date.now();
+  };
+  addEventListener('pointerup', lift, true);
+  addEventListener('pointercancel', lift, true);
+}
 
 export interface Point {
   x: number;
@@ -25,6 +51,8 @@ export interface Point {
 export function useHold(onHold: (at: Point, element: HTMLElement) => void, enabled = true) {
   const state = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; touch: boolean } | null>(null);
   const fired = useRef(false);
+  /** The kind of pointer that last pressed: touch screens must not start a drag from a hold. */
+  const kind = useRef('');
 
   const cancel = () => {
     if (state.current) clearTimeout(state.current.timer);
@@ -33,10 +61,13 @@ export function useHold(onHold: (at: Point, element: HTMLElement) => void, enabl
   const props = {
     onPointerDown(event: ReactPointer<HTMLElement>) {
       fired.current = false;
+      kind.current = event.pointerType;
       if (!enabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
       cancel();
       holdOffSelection(true);
       const element = event.currentTarget;
+      // Keeps the move and lift events coming to this element even if the menu appears over it.
+      if (event.pointerType !== 'mouse') element.setPointerCapture?.(event.pointerId);
       state.current = {
         x: event.clientX,
         y: event.clientY,
@@ -76,5 +107,8 @@ export function useHold(onHold: (at: Point, element: HTMLElement) => void, enabl
       }
     },
   };
-  return { props, cancel };
+  return { props, cancel, kind };
 }
+
+/** True while a finger or button pressed within the last few seconds is still down. */
+export const pressing = () => press.down > 0 && Date.now() - press.downAt < 5000;
