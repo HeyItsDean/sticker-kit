@@ -27,6 +27,7 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
   const onClose = useRef(() => latest.current()).current;
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ left: at.x, top: at.y, visibility: 'hidden' });
+  const openedAt = useRef(Date.now());
   const returnTo = useRef<Element | null>(document.activeElement);
 
   // Keeps the whole menu on screen: it opens below and to the right of the press, or flips to the other side.
@@ -63,8 +64,13 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
     };
     // Scrolling or resizing moves what the menu was pointing at.
     addEventListener('resize', away);
+    // Text under the finger must not get selected by the hold that opened the menu.
+    const noSelect = (event: Event) => event.preventDefault();
+    getSelection()?.removeAllRanges();
     addEventListener('scroll', away, true);
+    document.addEventListener('selectstart', noSelect);
     return () => {
+      document.removeEventListener('selectstart', noSelect);
       removeEventListener('resize', away);
       removeEventListener('scroll', away, true);
       back?.focus?.({ preventScroll: true });
@@ -96,10 +102,11 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
         onMouseDown={(event) => event.preventDefault()}
         onContextMenu={(event) => {
           event.preventDefault();
-          onClose();
+          // Android sends its own context-menu event a moment after the hold that opened this menu: it is not a dismissal.
+          if (Date.now() - openedAt.current > 800) onClose();
         }}
       />
-      <div ref={box} className="context-menu" role="menu" aria-label={title} style={place} onKeyDown={key}>
+      <div ref={box} className="context-menu" role="menu" aria-label={title} style={place} onKeyDown={key} onContextMenu={(event) => event.preventDefault()}>
         <p className="context-title" aria-hidden="true">
           {title}
         </p>
