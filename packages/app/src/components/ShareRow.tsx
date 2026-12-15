@@ -34,11 +34,41 @@ export function ShareRow({ lib, device, sticker, notify, onSent }: Props) {
   const shown = shownPlatforms(choice);
   if (!shown.length) return null;
 
+  /**
+   * A video sticker goes as the video file it is: its sound has to survive, so there is nothing to re-encode here.
+   * WhatsApp makes a sound sticker itself from a gallery video, so the file is handed over and the hint says how to finish.
+   */
+  const goVideo = async (platform: Platform) => {
+    const original = await lib.file(sticker.id);
+    if (!original) throw new Error('Not in your library any more');
+    const ext = sticker.ext || (sticker.mime === 'video/webm' ? 'webm' : 'mp4');
+    const file: StickerFile = { name: sticker.name, mime: sticker.mime, animated: true, fileName: safeFileName(sticker.name, ext), bytes: original.bytes };
+    const delivery = chooseDelivery(device.actions(file), true);
+    try {
+      const sent = await device.run(delivery.action, file);
+      if (sent === null) return;
+      const hint =
+        platform.id === 'whatsapp'
+          ? 'In WhatsApp tap the sticker button, then Create, and pick this video. It makes the sound sticker.'
+          : platform.id === 'telegram'
+            ? `Sent as a video. Telegram stickers can’t carry sound. ${delivery.hint(platform)}`
+            : delivery.hint(platform);
+      notify(`${hint}${sticker.hasAudio ? '' : ' This video has no sound.'}`);
+      onSent();
+    } catch (error) {
+      notify(failureMessage(delivery.action, error, device.actions(file)));
+    }
+  };
+
   const go = async (platform: Platform) => {
     if (busy) return;
     setBusy(platform.id);
     const r = (runner.current = makeRunner());
     try {
+      if (sticker.mime.startsWith('video/')) {
+        await goVideo(platform);
+        return;
+      }
       const master = await masterOf(lib, sticker);
       if (!master) throw new Error('Not in your library any more');
       const lottie = (await lib.vectorOf(sticker.id)) ?? undefined;

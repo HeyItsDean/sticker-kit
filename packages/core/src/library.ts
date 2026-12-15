@@ -296,7 +296,7 @@ export class Library {
       collectionNames.set(m.stickerId, [...(collectionNames.get(m.stickerId) ?? []), name]);
     }
     // A moving sticker can be found by searching for "moving".
-    return result.filter((s) => matches(text, [s.name, s.text ?? '', ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(collectionNames.get(s.id) ?? [])]));
+    return result.filter((s) => matches(text, [s.name, s.text ?? '', ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(s.hasAudio ? ['sound', 'audio', 'noise'] : []), ...(collectionNames.get(s.id) ?? [])]));
   }
 
   async file(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {

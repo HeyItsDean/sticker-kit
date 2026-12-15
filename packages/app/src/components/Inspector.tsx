@@ -220,7 +220,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           </button>
         )}
       </div>
-      {!isVideo && record && <ShareRow lib={lib} device={platform} sticker={record} notify={notify} onSent={onSent} />}
+      {record && <ShareRow lib={lib} device={platform} sticker={record} notify={notify} onSent={onSent} />}
       {!isVideo && (
         <button type="button" className="button convert-button" disabled={!file} onClick={onExport}>
           <Icon name="share" />
@@ -230,7 +230,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
       {isVideo && (
         <p className="hint">
           {record.hasAudio ? 'This video has sound. ' : 'This video has no sound. '}
-          WhatsApp makes sound stickers from a video: save it, then pick it from the sticker keyboard in WhatsApp. Keep it short.
+          Tap WhatsApp above to send it, then make the sound sticker from it in WhatsApp. Keep it short.
         </p>
       )}
       {moving && convertTo && (
