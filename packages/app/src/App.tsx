@@ -55,6 +55,8 @@ import { getJourney, useJourney } from './journey/store';
 import { deliverStarter } from './starter/deliver';
 import { SmartTagsOffer, SmartTagsSheet } from './components/SmartTagsSheet';
 import { useAutoTagging } from './autotag/useAutoTag';
+import { getJobs, tag as tagStickers } from './autotag/jobs';
+import { isInstalled as isModelInstalled } from './autotag/store';
 import { resetStarter } from './starter/state';
 import type { JourneyTab } from './components/JourneyScreen';
 
@@ -677,6 +679,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     return items;
   };
 
+  /** Smart tags for everything in a collection. Offers the download first if it is not on the device. */
+  const tagCollection = async (collectionId: string) => {
+    if (!isModelInstalled('vision')) return setDialog('smart-tags');
+    const list = await lib.list({ view: { type: 'collection', id: collectionId } });
+    notify(`Tagging ${list.length} ${list.length === 1 ? 'sticker' : 'stickers'}. Progress is in More, Smart tags.`);
+    await tagStickers(lib, list);
+    notify(getJobs().taggingResult ?? 'Tagging finished.');
+  };
+
   const collectionMenu = (target: CollectionSummary): MenuItem[] => [
     { label: 'Open', icon: 'folder', onSelect: () => show({ type: 'collection', id: target.id }) },
     { label: 'Rename', icon: 'edit', onSelect: () => openThen(target, () => setDialog('rename-collection')) },
@@ -684,6 +695,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     { label: whatsAppLabel(target.id), icon: 'share' as IconName, onSelect: () => openThen(target, () => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')) },
     ...(packPlatforms.length > 0 ? [{ label: 'Add pack to…', icon: 'folderPlus' as IconName, onSelect: () => openThen(target, () => setDialog('pack-to')) }] : []),
     { label: 'Export for apps…', icon: 'share', onSelect: () => void exportPackOf([target.id]) },
+    { label: 'Smart tags for this collection', icon: 'tag', onSelect: () => void tagCollection(target.id) },
     { label: 'Outline for all stickers', icon: 'outline', onSelect: () => openThen(target, () => setStyling(true)) },
     { label: 'Delete collection', icon: 'trash', danger: true, divider: true, onSelect: () => askDeleteCollection(target) },
   ];
@@ -1113,6 +1125,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <button type="button" onClick={() => setDialog('rename-collection')}>
             <Icon name="edit" />
             Rename
+          </button>
+          <button type="button" onClick={() => void tagCollection(collection.id)}>
+            <Icon name="tag" />
+            Smart tags for this collection
           </button>
           {movingInCollection.length > 0 && (
             <button type="button" onClick={() => void stillify(movingInCollection)}>

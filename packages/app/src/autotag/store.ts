@@ -46,7 +46,11 @@ export const getInstalled = () => installed;
 export const isInstalled = (id: ModelId) => !!installed[id];
 export const needsUpdate = (id: ModelId) => !!installed[id] && installed[id]!.version < MODELS[id].version;
 
-const key = (model: ModelInfo, file: ModelFile, version = model.version) => `${model.id}/${version}/${file.path}`;
+// A cache key given as a bare path is resolved against the page or worker doing the asking, and a worker lives at a
+// different path from the page, so the same name pointed at two places. Keys are therefore absolute, on a made-up host.
+const key = (model: ModelInfo, file: ModelFile, version = model.version) => `https://autotag.invalid/${model.id}/${version}/${file.path}`;
+/** How the first release stored files (from the page, so under the page's own address). */
+const legacyKey = (model: ModelInfo, file: ModelFile, version: number) => new URL(`/${model.id}/${version}/${file.path}`, self.location.origin).href;
 
 /** Cache Storage name for the tag-word table, made once from the picture model's text half. */
 export const TABLE_CACHE = CACHE;
@@ -146,7 +150,8 @@ export async function deleteModel(id: ModelId): Promise<void> {
 export async function readCached(id: ModelId, version: number, path: string): Promise<Uint8Array> {
   const model = MODELS[id];
   const file = model.files.find((f) => f.path === path);
-  const entry = file && (await (await caches.open(CACHE)).match(key(model, file, version)));
+  const cache = await caches.open(CACHE);
+  const entry = file && ((await cache.match(key(model, file, version))) ?? (await cache.match(legacyKey(model, file, version))));
   if (!entry) throw new Error(`${model.label} is not downloaded`);
   return new Uint8Array(await entry.arrayBuffer());
 }
@@ -156,7 +161,9 @@ export async function readModelFile(id: ModelId, path: string): Promise<Uint8Arr
   const model = MODELS[id];
   const file = model.files.find((f) => f.path === path);
   if (!file) throw new Error(`Unknown model file ${path}`);
-  const entry = await (await caches.open(CACHE)).match(key(model, file, installed[id]?.version));
+  const cache = await caches.open(CACHE);
+  const at = installed[id]?.version ?? model.version;
+  const entry = (await cache.match(key(model, file, at))) ?? (await cache.match(legacyKey(model, file, at)));
   if (!entry) {
     if (installed[id]) {
       const { [id]: _lost, ...rest } = installed;

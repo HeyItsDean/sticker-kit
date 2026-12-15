@@ -351,6 +351,31 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
                 })}
               </div>
             )}
+            <label className="hint" htmlFor={`kw-${id}`}>
+              Keywords
+            </label>
+            <input
+              id={`kw-${id}`}
+              key={`kw-${record.id}-${record.autoTags?.join(',')}`}
+              className="field"
+              placeholder="Words that describe it, separated by commas"
+              defaultValue={record.autoTags?.join(', ') ?? ''}
+              onBlur={(e) => void lib.setMeta(id, { autoTags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+            <label className="hint" htmlFor={`em-${id}`}>
+              Emoji (up to 3, used in packs)
+            </label>
+            <input
+              id={`em-${id}`}
+              key={`emoji-${record.id}-${record.emoji?.join('')}`}
+              className="field"
+              aria-label="Emoji"
+              placeholder="Emoji, like 😂 🎉"
+              defaultValue={record.emoji?.join(' ') ?? ''}
+              onBlur={(e) => void lib.setMeta(id, { emoji: parseEmoji(e.target.value) })}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
             <button
               type="button"
               className="button"
@@ -378,15 +403,6 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           <section className="meta-fields">
             <h3>Pack info</h3>
             <p className="hint">Used when you export a pack. Emoji are needed by Signal, Telegram and WhatsApp.</p>
-            <input
-              key={`emoji-${record.id}-${record.emoji?.join('')}`}
-              className="field"
-              aria-label="Emoji"
-              placeholder="Emoji, like 😂 🎉"
-              defaultValue={record.emoji?.join(' ') ?? ''}
-              onBlur={(e) => void lib.setMeta(id, { emoji: parseEmoji(e.target.value) })}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            />
             <input
               key={`alt-${record.id}-${record.alt}`}
               className="field"
