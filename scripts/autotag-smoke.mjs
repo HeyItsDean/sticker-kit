@@ -3,7 +3,9 @@
 // sharp and tsx, and set REPO to the repository root.
 import { readFileSync, mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import ort from 'onnxruntime-node';
+// BACKEND=web uses onnxruntime-web (WebAssembly), which is what the app runs; the default is onnxruntime-node.
+const ort = process.env.BACKEND === 'web' ? await import('onnxruntime-web') : (await import('onnxruntime-node')).default;
+console.log('backend', process.env.BACKEND ?? 'node');
 import sharp from 'sharp';
 
 const repo = process.env.REPO;

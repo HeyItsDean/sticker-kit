@@ -25,13 +25,15 @@ jobs:
       - name: Install the test tools next to, not inside, the repository
         run: |
           mkdir /tmp/smoke && cd /tmp/smoke && npm init -y >/dev/null
-          npm install --silent onnxruntime-node sharp tsx
+          npm install --silent onnxruntime-node onnxruntime-web sharp tsx
       - name: Pin model checksums
         run: cd /tmp/smoke && npx tsx "$GITHUB_WORKSPACE/scripts/pin-models.mjs"
       - name: Run the pipeline on real models
         run: |
           cp "$GITHUB_WORKSPACE/scripts/autotag-smoke.mjs" /tmp/smoke/
           cd /tmp/smoke && REPO="$GITHUB_WORKSPACE" npx tsx autotag-smoke.mjs
+          echo "--- again with the WebAssembly runtime the app uses ---"
+          REPO="$GITHUB_WORKSPACE" BACKEND=web npx tsx autotag-smoke.mjs
       - name: Keep the pins
         if: github.ref_name != 'main' && github.event_name == 'push'
         run: |
