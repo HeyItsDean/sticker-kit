@@ -14,6 +14,7 @@ import { NO_ZOOM, cropZoom, zoomStyle } from '../cropZoom';
 import { ReshapePanel, type ReshapeSection } from './ReshapePanel';
 import { applyShapeLayer, buildShapeLayer, naturalRatio, shapeOutline, type ShapeSpec } from '../shapes';
 import { MovingControls, SizeReadout } from './CompressPanel';
+import { RangeScrubber } from './RangeScrubber';
 
 type Tool = 'trim' | 'speed' | 'reshape' | 'size' | 'compress' | 'still';
 
@@ -86,6 +87,8 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const [estimate, setEstimate] = useState<number | null>(null);
   const [progress, setProgress] = useState(0);
   const [compare, setCompare] = useState<'before' | 'after'>('before');
+  /** The handles while Trim is open. They only become the picture's trim when applied. */
+  const [draft, setDraft] = useState<[number, number]>([0, 0]);
 
   // The original is opened, not the edited GIF, so every change can be made again from the start.
   useEffect(() => {
@@ -100,6 +103,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
       setPicture(info);
       setEdit(opened);
       setHead(keptRange(opened, info.count)[0]);
+      setDraft(keptRange(opened, info.count));
       const scale = Math.min(1, PREVIEW_SIDE / Math.max(info.width, info.height));
       const [w, h] = [Math.max(1, Math.round(info.width * scale)), Math.max(1, Math.round(info.height * scale))];
       const full = document.createElement('canvas');
@@ -134,7 +138,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   // The size of the finished picture, made for real in the background a moment after the last change.
   const editKey = JSON.stringify(edit);
   useEffect(() => {
-    if (tool !== 'compress' || !originalBytes.current || !picture || result?.key === editKey) return;
+    if ((tool !== 'compress' && tool !== 'size') || !originalBytes.current || !picture || result?.key === editKey) return;
     const key = editKey;
     setProgress(0);
     setEstimate(null);
@@ -155,8 +159,11 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
 
   const changed = JSON.stringify(edit) !== JSON.stringify(started.current);
   const count = picture?.count ?? 0;
-  const [from, to] = keptRange(edit, count);
-  const order = useMemo(() => playOrder(edit, count), [edit, count]);
+  const trimming = tool === 'trim';
+  // Trim shows the whole picture with the handles; every other tool works on what was kept.
+  const [kept0, kept1] = keptRange(edit, count);
+  const [from, to] = trimming ? [Math.min(draft[0], count - 1), Math.min(draft[1], count - 1)] : [kept0, kept1];
+  const order = useMemo(() => playOrder({ ...edit, from, to }, count), [edit, from, to, count]);
 
   const requestClose = () => (changed && !asking ? setAsking(true) : leave());
   backRef.current = requestClose;
@@ -288,7 +295,13 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const choose = (tab: Tool) => {
     setTool(tab);
     setCompare('before');
-    if (tab === 'reshape' || tab === 'still') setPlaying(false);
+    // Reshape keeps playing so the crop can be judged on the moving picture. Still needs one frame to hold.
+    if (tab === 'still') setPlaying(false);
+    if (tab === 'reshape') setPlaying(true);
+    if (tab === 'trim') {
+      setDraft([kept0, kept1]);
+      setPlaying(true);
+    } else setHead((h) => (h < kept0 || h > kept1 ? kept0 : h));
   };
   const scrub = (frame: number) => {
     setPlaying(false);
@@ -392,7 +405,38 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const ready = !!preview && !!picture;
   const [outW, outH] = picture ? outputSize(picture.width, picture.height, edit) : [0, 0];
   const keptDuration = preview ? order.reduce((sum, i) => sum + scaledDelay(preview.delays[i] ?? 10, edit.speed), 0) : 0;
-  const share = (n: number) => (count > 1 ? `${(n / (count - 1)) * 100}%` : '0%');
+
+  const sizeReadout = ready && picture && (
+    <SizeReadout
+      readout={{
+        before: record.size,
+        after: result ? result.made.bytes.length : null,
+        busy: result?.key !== editKey,
+        detail: result ? `${result.made.detail}, ${seconds(Math.round(result.made.frames ? keptDuration : 0))}` : undefined,
+        fits: result?.made.fits,
+        progress,
+        estimate,
+        quality: result?.made.quality,
+      }}
+    >
+      <div className="chips compress-compare" role="group" aria-label="Preview">
+        <button type="button" className="chip" aria-pressed={compare === 'before'} onClick={() => setCompare('before')}>
+          Before
+        </button>
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={compare === 'after'}
+          disabled={!result}
+          onClick={() => {
+            setCompare('after');
+          }}
+        >
+          After
+        </button>
+      </div>
+    </SizeReadout>
+  );
 
   return (
     <div className={leaving ? 'editor leaving' : 'editor'} role="dialog" aria-modal="true" aria-label={`Edit ${picture?.kind === 'webp' ? 'WebP' : 'GIF'} ${record.name}`}>
@@ -452,7 +496,7 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               aria-label={playing ? 'Preview, playing. Tap to pause.' : 'Preview, paused. Tap to play.'}
               onClick={() => !cropping && setPlaying((p) => !p)}
             />
-            {tool === 'compress' && compare === 'after' && afterUrl && <img className="stage-after" src={afterUrl} alt="The result, as it will be saved" />}
+            {(tool === 'compress' || tool === 'size') && compare === 'after' && afterUrl && <img className="stage-after" src={afterUrl} alt="The result, as it will be saved" />}
             {cropping && (
               <div className="crop" aria-label="Crop area">
                 <div
@@ -494,45 +538,60 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
       </div>
 
       <section className="editor-panel" aria-label={TOOLS.find((t) => t.id === tool)?.label}>
-        {(tool === 'trim' || tool === 'still') && ready && (
+        {tool === 'still' && ready && (
           <div className="timeline">
             <button type="button" className="icon-button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)}>
               <Icon name={playing ? 'pause' : 'play'} />
             </button>
             <div className="timeline-track">
-              {tool === 'trim' && <span className="timeline-kept" style={{ left: share(from), right: `calc(100% - ${share(to)})` }} />}
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, count - 1)}
-                step={1}
-                value={head}
-                aria-label="Frame"
-                onChange={(e) => scrub(Number(e.target.value))}
-              />
+              <input type="range" min={kept0} max={Math.max(kept0, kept1)} step={1} value={Math.min(kept1, Math.max(kept0, head))} aria-label="Frame" onChange={(e) => scrub(Number(e.target.value))} />
             </div>
             <span className="timeline-count">
-              {head + 1} / {count}
+              {head - kept0 + 1} / {kept1 - kept0 + 1}
             </span>
           </div>
         )}
 
-        {tool === 'trim' && (
+        {tool === 'trim' && ready && (
           <>
+            <div className="timeline">
+              <button type="button" className="icon-button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)}>
+                <Icon name={playing ? 'pause' : 'play'} />
+              </button>
+              <RangeScrubber
+                min={0}
+                max={Math.max(1, count - 1)}
+                step={1}
+                start={draft[0]}
+                end={draft[1]}
+                head={head}
+                gap={count > 1 ? 1 : 0}
+                startLabel="Start of the part to keep"
+                endLabel="End of the part to keep"
+                format={(n) => `frame ${n + 1}`}
+                onChange={(a, b) => setDraft([a, b])}
+                onHandle={(_which, value) => setHead(value)}
+              />
+            </div>
+            <div className="trim-readout">
+              <span>{`Frames ${draft[0] + 1} to ${draft[1] + 1} of ${count}`}</span>
+              <span>{seconds(keptDuration)}</span>
+            </div>
             <div className="tools-row">
-              <button type="button" className="button" disabled={!ready || head > to} onClick={() => patch({ from: head })}>
-                Start here
+              <button
+                type="button"
+                className="button primary"
+                disabled={draft[0] === kept0 && draft[1] === kept1}
+                onClick={() => patch({ from: draft[0], to: draft[1] >= count - 1 ? null : draft[1] })}
+              >
+                <Icon name="check" />
+                <span>Apply trim</span>
               </button>
-              <button type="button" className="button" disabled={!ready || head < from} onClick={() => patch({ to: head === count - 1 ? null : head })}>
-                End here
-              </button>
-              <button type="button" className="button quiet" disabled={!ready || (from === 0 && to === count - 1)} onClick={() => patch({ from: 0, to: null })}>
+              <button type="button" className="button quiet" disabled={draft[0] === 0 && draft[1] === count - 1} onClick={() => setDraft([0, count - 1])}>
                 Whole picture
               </button>
             </div>
-            <p className="hint">
-              {ready ? `Keeping frames ${from + 1} to ${to + 1} of ${count}, ${seconds(keptDuration)}.` : ''}
-            </p>
+            <p className="hint">{kept0 > 0 || kept1 < count - 1 ? `Trimmed to frames ${kept0 + 1} to ${kept1 + 1}. The other tools use only this part.` : 'Slide the two handles, then Apply. The other tools use only the part you keep.'}</p>
           </>
         )}
 
@@ -585,41 +644,14 @@ export function GifEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                 </button>
               ))}
             </div>
+            {sizeReadout}
             <p className="hint">{ready ? `${outW} × ${outH} px. Smaller GIFs send faster, and chat apps usually want 512 px.` : ''}</p>
           </>
         )}
 
         {tool === 'compress' && ready && picture && (
           <>
-            <SizeReadout
-              readout={{
-                before: record.size,
-                after: result ? result.made.bytes.length : null,
-                busy: result?.key !== editKey,
-                detail: result ? `${result.made.detail}, ${seconds(Math.round(result.made.frames ? keptDuration : 0))}` : undefined,
-                fits: result?.made.fits,
-                progress,
-                estimate,
-                quality: result?.made.quality,
-              }}
-            >
-              <div className="chips compress-compare" role="group" aria-label="Preview">
-                <button type="button" className="chip" aria-pressed={compare === 'before'} onClick={() => setCompare('before')}>
-                  Before
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  aria-pressed={compare === 'after'}
-                  disabled={!result}
-                  onClick={() => {
-                    setCompare('after');
-                  }}
-                >
-                  After
-                </button>
-              </div>
-            </SizeReadout>
+            {sizeReadout}
             <MovingControls value={edit.out} source={picture.kind} onChange={(out) => patch({ out })} />
           </>
         )}

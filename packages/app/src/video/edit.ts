@@ -3,6 +3,7 @@
 // When nothing about the picture changes, its packets are copied over as they are, so it stays sharp and is quick.
 
 import type { Mime } from '@stickerkit/core';
+import { FULL, type Rect } from '../edit';
 
 export type SoundMode = 'keep' | 'mute' | 'replace' | 'mix';
 export type VideoQuality = 'keep' | 'high' | 'balanced' | 'small';
@@ -13,6 +14,8 @@ export interface VideoEdit {
   from: number;
   to: number | null;
   /** Longest side in pixels, never more than the video has. Null keeps the size. */
+  /** The part of each picture kept, as fractions of the whole. */
+  crop: Rect;
   maxSide: number | null;
   quality: VideoQuality;
   format: VideoFormat;
@@ -30,6 +33,7 @@ export interface VideoEdit {
 export const NEUTRAL_VIDEO: VideoEdit = {
   from: 0,
   to: null,
+  crop: FULL,
   maxSide: null,
   quality: 'keep',
   format: 'mp4',
@@ -52,7 +56,9 @@ export const VIDEO_QUALITIES: { id: VideoQuality; label: string; note: string }[
 ];
 
 export const isNeutralVideo = (edit: VideoEdit): boolean =>
-  edit.from === 0 && edit.to === null && edit.maxSide === null && edit.quality === 'keep' && edit.sound.mode === 'keep' && edit.sound.volume === 1;
+  edit.from === 0 && edit.to === null && isFullCrop(edit.crop) && edit.maxSide === null && edit.quality === 'keep' && edit.sound.mode === 'keep' && edit.sound.volume === 1;
+
+export const isFullCrop = (c: Rect) => c.x === 0 && c.y === 0 && c.w === 1 && c.h === 1;
 
 const finite = (value: unknown, fallback: number, low: number, high: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback;
@@ -62,10 +68,14 @@ export function normaliseVideoEdit(raw: unknown): VideoEdit {
   const saved = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const sound = (saved.sound && typeof saved.sound === 'object' ? saved.sound : {}) as Record<string, unknown>;
   const from = finite(saved.from, 0, 0, 3600);
+  const crop = (saved.crop && typeof saved.crop === 'object' ? saved.crop : {}) as Record<string, unknown>;
+  const cx = finite(crop.x, 0, 0, 1);
+  const cy = finite(crop.y, 0, 0, 1);
   const mode = (['keep', 'mute', 'replace', 'mix'] as const).find((m) => m === sound.mode) ?? 'keep';
   return {
     from,
     to: typeof saved.to === 'number' && Number.isFinite(saved.to) && saved.to > from ? Math.min(3600, saved.to) : null,
+    crop: { x: cx, y: cy, w: finite(crop.w, 1, 0.02, 1 - cx), h: finite(crop.h, 1, 0.02, 1 - cy) },
     maxSide: typeof saved.maxSide === 'number' && saved.maxSide >= 16 ? Math.min(4096, Math.round(saved.maxSide)) : null,
     quality: (['keep', 'high', 'balanced', 'small'] as const).find((q) => q === saved.quality) ?? 'keep',
     format: saved.format === 'webm' ? 'webm' : 'mp4',
@@ -107,6 +117,16 @@ export async function readVideo(bytes: Uint8Array, mime: Mime): Promise<VideoFac
   } finally {
     input.dispose();
   }
+}
+
+/** The crop in whole, even pixels of the picture, as video encoders need. */
+export function cropPixels(crop: Rect, width: number, height: number): { left: number; top: number; width: number; height: number } {
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+  const w = Math.min(even(width), even(crop.w * width));
+  const h = Math.min(even(height), even(crop.h * height));
+  const left = Math.min(Math.max(0, Math.round((crop.x * width) / 2) * 2), Math.max(0, Math.floor(width) - w));
+  const top = Math.min(Math.max(0, Math.round((crop.y * height) / 2) * 2), Math.max(0, Math.floor(height) - h));
+  return { left, top, width: w, height: h };
 }
 
 /** The picture size of the result: capped at `maxSide` (never enlarged), and even, as video encoders need. */
@@ -229,12 +249,15 @@ export async function renderVideo({ source, mime, edit, added, onProgress, signa
     const from = Math.min(edit.from, Math.max(0, duration - 0.1));
     const to = Math.max(from + 0.1, endOf(edit, duration));
     const trimmed = from > 0 || to < duration;
-    const [width, height] = videoOutputSize(track.displayWidth, track.displayHeight, edit.maxSide);
-    const resize = width !== Math.round(track.displayWidth) || height !== Math.round(track.displayHeight);
+    const cropped = !isFullCrop(edit.crop) ? cropPixels(edit.crop, track.displayWidth, track.displayHeight) : undefined;
+    const [baseW, baseH] = cropped ? [cropped.width, cropped.height] : [track.displayWidth, track.displayHeight];
+    const [width, height] = videoOutputSize(baseW, baseH, edit.maxSide);
+    const resize = width !== Math.round(baseW) || height !== Math.round(baseH);
     const quality = { keep: mb.QUALITY_MEDIUM, high: mb.QUALITY_HIGH, balanced: mb.QUALITY_MEDIUM, small: mb.QUALITY_LOW }[edit.quality];
-    const recode = resize || edit.quality !== 'keep';
+    const recode = resize || !!cropped || edit.quality !== 'keep';
     const video: import('mediabunny').ConversionVideoOptions = {
       codec: format === 'mp4' ? 'avc' : 'vp9',
+      ...(cropped && { crop: cropped }),
       ...(resize && { width, height, fit: 'contain' as const }),
       ...(recode && { quality }),
     };

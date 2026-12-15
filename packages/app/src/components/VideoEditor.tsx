@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointer, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Library, Undo } from '@stickerkit/core';
-import { editedName } from '../edit';
+import { ASPECTS, FULL, dragCorner, editedName, largestRect, panRect, type Corner, type Rect } from '../edit';
 import { useLeave, useObjectUrl } from '../hooks';
 import {
   NEUTRAL_VIDEO,
   VIDEO_QUALITIES,
   VIDEO_SIZES,
   endOf,
+  isFullCrop,
   isNeutralVideo,
   normaliseVideoEdit,
   readVideo,
@@ -20,12 +21,14 @@ import {
 } from '../video/edit';
 import { Icon, type IconName } from './Icon';
 import { Slider, SizeReadout } from './CompressPanel';
+import { RangeScrubber } from './RangeScrubber';
 
-type Tool = 'sound' | 'trim' | 'size';
+type Tool = 'sound' | 'trim' | 'crop' | 'size';
 
 const TOOLS: { id: Tool; label: string; icon: IconName }[] = [
   { id: 'sound', label: 'Sound', icon: 'sound' },
   { id: 'trim', label: 'Trim', icon: 'clock' },
+  { id: 'crop', label: 'Crop', icon: 'crop' },
   { id: 'size', label: 'Size', icon: 'size' },
 ];
 
@@ -61,6 +64,14 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   const [result, setResult] = useState<{ key: string; made: Rendered }>();
   const [working, setWorking] = useState(false);
   const [compare, setCompare] = useState<'before' | 'after'>('before');
+  /** The trim handles while Trim is open. They only become the video's trim when applied. */
+  const [draft, setDraft] = useState<[number, number]>([0, 0]);
+  const [ratio, setRatio] = useState<number | null>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  const stage = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  /** Where in the kept part the picture was when Before/After was switched, so the other one carries on from there. */
+  const carry = useRef<number | null>(null);
   const started = useRef<VideoEdit>(NEUTRAL_VIDEO);
   const video = useRef<HTMLVideoElement>(null);
   const cancel = useRef<AbortController | undefined>(undefined);
@@ -81,6 +92,7 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         setSupport(can);
         setEdit(opened);
         setHead(opened.from);
+        setDraft([opened.from, opened.to ?? read.duration]);
       } catch {
         if (live) setProblem('This video can’t be opened for editing here.');
       }
@@ -107,8 +119,12 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
 
   // -------- Preview. The picture plays inside the kept part; the sound is mixed live the way it will be saved.
   const duration = facts?.duration ?? 0;
-  const from = Math.min(edit.from, duration);
-  const to = endOf(edit, duration);
+  const trimming = tool === 'trim';
+  const kept0 = Math.min(edit.from, duration);
+  const kept1 = endOf(edit, duration);
+  // Trim shows the whole video with its handles; every other tool works on the part that was kept.
+  const from = trimming ? Math.min(draft[0], duration) : kept0;
+  const to = trimming ? Math.min(draft[1], duration) : kept1;
   const originalUrl = useObjectUrl(original, record?.mime ?? 'video/mp4');
   const afterUrl = useObjectUrl(result?.key === key ? result.made.bytes : undefined, result?.made.mime ?? 'video/mp4');
   const url = compare === 'after' && afterUrl ? afterUrl : originalUrl;
@@ -174,6 +190,51 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     }
   }, [playing, url]);
 
+  // -------- Crop. The video keeps playing while the box moves, so the crop is judged on the moving picture.
+  const cropping = tool === 'crop';
+  useLayoutEffect(() => {
+    const node = stage.current;
+    if (!node) return;
+    const watcher = new ResizeObserver(([entry]) => entry && setRoom({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, [facts]);
+  /** The part of the picture drawn: all of it while cropping, otherwise the crop. */
+  const shown: Rect = cropping ? FULL : edit.crop;
+  const view = (() => {
+    if (!facts || !room.w || !room.h) return { w: 0, h: 0 };
+    const [w, h] = [facts.width * shown.w, facts.height * shown.h];
+    const scale = Math.min(room.w / w, room.h / h);
+    return { w: Math.floor(w * scale), h: Math.floor(h * scale) };
+  })();
+  const drag = useRef<{ kind: 'move' | Corner; origin: Rect; x: number; y: number; w: number; h: number } | null>(null);
+  const point = (event: ReactPointer) => {
+    const box = frame.current!.getBoundingClientRect();
+    return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+  };
+  const begin = (kind: 'move' | Corner) => (event: ReactPointer) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const box = frame.current!.getBoundingClientRect();
+    drag.current = { kind, origin: edit.crop, x: event.clientX, y: event.clientY, w: box.width, h: box.height };
+  };
+  const track = (event: ReactPointer) => {
+    const active = drag.current;
+    if (!active || !facts) return;
+    if (active.kind === 'move') patch({ crop: panRect(active.origin, event.clientX - active.x, event.clientY - active.y, active.w, active.h, false) });
+    else {
+      const now = point(event);
+      patch({ crop: dragCorner(active.origin, active.kind, { x: Math.min(1, Math.max(0, now.x)), y: Math.min(1, Math.max(0, now.y)) }, facts.width, facts.height, ratio) });
+    }
+  };
+  const release = () => {
+    drag.current = null;
+  };
+  const chooseRatio = (next: number | null) => {
+    setRatio(next);
+    if (facts) patch({ crop: largestRect(next, facts.width, facts.height) });
+  };
+
   const tick = () => {
     const element = video.current;
     if (!element) return;
@@ -182,6 +243,11 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
       element.currentTime = from;
       syncSide();
     }
+  };
+  /** The picture jumps to the handle being slid, and keeps playing from there if it was playing. */
+  const seek = (second: number) => {
+    setHead(second);
+    if (video.current) video.current.currentTime = second;
   };
   const scrub = (second: number) => {
     setPlaying(false);
@@ -221,19 +287,35 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
     return made;
   };
 
+  /** Before and After play the same moment: the other one picks up where this one is. */
+  const switchTo = (next: 'before' | 'after') => {
+    if (next === compare) return;
+    carry.current = Math.max(0, previewingResult ? head : head - from);
+    setCompare(next);
+  };
+
   const check = async () => {
     if (!original || !record) return;
     setWorking(true);
     setProblem('');
     try {
       await make();
-      setCompare('after');
     } catch (error) {
       if ((error as Error).name !== 'AbortError') setProblem((error as Error).message);
     } finally {
       setWorking(false);
     }
   };
+
+  // In Size the finished video is made for real a moment after the last change, so Before and After are always ready to compare.
+  useEffect(() => {
+    if (tool !== 'size' || !facts || !original || !support || (!support.mp4 && !support.webm) || result?.key === key) return;
+    const timer = setTimeout(() => void check(), 700);
+    return () => {
+      clearTimeout(timer);
+      cancel.current?.abort();
+    };
+  }, [tool, key, facts, original, support]);
 
   const save = async (asCopy: boolean) => {
     if (!record || !original) return;
@@ -270,7 +352,7 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
   if (!record || record.deletedAt !== null) return null;
 
   const ready = !!facts && !!original && !!support;
-  const [outW, outH] = facts ? videoOutputSize(facts.width, facts.height, edit.maxSide) : [0, 0];
+  const [outW, outH] = facts ? videoOutputSize(facts.width * edit.crop.w, facts.height * edit.crop.h, edit.maxSide) : [0, 0];
   const noEncoder = !!support && !support.mp4 && !support.webm;
   const soundLabel = !facts?.hasAudio && mode !== 'replace' && mode !== 'mix' ? 'No sound' : mode === 'mute' ? 'Sound removed' : mode === 'replace' ? 'New sound' : mode === 'mix' ? 'Sound mixed' : 'Original sound';
 
@@ -304,6 +386,8 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               disabled={!ready || saving || (isNeutralVideo(edit) && !record.source)}
               onClick={() => {
                 setEdit(NEUTRAL_VIDEO);
+                setDraft([0, duration]);
+                setRatio(null);
                 setAdded(undefined);
                 setResult(undefined);
                 setCompare('before');
@@ -319,15 +403,21 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         )}
       </header>
 
-      <div className="stage">
+      <div className="stage" ref={stage}>
         {problem && !ready && <p className="error stage-message">{problem}</p>}
         {!ready && !problem && <p className="stage-message">Opening…</p>}
         {ready && (
           <div className="stage-picture video-stage">
+            <div
+              className="video-frame"
+              ref={frame}
+              style={view.w ? { width: view.w, height: view.h } : undefined}
+            >
             <video
               ref={video}
               key={url}
               src={url}
+              style={previewingResult || !view.w ? undefined : { position: 'absolute', width: view.w / shown.w, height: view.h / shown.h, left: (-shown.x * view.w) / shown.w, top: (-shown.y * view.h) / shown.h, objectFit: 'fill' }}
               playsInline
               loop={previewingResult}
               preload="auto"
@@ -335,7 +425,11 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               onClick={() => setPlaying((p) => !p)}
               onTimeUpdate={tick}
               onLoadedData={() => {
-                if (video.current && !previewingResult) video.current.currentTime = from;
+                const element = video.current;
+                if (!element) return;
+                const into = carry.current ?? 0;
+                carry.current = null;
+                element.currentTime = previewingResult ? into : from + into;
               }}
               onSeeked={syncSide}
               onEnded={() => {
@@ -346,6 +440,35 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
               }}
               onError={() => setProblem('This browser can’t play this video, so it can’t show a preview.')}
             />
+            {cropping && (
+              <div className="crop" aria-label="Crop area">
+                <div
+                  className="crop-box"
+                  style={{ left: `${edit.crop.x * 100}%`, top: `${edit.crop.y * 100}%`, width: `${edit.crop.w * 100}%`, height: `${edit.crop.h * 100}%` }}
+                  onPointerDown={begin('move')}
+                  onPointerMove={track}
+                  onPointerUp={release}
+                  onPointerCancel={release}
+                >
+                  {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                    <span
+                      key={corner}
+                      className={`crop-handle ${corner}`}
+                      role="slider"
+                      aria-label={`Resize from the ${corner === 'nw' ? 'top left' : corner === 'ne' ? 'top right' : corner === 'sw' ? 'bottom left' : 'bottom right'}`}
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                        begin(corner)(event);
+                      }}
+                      onPointerMove={track}
+                      onPointerUp={release}
+                      onPointerCancel={release}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+            </div>
             <span className="video-badge" aria-hidden="true">
               <Icon name={mode === 'mute' || (!facts.hasAudio && mode === 'keep') ? 'mute' : 'sound'} />
             </span>
@@ -359,12 +482,28 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
             <button type="button" className="icon-button" aria-label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying((p) => !p)}>
               <Icon name={playing ? 'pause' : 'play'} />
             </button>
-            <div className="timeline-track">
-              {tool === 'trim' && <span className="timeline-kept" style={{ left: `${(from / duration) * 100}%`, right: `${100 - (to / duration) * 100}%` }} />}
-              <input type="range" min={0} max={duration} step={0.05} value={Math.min(head, duration)} aria-label="Position" onChange={(e) => scrub(Number(e.target.value))} />
-            </div>
+            {trimming ? (
+              <RangeScrubber
+                min={0}
+                max={Math.max(0.1, duration)}
+                step={0.05}
+                start={draft[0]}
+                end={Math.min(draft[1], duration)}
+                head={head}
+                gap={0.1}
+                startLabel="Start of the part to keep"
+                endLabel="End of the part to keep"
+                format={seconds}
+                onChange={(a, b) => setDraft([a, b])}
+                onHandle={(_which, value) => seek(value)}
+              />
+            ) : (
+              <div className="timeline-track">
+                <input type="range" min={kept0} max={Math.max(kept0 + 0.05, kept1)} step={0.05} value={Math.min(Math.max(head, kept0), kept1)} aria-label="Position" onChange={(e) => scrub(Number(e.target.value))} />
+              </div>
+            )}
             <span className="timeline-count">
-              {seconds(head)} / {seconds(duration)}
+              {trimming ? `${seconds(head)} / ${seconds(duration)}` : `${seconds(Math.max(0, head - kept0))} / ${seconds(kept1 - kept0)}`}
             </span>
           </div>
         )}
@@ -415,18 +554,43 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
 
         {tool === 'trim' && ready && (
           <>
+            <div className="trim-readout">
+              <span>{`${seconds(draft[0])} to ${seconds(Math.min(draft[1], duration))} of ${seconds(duration)}`}</span>
+              <span>{seconds(Math.min(draft[1], duration) - draft[0])} long</span>
+            </div>
             <div className="tools-row">
-              <button type="button" className="button" disabled={head >= to} onClick={() => patch({ from: Math.round(head * 100) / 100 })}>
-                Start here
+              <button
+                type="button"
+                className="button primary"
+                disabled={Math.abs(draft[0] - kept0) < 0.001 && Math.abs(Math.min(draft[1], duration) - kept1) < 0.001}
+                onClick={() => patch({ from: Math.round(draft[0] * 100) / 100, to: draft[1] >= duration - 0.05 ? null : Math.round(draft[1] * 100) / 100 })}
+              >
+                <Icon name="check" />
+                <span>Apply trim</span>
               </button>
-              <button type="button" className="button" disabled={head <= from} onClick={() => patch({ to: head >= duration - 0.05 ? null : Math.round(head * 100) / 100 })}>
-                End here
-              </button>
-              <button type="button" className="button quiet" disabled={edit.from === 0 && edit.to === null} onClick={() => patch({ from: 0, to: null })}>
+              <button type="button" className="button quiet" disabled={draft[0] === 0 && draft[1] >= duration} onClick={() => setDraft([0, duration])}>
                 Whole video
               </button>
             </div>
-            <p className="hint">{`Keeping ${seconds(from)} to ${seconds(to)} of ${seconds(duration)}, ${seconds(to - from)} long.`}</p>
+            <p className="hint">{kept0 > 0 || kept1 < duration ? `Trimmed to ${seconds(kept0)} to ${seconds(kept1)}. The other tools use only this part.` : 'Slide the two handles, then Apply. The other tools use only the part you keep.'}</p>
+          </>
+        )}
+
+        {tool === 'crop' && ready && (
+          <>
+            <div className="chips" role="group" aria-label="Crop shape">
+              {ASPECTS.map((aspect) => (
+                <button key={aspect.label} type="button" className="chip" aria-pressed={ratio === aspect.ratio} onClick={() => chooseRatio(aspect.ratio)}>
+                  {aspect.label}
+                </button>
+              ))}
+              <button type="button" className="chip" disabled={isFullCrop(edit.crop)} onClick={() => chooseRatio(null)}>
+                Whole picture
+              </button>
+            </div>
+            <p className="hint">
+              {isFullCrop(edit.crop) ? 'Drag the corners or the box. The video keeps playing so you can see what stays in.' : `Keeping ${Math.round(edit.crop.w * facts.width)} × ${Math.round(edit.crop.h * facts.height)} px.`}
+            </p>
           </>
         )}
 
@@ -462,17 +626,14 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                 after: result?.key === key ? result.made.bytes.length : null,
                 busy: working,
                 progress,
-                detail: result?.key === key ? `${result.made.ext.toUpperCase()}, ${outW} × ${outH} px, ${seconds(to - from)}` : `${outW} × ${outH} px, ${seconds(to - from)}. Check the size to see the real result.`,
+                detail: result?.key === key ? `${result.made.ext.toUpperCase()}, ${outW} × ${outH} px, ${seconds(to - from)}` : `${outW} × ${outH} px, ${seconds(to - from)}. Making the real result…`,
               }}
             >
               <div className="chips compress-compare" role="group" aria-label="Preview">
-                <button type="button" className="chip" disabled={working} onClick={() => void check()}>
-                  {result?.key === key ? 'Checked' : 'Check size'}
-                </button>
-                <button type="button" className="chip" aria-pressed={compare === 'before'} onClick={() => setCompare('before')}>
+                <button type="button" className="chip" aria-pressed={!previewingResult} onClick={() => switchTo('before')}>
                   Before
                 </button>
-                <button type="button" className="chip" aria-pressed={compare === 'after'} disabled={!afterUrl} onClick={() => setCompare('after')}>
+                <button type="button" className="chip" aria-pressed={previewingResult} disabled={!afterUrl} onClick={() => switchTo('after')}>
                   After
                 </button>
               </div>
@@ -504,6 +665,8 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
             onClick={() => {
               setTool(item.id);
               if (item.id !== 'size') setCompare('before');
+              if (item.id === 'trim') setDraft([kept0, kept1]);
+              else if (head < kept0 || head > kept1) seek(kept0);
             }}
           >
             <Icon name={item.icon} />

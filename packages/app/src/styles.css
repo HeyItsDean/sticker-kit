@@ -4452,3 +4452,87 @@ input,
     animation: rise var(--smooth) var(--ease);
   }
 }
+
+/* Two-handle trim scrubber: slide the start and the end of the part to keep. */
+.range-scrubber {
+  position: relative;
+  flex: 1;
+  height: 44px;
+  margin: 0 14px;
+  touch-action: none;
+}
+.range-rail,
+.range-kept {
+  position: absolute;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.range-rail {
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.range-kept {
+  background: var(--cut);
+}
+.range-head {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 22px;
+  transform: translate(-1px, -50%);
+  background: var(--ink);
+  border-radius: 1px;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+}
+/* A hand's-width to grab, drawn as a rounded grip. */
+.range-handle {
+  position: absolute;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.range-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border-radius: 6px;
+  background: var(--cut);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.range-handle:focus-visible::after {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.trim-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The video's own box: sized to the part that is shown, so the crop box sits right on the picture. */
+.video-frame {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  max-width: 100%;
+  max-height: 100%;
+}
+.video-frame video {
+  display: block;
+}
