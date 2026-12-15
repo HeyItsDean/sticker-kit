@@ -1,6 +1,6 @@
 import { lazy, Suspense, type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
+import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type CollectionSummary, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { EMOTICON_IDEAS, EMOTICON_STYLE, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
 import { InstallDialog } from './components/InstallDialog';
@@ -20,6 +20,9 @@ import { Inspector } from './components/Inspector';
 import { ExportSheet } from './components/ExportSheet';
 import { ShrinkSheet } from './components/ShrinkSheet';
 import { Sheet } from './components/Sheet';
+import { ContextMenu, type MenuItem } from './components/ContextMenu';
+import { HoldButton } from './components/HoldButton';
+import type { Point } from './components/useHold';
 import { DRAG_TYPE, Tile } from './components/Tile';
 import { VIEW_MODES, VIEW_MODE_INFO, densityClass, type ViewMode } from './viewMode';
 import { MOVES, nextTile, type Move } from './gridKeys';
@@ -135,6 +138,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   // Only platforms that have packs and that the person turned on in Share settings.
   const packPlatforms = shownPlatforms(shareChoice).filter((p) => p.pack);
   const [styling, setStyling] = useState(false);
+  /** The quick action menu, opened by holding down or right-clicking a sticker or a collection. */
+  const [quick, setQuick] = useState<{ at: Point; sticker?: Sticker; collection?: CollectionSummary } | null>(null);
+  /** Stickers the quick menu is acting on when it opens Add to collection. */
+  const [quickIds, setQuickIds] = useState<string[] | null>(null);
   const [reordering, setReordering] = useState(false);
   // The one sticker the Tab key stops at; the arrow keys go from there.
   const [rover, setRover] = useState<string | null>(null);
@@ -604,6 +611,50 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     notify(ids.length === 1 ? 'Deleted 1 sticker.' : `Deleted ${ids.length} stickers.`, undo);
   };
 
+  const deleteCollection = async (target: CollectionSummary) => {
+    const undo = await lib.removeCollection(target.id);
+    if (view.type === 'collection' && view.id === target.id) show({ type: 'collections', kind: kindOf(target) });
+    notify(`Deleted the collection “${target.name}”. Anything only in it moved to “${HOME_NAME[kindOf(target)]}”.`, undo);
+  };
+
+  /** Opens a collection, then the sheet that works on the collection being shown. */
+  const openThen = (target: CollectionSummary, then: () => void) => {
+    show({ type: 'collection', id: target.id });
+    then();
+  };
+
+  const stickerMenu = (sticker: Sticker): MenuItem[] => {
+    const items: MenuItem[] = [
+      { label: 'Open', icon: 'eye', onSelect: () => setOpenId(sticker.id) },
+      { label: sticker.text ? 'Copy text' : 'Copy', icon: 'copy', onSelect: () => void quickCopy(sticker) },
+      { label: sticker.favorite ? 'Remove from favourites' : 'Favourite', icon: 'heart', onSelect: () => void lib.setFavorite([sticker.id], !sticker.favorite).then(() => notify(sticker.favorite ? 'Removed from favourites.' : 'Added to favourites.')) },
+    ];
+    if (sticker.text) items.push({ label: 'Make a sticker', icon: 'stickers', onSelect: () => void makeSticker(sticker) });
+    else items.push({ label: 'Edit', icon: 'edit', onSelect: () => { setOpenId(null); setEditId(sticker.id); } });
+    items.push({ label: 'Add to collection', icon: 'folderPlus', onSelect: () => { setQuickIds([sticker.id]); setDialog('add-to'); } });
+    if (view.type === 'collection' && collection) {
+      items.push({
+        label: 'Remove from collection',
+        icon: 'folderMinus',
+        onSelect: () => void lib.removeFromCollection(collection.id, [sticker.id]).then((undo) => notify(`Removed from “${collection.name}”.`, undo)),
+      });
+    }
+    if (!sticker.text) items.push({ label: 'Export for apps…', icon: 'share', onSelect: () => setExportIds([sticker.id]) });
+    items.push({ label: 'Select', icon: 'check', onSelect: () => setSelected(new Set([sticker.id])), divider: true });
+    items.push({ label: 'Delete', icon: 'trash', danger: true, onSelect: () => void remove([sticker.id]) });
+    return items;
+  };
+
+  const collectionMenu = (target: CollectionSummary): MenuItem[] => [
+    { label: 'Open', icon: 'folder', onSelect: () => show({ type: 'collection', id: target.id }) },
+    { label: 'Rename', icon: 'edit', onSelect: () => openThen(target, () => setDialog('rename-collection')) },
+    { label: 'Share as a ZIP', icon: 'download', onSelect: () => void shareCollections([target.id]) },
+    ...(packPlatforms.length > 0 ? [{ label: 'Add pack to…', icon: 'folderPlus' as IconName, onSelect: () => openThen(target, () => setDialog('pack-to')) }] : []),
+    { label: 'Export for apps…', icon: 'share', onSelect: () => void exportPackOf([target.id]) },
+    { label: 'Outline for all stickers', icon: 'outline', onSelect: () => openThen(target, () => setStyling(true)) },
+    { label: 'Delete collection', icon: 'trash', danger: true, divider: true, onSelect: () => void deleteCollection(target) },
+  ];
+
   const backUp = async () => {
     setProgress('Backing up');
     try {
@@ -734,15 +785,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 .filter((item) => kindOf(item) === kind)
                 .map((item) => (
                   <li key={item.id}>
-                    <button
-                      type="button"
+                    <HoldButton
                       aria-current={collection?.id === item.id || undefined}
                       onClick={() => show({ type: 'collection', id: item.id })}
+                      onHold={(at) => setQuick({ at, collection: item })}
                     >
                       <Icon name="folder" />
                       <span className="label">{item.name}</span>
                       <span className="count">{item.count}</span>
-                    </button>
+                    </HoldButton>
                   </li>
                 ))}
             </ul>
@@ -970,6 +1021,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Sheet>
       )}
 
+      {quick && (
+        <ContextMenu
+          title={quick.sticker?.name ?? quick.collection?.name ?? ''}
+          at={quick.at}
+          items={quick.sticker ? stickerMenu(quick.sticker) : quick.collection ? collectionMenu(quick.collection) : []}
+          onClose={() => setQuick(null)}
+        />
+      )}
+
       {dialog === 'pack-to' && collection && (
         <Sheet label="Add pack to" kind="menu" closeOnPress onClose={() => setDialog(null)}>
           {packPlatforms.map((p) => (
@@ -1033,11 +1093,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <hr />
           <button
             type="button"
-            onClick={async () => {
-              const undo = await lib.removeCollection(collection.id);
-              show({ type: 'collections', kind: kindOf(collection) });
-              notify(`Deleted the collection “${collection.name}”. Anything only in it moved to “${HOME_NAME[kindOf(collection)]}”.`, undo);
-            }}
+            onClick={() => void deleteCollection(collection)}
           >
             <Icon name="trash" />
             Delete collection
@@ -1245,6 +1301,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               preview={preview}
               shuffle={shuffle}
               onOpen={(id) => show({ type: 'collection', id })}
+              onMenu={(id, at) => {
+                const found = collections.find((c) => c.id === id);
+                if (found) setQuick({ at, collection: found });
+              }}
             />
           )
         ) : (
@@ -1309,7 +1369,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                   onFocused={() => setRover(sticker.id)}
                   onPress={() => press(sticker)}
                   onSend={() => void quickSend(sticker)}
-                  onLongPress={() => void quickCopy(sticker)}
+                  onLongPress={(at) => setQuick({ at, sticker })}
                   onNativeDrag={platform.startDrag ? () => void dragOut(sticker) : undefined}
                   onDragged={() => void lib.markUsed(sticker.id)}
                   sortable={
@@ -1557,12 +1617,16 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         <Dialog
           title="Add to collection"
           submitLabel="Add"
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            setDialog(null);
+            setQuickIds(null);
+          }}
           onSubmit={async (data) => {
             const name = String(data.get('name') ?? '').trim();
             const id = name ? (await lib.createCollection(name)).id : String(data.get('collection') ?? '');
             if (!id) throw new Error('Choose a collection or name a new one');
-            await lib.addToCollection(id, chosen);
+            await lib.addToCollection(id, quickIds ?? chosen);
+            setQuickIds(null);
             setSelected(null);
             notify('Added to the collection.');
           }}

@@ -4557,3 +4557,95 @@ input,
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
+
+/* Quick action menu: opens where something was held down or right-clicked. */
+.menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 61;
+  width: min(248px, calc(100vw - var(--s4)));
+  max-height: calc(100vh - var(--s4));
+  overflow-y: auto;
+  padding: var(--s2);
+  border-radius: var(--r-md);
+  background: var(--sheet);
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--line);
+  animation: context-in 0.12s ease-out;
+  transform-origin: top left;
+}
+
+.context-title {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-menu hr {
+  margin: var(--s1) var(--s2);
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.context-menu button[role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--hit);
+  padding: 0 var(--s3);
+  border-radius: var(--r-sm);
+  text-align: left;
+}
+
+.context-menu button[role='menuitem'] .icon {
+  color: var(--muted);
+}
+
+.context-menu button[role='menuitem'].danger,
+.context-menu button[role='menuitem'].danger .icon {
+  color: var(--danger);
+}
+
+.context-menu button[role='menuitem']:focus-visible {
+  background: var(--sunken);
+}
+
+@media (pointer: coarse) {
+  .context-menu button[role='menuitem'] {
+    min-height: var(--bar);
+  }
+}
+
+@media (hover: hover) {
+  .context-menu button[role='menuitem']:hover {
+    background: var(--sunken);
+  }
+}
+
+@keyframes context-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .context-menu {
+    animation: none;
+  }
+}
+
+.sidebar li button,
+.tile,
+.folder {
+  -webkit-touch-callout: none;
+}

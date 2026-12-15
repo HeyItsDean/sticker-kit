@@ -124,11 +124,13 @@ with sync_playwright() as p:
     touch("touchStart", cx, cy)
     page.wait_for_timeout(800)
     touch("touchEnd", cx, cy)
+    expect(page.get_by_role("menu")).to_be_visible()
+    page.get_by_role("menuitem", name="Copy", exact=True).click()
     expect(page.locator(".toast").get_by_text("Copied")).to_be_visible()
     kinds = page.evaluate("async () => (await navigator.clipboard.read()).flatMap(i => [...i.types])")
     assert "image/png" in kinds, kinds
     expect(page.locator(".inspector")).to_have_count(0)
-    print("ok   holding a sticker copies it and does not open it")
+    print("ok   holding a sticker opens its menu, Copy copies it, and it is not opened")
 
     page.wait_for_timeout(500)
     touch("touchStart", cx, cy)

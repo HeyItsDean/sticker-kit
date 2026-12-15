@@ -1,16 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboard, type PointerEvent as ReactPointer } from 'react';
+import { useEffect, useState, type CSSProperties, type KeyboardEvent as ReactKeyboard, type PointerEvent as ReactPointer } from 'react';
 import type { Library, Sticker } from '@stickerkit/core';
 import { useNear, useObjectUrl, usePageVisible, usePlaySlot } from '../hooks';
 import { useReducedMotion } from '../settings';
 import { ownPicture, restingPicture, type Resting } from '../thumbCache';
 import { safeFileName } from '../platform';
 import { Icon } from './Icon';
+import { useHold, type Point } from './useHold';
 
 export const DRAG_TYPE = 'application/x-stickerkit';
 
-/** How long a finger rests on a sticker before it counts as a long press. */
-export const LONG_PRESS_MS = 450;
-const MOVED = 10;
 
 export type Layout = 'grid' | 'list';
 
@@ -36,8 +34,8 @@ interface Props {
   onFocused?(): void;
   onPress(): void;
   onSend(): void;
-  /** Held down: copies the sticker. Not offered while selecting or reordering. */
-  onLongPress?(): void;
+  /** Held down or right-clicked: opens the quick action menu. Not offered while selecting or reordering. */
+  onLongPress?(at: Point): void;
   onNativeDrag?(): void;
   onDragged(): void;
   sortable?: Sortable;
@@ -58,7 +56,6 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
   const [rest, setRest] = useState<Resting>();
   const [original, setOriginal] = useState<Uint8Array>();
   const [active, setActive] = useState(false);
-  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number; fired: boolean; touch: boolean } | null>(null);
 
   const isVideo = sticker.mime.startsWith('video/');
   // Videos only play when pointed at: decoding many at once would slow the grid.
@@ -97,29 +94,7 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
   const originalUrl = useObjectUrl(original, sticker.mime);
   const picture = originalUrl && (playing || !sticker.animated) ? originalUrl : restUrl;
 
-  const cancelHold = () => {
-    if (hold.current) clearTimeout(hold.current.timer);
-  };
-  const startHold = (event: ReactPointer) => {
-    if (!onLongPress || selecting || sortable || (event.pointerType === 'mouse' && event.button !== 0)) return;
-    cancelHold();
-    hold.current = {
-      x: event.clientX,
-      y: event.clientY,
-      fired: false,
-      touch: event.pointerType !== 'mouse',
-      timer: setTimeout(() => {
-        if (!hold.current) return;
-        hold.current.fired = true;
-        navigator.vibrate?.(12);
-        onLongPress();
-      }, LONG_PRESS_MS),
-    };
-  };
-  const watchHold = (event: ReactPointer) => {
-    const start = hold.current;
-    if (start && !start.fired && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVED) cancelHold();
-  };
+  const { props: hold, cancel: cancelHold } = useHold((at) => onLongPress?.(at), !!onLongPress && !selecting && !sortable);
 
   const content = (
     <>
@@ -174,32 +149,24 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
       aria-roledescription={sortable ? 'sortable' : undefined}
       aria-description={sortable ? 'Drag to move it, or use the arrow keys' : undefined}
       title={sticker.name}
-      onClick={(event) => {
-        // The press that ended in a copy is not also a tap.
-        if (hold.current?.fired) {
-          hold.current.fired = false;
-          event.preventDefault();
-          return;
-        }
+      onClick={() => {
         if (!sortable) onPress();
       }}
       onDoubleClick={() => !selecting && !sortable && onSend()}
-      onContextMenu={(event) => {
-        // Touch screens open their own menu on a long press. Copying is what that press is for here.
-        if (hold.current?.touch || hold.current?.fired) event.preventDefault();
-      }}
+      onContextMenu={hold.onContextMenu}
+      onClickCapture={hold.onClickCapture}
       onPointerDown={(event) => {
         sortable?.onPointerDown(event);
-        startHold(event);
+        hold.onPointerDown(event);
       }}
-      onPointerMove={watchHold}
-      onPointerUp={cancelHold}
-      onPointerCancel={cancelHold}
+      onPointerMove={hold.onPointerMove}
+      onPointerUp={hold.onPointerUp}
+      onPointerCancel={hold.onPointerCancel}
       onKeyDown={sortable?.onKeyDown}
       onPointerEnter={(e) => e.pointerType !== 'touch' && setActive(true)}
       onPointerLeave={() => {
         setActive(false);
-        cancelHold();
+        hold.onPointerLeave();
       }}
       tabIndex={tabbable ? 0 : -1}
       onFocus={() => {

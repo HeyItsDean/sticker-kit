@@ -1,0 +1,121 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon, type IconName } from './Icon';
+import type { Point } from './useHold';
+
+export interface MenuItem {
+  label: string;
+  icon: IconName;
+  onSelect(): void;
+  danger?: boolean;
+  /** A line is drawn above this item. */
+  divider?: boolean;
+}
+
+interface Props {
+  title: string;
+  at: Point;
+  items: MenuItem[];
+  onClose(): void;
+}
+
+/** A small menu of actions that opens where something was held down or right-clicked. */
+export function ContextMenu({ title, at, items, onClose: close }: Props) {
+  // The caller passes a new function on every render, so the listeners below keep the latest one.
+  const latest = useRef(close);
+  latest.current = close;
+  const onClose = useRef(() => latest.current()).current;
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<CSSProperties>({ left: at.x, top: at.y, visibility: 'hidden' });
+  const returnTo = useRef<Element | null>(document.activeElement);
+
+  // Keeps the whole menu on screen: it opens below and to the right of the press, or flips to the other side.
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node) return;
+    const gap = 8;
+    const w = node.offsetWidth;
+    const h = node.offsetHeight;
+    const left = Math.max(gap, Math.min(at.x, innerWidth - w - gap));
+    const top = at.y + h + gap > innerHeight ? Math.max(gap, at.y - h) : at.y;
+    setPlace({ left, top, visibility: 'visible' });
+  }, [at.x, at.y]);
+
+  // A hidden element can't take focus, so the first item is focused once the menu is shown.
+  useEffect(() => {
+    if (place.visibility === 'visible') box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+  }, [place.visibility]);
+
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    addEventListener('keydown', escape);
+    return () => removeEventListener('keydown', escape);
+  }, [onClose]);
+
+  useEffect(() => {
+    const back = returnTo.current as HTMLElement | null;
+    const away = () => onClose();
+    // Scrolling or resizing moves what the menu was pointing at.
+    addEventListener('resize', away);
+    addEventListener('scroll', away, true);
+    return () => {
+      removeEventListener('resize', away);
+      removeEventListener('scroll', away, true);
+      back?.focus?.({ preventScroll: true });
+    };
+  }, [onClose]);
+
+  const key = (event: React.KeyboardEvent) => {
+    const buttons = Array.from(box.current!.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const now = buttons.indexOf(document.activeElement as HTMLElement);
+    const go = (to: number) => {
+      event.preventDefault();
+      buttons[(to + buttons.length) % buttons.length]?.focus();
+    };
+    if (event.key === 'ArrowDown') go(now + 1);
+    else if (event.key === 'ArrowUp') go(now - 1);
+    else if (event.key === 'Home') go(0);
+    else if (event.key === 'End') go(buttons.length - 1);
+    else if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      onClose();
+    }
+  };
+
+  return createPortal(
+    <>
+      <div
+        className="menu-scrim"
+        onPointerDown={onClose}
+        onMouseDown={(event) => event.preventDefault()}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onClose();
+        }}
+      />
+      <div ref={box} className="context-menu" role="menu" aria-label={title} style={place} onKeyDown={key}>
+        <p className="context-title" aria-hidden="true">
+          {title}
+        </p>
+        {items.map((item) => (
+          <div key={item.label} role="none">
+            {item.divider && <hr />}
+            <button
+              type="button"
+              role="menuitem"
+              className={item.danger ? 'danger' : undefined}
+              onClick={() => {
+                onClose();
+                item.onSelect();
+              }}
+            >
+              <Icon name={item.icon} />
+              {item.label}
+            </button>
+          </div>
+        ))}
+      </div>
+    </>,
+    document.body,
+  );
+}
