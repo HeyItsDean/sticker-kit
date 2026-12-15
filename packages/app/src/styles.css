@@ -4684,3 +4684,14 @@ html.holding * {
   border-color: var(--danger);
   color: #fff;
 }
+
+.smart-model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-bottom: var(--s4);
+}
+
+.smart-model .hint {
+  margin: 0;
+}
