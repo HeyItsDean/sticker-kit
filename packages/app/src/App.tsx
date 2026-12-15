@@ -26,7 +26,8 @@ import { MOVES, nextTile, type Move } from './gridKeys';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
 import { buildPack, emitPackOpened, packOpenedDetail, type Pack, type PackSource } from './packs/opening';
-import { getPackOpening, outgoing, useMotionSetting, usePreviewSetting, useShuffle } from './settings';
+import { getPackOpening, outgoing, useMotionSetting, usePreviewSetting, useShareSetting, useShuffle } from './settings';
+import { buttonLabel, shownPlatforms } from './shareTargets';
 import { previewCapacity } from './collectionPreview';
 import { qualityOf } from './compress/qaClient';
 import { useTheme } from './useTheme';
@@ -63,7 +64,7 @@ interface Toast {
 // Loaded only the first time a pack is opened, so the animation costs nothing until then.
 const PackOpening = lazy(() => import('./components/PackOpening'));
 
-type OpenDialog = 'whatsapp' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | null;
+type OpenDialog = 'whatsapp' | 'pack-to' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections'; kind: Category } | { type: 'journey' };
@@ -129,6 +130,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [opening, setOpening] = useState<{ pack: Pack; preview: boolean } | null>(null);
   const [menu, setMenu] = useState(false);
   const [options, setOptions] = useState(false);
+  const [shareChoice] = useShareSetting();
+  // Only platforms that have packs and that the person turned on in Share settings.
+  const packPlatforms = shownPlatforms(shareChoice).filter((p) => p.pack && (p.id !== 'whatsapp' || platform.whatsapp));
   const [styling, setStyling] = useState(false);
   const [reordering, setReordering] = useState(false);
   // The one sticker the Tab key stops at; the arrow keys go from there.
@@ -965,6 +969,17 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Sheet>
       )}
 
+      {dialog === 'pack-to' && collection && (
+        <Sheet label="Add pack to" kind="menu" closeOnPress onClose={() => setDialog(null)}>
+          {packPlatforms.map((p) => (
+            <button key={p.id} type="button" onClick={() => (p.id === 'whatsapp' && platform.whatsapp ? setDialog('whatsapp') : void exportPackOf([collection.id]))}>
+              <Icon name="folderPlus" />
+              {buttonLabel(p)}
+            </button>
+          ))}
+        </Sheet>
+      )}
+
       {dialog === 'whatsapp' && collection && platform.whatsapp && (
         <WhatsAppSheet lib={lib} wa={platform.whatsapp} collection={collection} notify={notify} onClose={() => setDialog(null)} />
       )}
@@ -989,6 +1004,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="download" />
             Share as a ZIP
           </button>
+          {packPlatforms.length > 0 && (
+            <button type="button" onClick={() => setDialog('pack-to')}>
+              <Icon name="folderPlus" />
+              Add pack to…
+            </button>
+          )}
           <button type="button" onClick={() => void exportPackOf([collection.id])}>
             <Icon name="share" />
             Export for apps…
@@ -1129,11 +1150,6 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         <div className="view-header">
           <h2>{title}</h2>
           <div className="row">
-            {collection && platform.whatsapp && (
-              <button type="button" className="button quiet" onClick={() => setDialog('whatsapp')}>
-                WhatsApp
-              </button>
-            )}
             {screenKind === 'gifs' && !folderMode && hasStickers && (
               <button
                 type="button"
