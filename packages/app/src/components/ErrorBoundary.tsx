@@ -6,17 +6,17 @@ interface State {
 
 /** Catches a crash while drawing, so the person sees what failed (and can go on) instead of a black screen. */
 export class ErrorBoundary extends Component<{ children: ReactNode; label?: string; onReset?(): void }, State> {
-  state: State = { error: null };
+  override state: State = { error: null };
 
   static getDerivedStateFromError(error: unknown): State {
     return { error: error instanceof Error ? error : new Error(String(error)) };
   }
 
-  componentDidCatch(error: unknown) {
+  override componentDidCatch(error: unknown) {
     console.error('Sticker Kit crashed while drawing:', error);
   }
 
-  render() {
+  override render() {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
