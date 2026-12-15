@@ -106,7 +106,7 @@ export async function buildPack(info: PackInfo, items: PackItem[], platforms: Pl
       id: sticker.id,
       title: sticker.name,
       description: sticker.alt ?? '',
-      tags: sticker.tags,
+      tags: [...new Set([...sticker.tags, ...(sticker.autoTags ?? [])])],
       emoji: sticker.emoji ?? [],
       animated: sticker.animated,
       duration_ms: sticker.animated ? Math.round(facts?.durationMs ?? 0) : 0,

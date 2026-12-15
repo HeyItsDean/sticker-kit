@@ -1,0 +1,46 @@
+name: Smart tags models
+
+# Downloads the real Smart tags models, pins their checksums, and runs the app's tagging engine on a few photos.
+# Runs on demand, and when the pipeline or this workflow changes.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'packages/app/src/autotag/**'
+      - 'scripts/pin-models.mjs'
+      - 'scripts/autotag-smoke.mjs'
+      - '.github/workflows/autotag-models.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Install the test tools next to, not inside, the repository
+        run: |
+          mkdir /tmp/smoke && cd /tmp/smoke && npm init -y >/dev/null
+          npm install --silent onnxruntime-node sharp tsx
+      - name: Pin model checksums
+        run: cd /tmp/smoke && npx tsx "$GITHUB_WORKSPACE/scripts/pin-models.mjs"
+      - name: Run the pipeline on real models
+        run: |
+          cp "$GITHUB_WORKSPACE/scripts/autotag-smoke.mjs" /tmp/smoke/
+          cd /tmp/smoke && REPO="$GITHUB_WORKSPACE" npx tsx autotag-smoke.mjs
+      - name: Keep the pins
+        if: github.ref_name != 'main' && github.event_name == 'push'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add packages/app/src/autotag/pins.json
+          git diff --cached --quiet || (git commit -m "Pin Smart tags model checksums" && git push)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pins
+          path: packages/app/src/autotag/pins.json

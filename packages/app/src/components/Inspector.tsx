@@ -9,6 +9,7 @@ import { NEUTRAL_OUTPUT } from '../compress/options';
 import { NEUTRAL_GIF } from '../gifedit';
 import { useLeave, useObjectUrl } from '../hooks';
 import { ACTION_LABELS, safeFileName, type Platform, type SendAction, type StickerFile } from '../platform';
+import { isInstalled } from '../autotag/store';
 import { Icon } from './Icon';
 import { ShareRow } from './ShareRow';
 import { DRAG_TYPE } from './Tile';
@@ -28,6 +29,8 @@ interface Props {
   /** After a copy of an animation was made as a video, to open it in the video editor. */
   onEditSound?(id: string): void;
   onExport(): void;
+  /** Opens the Smart tags screen, for a sticker read before the helpers are downloaded. */
+  onSmartTags?(): void;
   /** Called after a sticker went out through a platform button. */
   onSent(): void;
   onDragged(): void;
@@ -39,7 +42,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onEditSound, onExport, onSent, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onEditSound, onExport, onSmartTags, onSent, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -70,6 +73,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
   const [tag, setTag] = useState('');
   const [converting, setConverting] = useState(false);
   const [addingSound, setAddingSound] = useState(false);
+  const [reading, setReading] = useState(false);
   useEffect(() => setTag(''), [id]);
 
   if (!record || record.deletedAt !== null) return null;
@@ -306,6 +310,70 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
               onKeyDown={(e) => e.key === 'Enter' && addTag()}
               onBlur={addTag}
             />
+          </section>
+          <section>
+            <h3>Smart tags</h3>
+            {record.autoTags?.length ? (
+              <ul className="tags" aria-label="Words found in the picture">
+                {record.autoTags.map((name) => (
+                  <li key={name}>
+                    <button
+                      type="button"
+                      className="tag"
+                      aria-label={`Remove ${name}`}
+                      onClick={() => void lib.setMeta(id, { autoTags: record.autoTags!.filter((t) => t !== name) })}
+                    >
+                      {name}
+                      <Icon name="close" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="hint">{record.autoBy ? 'Nothing found, or the words were removed.' : 'Not read yet.'}</p>
+            )}
+            {!!record.autoEmoji?.length && (
+              <div className="chips" role="group" aria-label="Suggested emoji. Press to use up to three.">
+                {record.autoEmoji.map((e) => {
+                  const on = !!record.emoji?.includes(e);
+                  return (
+                    <button
+                      key={e}
+                      type="button"
+                      className="chip"
+                      aria-pressed={on}
+                      aria-label={`${e} ${on ? 'in use' : 'suggested'}`}
+                      onClick={() => void lib.setMeta(id, { emoji: on ? record.emoji!.filter((x) => x !== e) : [...(record.emoji ?? []), e].slice(0, 3) })}
+                    >
+                      {e}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <button
+              type="button"
+              className="button"
+              disabled={reading}
+              onClick={async () => {
+                if (!isInstalled('vision')) return onSmartTags?.();
+                setReading(true);
+                try {
+                  const { tagSticker } = await import('../autotag/runner');
+                  const { release } = await import('../autotag/client');
+                  const ok = await tagSticker(lib, record, true);
+                  release();
+                  if (!ok) notify('This picture could not be read.');
+                } catch (error) {
+                  notify(`Could not read it: ${(error as Error).message}`);
+                } finally {
+                  setReading(false);
+                }
+              }}
+            >
+              {reading ? 'Reading…' : record.autoBy && record.autoBy !== 'unreadable' ? 'Read again' : 'Read this sticker'}
+            </button>
+            <p className="hint">Found on this device. Searching finds these words and emoji; pack exports use the emoji.</p>
           </section>
           <section className="meta-fields">
             <h3>Pack info</h3>

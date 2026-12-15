@@ -30,7 +30,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useReorder } from './components/useReorder';
 import { usePersistent } from './hooks';
 import { buildPack, emitPackOpened, packOpenedDetail, type Pack, type PackSource } from './packs/opening';
-import { getPackOpening, outgoing, useMotionSetting, usePreviewSetting, useShareSetting, useShuffle } from './settings';
+import { getPackOpening, useAutoTagOffer, outgoing, useMotionSetting, usePreviewSetting, useShareSetting, useShuffle } from './settings';
 import { buttonLabel, shownPlatforms } from './shareTargets';
 import { previewCapacity } from './collectionPreview';
 import { qualityOf } from './compress/qaClient';
@@ -53,6 +53,8 @@ import { exportToShare, startTrails } from './journey/track';
 import { checkBadges, useBadgeWatcher } from './journey/watch';
 import { getJourney, useJourney } from './journey/store';
 import { deliverStarter } from './starter/deliver';
+import { SmartTagsOffer, SmartTagsSheet } from './components/SmartTagsSheet';
+import { useAutoTagging } from './autotag/useAutoTag';
 import { resetStarter } from './starter/state';
 import type { JourneyTab } from './components/JourneyScreen';
 
@@ -68,7 +70,7 @@ interface Toast {
 // Loaded only the first time a pack is opened, so the animation costs nothing until then.
 const PackOpening = lazy(() => import('./components/PackOpening'));
 
-type OpenDialog = 'whatsapp' | 'whatsapp-web' | 'pack-to' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | null;
+type OpenDialog = 'whatsapp' | 'whatsapp-web' | 'pack-to' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | 'smart-tags' | 'smart-tags-offer' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections'; kind: Category } | { type: 'journey' };
@@ -327,6 +329,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       else setOpening({ pack, preview: false });
     })();
   }, [lib, total === undefined, unlockedKey, starterTick, opening === null]);
+
+  // Smart tags: tag new stickers as they come, and offer the download once, after the welcome pack is out of the way.
+  useAutoTagging(lib);
+  const [autoOffer] = useAutoTagOffer();
+  useEffect(() => {
+    if (autoOffer !== 'new' || !total || opening || dialog) return;
+    const timer = setTimeout(() => setDialog((d) => d ?? 'smart-tags-offer'), 4000);
+    return () => clearTimeout(timer);
+  }, [autoOffer, total, opening, dialog]);
 
   const previewPack = useCallback(
     async (collectionIds: string[]) => {
@@ -1019,6 +1030,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="palette" />
             Appearance and privacy
           </button>
+          <button type="button" onClick={() => setDialog('smart-tags')}>
+            <Icon name="tag" />
+            Smart tags
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1462,6 +1477,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             setOpenId(newId);
             setEditId(newId);
           }}
+          onSmartTags={() => setDialog('smart-tags')}
           onExport={() => setExportIds([openId])}
           onSent={() => {
             emitJourney({ type: 'shared', count: 1 });
@@ -1746,6 +1762,8 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       )}
 
       {dialog === 'install' && <InstallDialog onClose={() => setDialog(null)} />}
+      {dialog === 'smart-tags' && <SmartTagsSheet lib={lib} onClose={() => setDialog(null)} />}
+      {dialog === 'smart-tags-offer' && <SmartTagsOffer onOpen={() => setDialog('smart-tags')} onClose={() => setDialog((d) => (d === 'smart-tags-offer' ? null : d))} />}
       {dialog === 'appearance' && <AppearanceSheet choice={themeChoice} onChange={changeTheme} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 

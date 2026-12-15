@@ -11,6 +11,8 @@ const PREVIEW = 'sticker-kit.collection-preview';
 const SHARE = 'sticker-kit.share-targets';
 const PACKS = 'sticker-kit.pack-opening';
 const PACK_SOUND = 'sticker-kit.pack-sound';
+const AUTOTAG_NEW = 'sticker-kit.autotag-new';
+const AUTOTAG_OFFER = 'sticker-kit.autotag-offer';
 
 export type Motion = 'system' | 'reduce';
 export type Toggle = 'on' | 'off';
@@ -44,6 +46,8 @@ let shuffle = String(Math.floor(Math.random() * 1_000_000_000));
 let share: ShareChoice = DEFAULT_SHARE;
 let packs: Toggle = 'on';
 let packSound: Toggle = 'off';
+let autoTagNew: Toggle = 'on';
+let autoTagOffer: 'new' | 'seen' = 'new';
 const refresh = () => {
   motion = read(MOTION, 'system', ['system', 'reduce']);
   embed = read(EMBED, 'off', ['off', 'on']);
@@ -51,6 +55,8 @@ const refresh = () => {
   preview = read(PREVIEW, '2x2', PREVIEW_MODES);
   packs = read(PACKS, 'on', ['on', 'off']);
   packSound = read(PACK_SOUND, 'off', ['on', 'off']);
+  autoTagNew = read(AUTOTAG_NEW, 'on', ['on', 'off']);
+  autoTagOffer = read(AUTOTAG_OFFER, 'new', ['new', 'seen']);
   try {
     share = readShareChoice(JSON.parse(memory.get(SHARE) ?? localStorage.getItem(SHARE) ?? 'null'));
   } catch {
@@ -82,6 +88,19 @@ export const getMotion = (): Motion => motion;
 export const getPackOpening = (): Toggle => packs;
 export const getPackSound = (): Toggle => packSound;
 export const getEmbed = (): Embed => embed;
+export const getAutoTagNew = (): Toggle => autoTagNew;
+
+/** Whether new stickers are tagged as they are added (only does anything once Smart tags is downloaded). */
+export function useAutoTagNew(): readonly [Toggle, (next: Toggle) => void] {
+  const value = useSyncExternalStore(subscribe, getAutoTagNew, () => 'on' as Toggle);
+  return [value, useCallback((next: Toggle) => write(AUTOTAG_NEW, next), [])] as const;
+}
+
+/** Whether the one-time offer to download Smart tags has been answered. */
+export function useAutoTagOffer(): readonly ['new' | 'seen', () => void] {
+  const value = useSyncExternalStore(subscribe, () => autoTagOffer, () => 'seen' as const);
+  return [value, useCallback(() => write(AUTOTAG_OFFER, 'seen'), [])] as const;
+}
 export const getSvgSize = (): number => Number(svgSize);
 
 export function useSvgSizeSetting(): readonly [SvgSizeChoice, (next: SvgSizeChoice) => void] {
