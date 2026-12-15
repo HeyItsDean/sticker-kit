@@ -1342,6 +1342,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           }}
           onDelete={() => void remove([openId])}
           onEdit={() => setEditId(openId)}
+          onEditSound={(newId) => {
+            setOpenId(newId);
+            setEditId(newId);
+          }}
           onExport={() => setExportIds([openId])}
           onSent={() => {
             emitJourney({ type: 'shared', count: 1 });

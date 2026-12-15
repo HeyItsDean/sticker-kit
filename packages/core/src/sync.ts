@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES, type Library } from './library';
+import { MAX_FILE_BYTES, soundHashOf, type Library } from './library';
 import { fromBase64, toBase64 } from './mask-codec';
 import { cleanJourney, mergeJourney } from './journey';
 import { cleanMeta, META_KEYS } from './meta';
@@ -320,7 +320,7 @@ export async function missingHashes(lib: Library): Promise<string[]> {
   const need = new Set<string>();
   for (const s of await lib.db.stickers.toArray()) {
     if (s.deletedAt !== null) continue;
-    for (const hash of [s.hash, s.source]) if (hash && !have.has(hash)) need.add(hash);
+    for (const hash of [s.hash, s.source, soundHashOf(s.recipe)]) if (hash && !have.has(hash)) need.add(hash);
   }
   return [...need];
 }

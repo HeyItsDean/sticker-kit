@@ -20,6 +20,13 @@ import type {
 } from './types';
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+/** The hash of the sound file a video edit added (kept so the edit can be opened again), or null. */
+export function soundHashOf(recipe: Recipe | undefined): string | null {
+  if (recipe?.kind !== 'video') return null;
+  const sound = (recipe.edit as { sound?: { addedHash?: unknown } } | null)?.sound;
+  return typeof sound?.addedHash === 'string' && /^[0-9a-f]{64}$/.test(sound.addedHash) ? sound.addedHash : null;
+}
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
 /** Collection members: those put in order by hand first, in that order, then the rest by when they were added. */
@@ -416,11 +423,26 @@ export class Library {
         if (s.deletedAt !== null && s.deletedAt <= cutoff) continue;
         keep.add(s.hash);
         if (s.source) keep.add(s.source);
+        const sound = soundHashOf(s.recipe);
+        if (sound) keep.add(sound);
       }
       const unused = async (table: typeof blobs) => (await table.toCollection().primaryKeys()).filter((hash) => !keep.has(hash));
       await blobs.bulkDelete(await unused(blobs));
       await thumbs.bulkDelete(await unused(thumbs));
     });
+  }
+
+  /** Keeps a sound file added to a video, so the edit that used it can be opened again. Returns its hash. */
+  async storeSound(bytes: Uint8Array): Promise<string> {
+    if (bytes.length > MAX_FILE_BYTES) throw new Error('That sound file is too large');
+    const hash = await sha256Hex(bytes);
+    if (!(await this.db.blobs.get(hash))) await this.db.blobs.put({ hash, bytes: new Uint8Array(bytes) });
+    return hash;
+  }
+
+  /** A sound file kept by storeSound. */
+  async soundOf(hash: string): Promise<Uint8Array | null> {
+    return (await this.db.blobs.get(hash))?.bytes ?? null;
   }
 
   private async patch(ids: string[], changes: Partial<Sticker>): Promise<void> {

@@ -93,6 +93,10 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         setEdit(opened);
         setHead(opened.from);
         setDraft([opened.from, opened.to ?? read.duration]);
+        if (opened.sound.addedHash) {
+          const kept = await lib.soundOf(opened.sound.addedHash);
+          if (live && kept) setAdded({ name: (opened.sound.addedName ?? 'Added sound').replace(/\.[^.]+$/, ''), bytes: kept });
+        }
       } catch {
         if (live) setProblem('This video can’t be opened for editing here.');
       }
@@ -273,7 +277,8 @@ export function VideoEditor({ lib, id, onSaved, onClose, backRef }: Props) {
       return setProblem('This browser can’t read that sound. MP3, M4A, WAV and OGG usually work.');
     }
     setAdded({ name: file.name.replace(/\.[^.]+$/, ''), bytes });
-    patchSound({ mode: edit.sound.mode === 'mix' ? 'mix' : 'replace', addedName: file.name });
+    const addedHash = await lib.storeSound(bytes);
+    patchSound({ mode: edit.sound.mode === 'mix' ? 'mix' : 'replace', addedName: file.name, addedHash });
   };
 
   // -------- Making and saving
