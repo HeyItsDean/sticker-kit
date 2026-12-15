@@ -4567,6 +4567,21 @@ input,
   z-index: 60;
 }
 
+.context-menu,
+.context-menu * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.folder *,
+.tile *,
+.sidebar button * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .context-menu {
   position: fixed;
   z-index: 61;
@@ -4623,7 +4638,7 @@ input,
 
 @media (pointer: coarse) {
   .context-menu button[role='menuitem'] {
-    min-height: var(--bar);
+    min-height: var(--hit);
   }
 }
 

@@ -61,10 +61,19 @@ with sync_playwright() as p:
     folder = page.locator(".folder").first
     x, y = centre(folder)
     touch("touchStart", x, y)
-    page.wait_for_timeout(800)
+    page.wait_for_timeout(520)
+    # Android sends its own context-menu event (and selects text) while the finger is still down.
+    page.evaluate("""([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }))""", [x, y])
+    page.wait_for_timeout(400)
     touch("touchEnd", x, y)
     menu = page.locator(".context-menu")
     expect(menu).to_be_visible()
+    page.wait_for_timeout(600)
+    expect(menu).to_be_visible()
+    for sel in [".context-title", ".folder-name"]:
+        us = page.evaluate("s => getComputedStyle(document.querySelector(s)).userSelect", sel)
+        assert us == "none", (sel, us)
+    assert page.evaluate("getSelection().toString()") == ""
     names = [i.inner_text().strip() for i in menu.get_by_role("menuitem").all()]
     assert "Open" in names and "Rename" in names and "Delete collection" in names, names
     box = menu.bounding_box()
@@ -113,6 +122,7 @@ with sync_playwright() as p:
     d.locator(".folder").first.click()
     d.locator(".grid .tile").first.click(button="right")
     expect(d.locator(".context-menu")).to_be_visible()
+    d.wait_for_timeout(500)
     d.get_by_role("menuitem", name="Delete").click()
     expect(d.locator(".toast")).to_contain_text("Deleted")
     ok("right click opens the menu and Delete works (with undo toast)")
