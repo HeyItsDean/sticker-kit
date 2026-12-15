@@ -2155,7 +2155,9 @@ input,
 
 /* Holding a sticker copies it, so the system's own press menu and text selection stay out of the way. */
 .grid .tile,
-.folder {
+.grid .tile *,
+.folder,
+.folder * {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;

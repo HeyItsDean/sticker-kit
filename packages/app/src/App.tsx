@@ -11,7 +11,7 @@ import { CollectionStyleSheet } from './components/CollectionStyleSheet';
 import { AddTargetSheet } from './components/AddTargetSheet';
 import { CollectionsOverview } from './components/CollectionsOverview';
 import { Dialog } from './components/Dialog';
-import { WhatsAppNotice, WhatsAppSheet, WhatsAppWebSheet } from './components/WhatsAppSheet';
+import { WhatsAppNotice, WhatsAppSheet, WhatsAppWebSheet, describeHere, whatsAppLabel } from './components/WhatsAppSheet';
 import { Editor } from './components/Editor';
 import { GifEditor } from './components/GifEditor';
 import { VideoEditor } from './components/VideoEditor';
@@ -649,6 +649,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     { label: 'Open', icon: 'folder', onSelect: () => show({ type: 'collection', id: target.id }) },
     { label: 'Rename', icon: 'edit', onSelect: () => openThen(target, () => setDialog('rename-collection')) },
     { label: 'Share as a ZIP', icon: 'download', onSelect: () => void shareCollections([target.id]) },
+    { label: whatsAppLabel(target.id), icon: 'share' as IconName, onSelect: () => openThen(target, () => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')) },
     ...(packPlatforms.length > 0 ? [{ label: 'Add pack to…', icon: 'folderPlus' as IconName, onSelect: () => openThen(target, () => setDialog('pack-to')) }] : []),
     { label: 'Export for apps…', icon: 'share', onSelect: () => void exportPackOf([target.id]) },
     { label: 'Outline for all stickers', icon: 'outline', onSelect: () => openThen(target, () => setStyling(true)) },
@@ -1047,6 +1048,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
       {dialog === 'whatsapp-web' && collection && (
         <WhatsAppWebSheet
+          here={describeHere(platform.id)}
           collectionName={collection.name}
           onExport={() => void exportPackOf([collection.id])}
           onShareZip={() => void shareCollections([collection.id])}
@@ -1073,6 +1075,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <button type="button" onClick={() => void shareCollections([collection.id])}>
             <Icon name="download" />
             Share as a ZIP
+          </button>
+          <button type="button" onClick={() => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')}>
+            <Icon name="share" />
+            {whatsAppLabel(collection.id)}
           </button>
           {packPlatforms.length > 0 && (
             <button type="button" onClick={() => setDialog('pack-to')}>
@@ -1262,6 +1268,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 onClick={() => setViewing(true)}
               >
                 <Icon name={VIEW_MODE_INFO[layout].icon} />
+              </button>
+            )}
+            {collection && (
+              <button type="button" className="button" title="Send this collection to WhatsApp as a sticker pack" onClick={() => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')}>
+                <Icon name="share" />
+                <span>{whatsAppLabel(collection.id).replace(' WhatsApp pack', ' WhatsApp').replace('Add to WhatsApp', 'WhatsApp')}</span>
               </button>
             )}
             {collection && (

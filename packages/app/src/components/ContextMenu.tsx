@@ -54,7 +54,13 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
 
   useEffect(() => {
     const back = returnTo.current as HTMLElement | null;
-    const away = () => onClose();
+    // Phones fire resize and scroll as a press settles (their own selection bar, the address bar), which shut the menu at once.
+    const opened = Date.now();
+    const away = (event: Event) => {
+      if (Date.now() - opened < 700) return;
+      if (event.type === 'scroll' && event.target instanceof Node && box.current?.contains(event.target)) return;
+      onClose();
+    };
     // Scrolling or resizing moves what the menu was pointing at.
     addEventListener('resize', away);
     addEventListener('scroll', away, true);
