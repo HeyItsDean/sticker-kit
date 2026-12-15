@@ -4666,3 +4666,21 @@ input,
 .folder {
   -webkit-touch-callout: none;
 }
+
+/* While something is held down or the quick menu is open, nothing on the page can be selected or offer the system's text bar. */
+html.holding,
+html.holding * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+
+.menu-scrim {
+  touch-action: none;
+}
+
+.dialog .button.primary.danger-fill {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}

@@ -1,6 +1,6 @@
 import { lazy, Suspense, type CSSProperties, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, CATEGORY_LABEL, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type CollectionSummary, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
+import { CATEGORIES, CATEGORY_LABEL, countLabel, exportBackup, HOME_NAME, LICENSES, parseEmoji, type Category, type CollectionSummary, type Library, type Sticker, type Undo, type View } from '@stickerkit/core';
 import { EMOTICON_IDEAS, EMOTICON_STYLE, renderEmoticon } from './emoticon';
 import { AboutDialog } from './components/AboutDialog';
 import { InstallDialog } from './components/InstallDialog';
@@ -604,6 +604,27 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
   };
 
+  /** Nothing is deleted without asking first: this names what will go and how many. */
+  const [confirming, setConfirming] = useState<{ title: string; body: string; label: string; run(): Promise<void> } | null>(null);
+
+  const askRemove = (ids: string[]) => {
+    const one = ids.length === 1 ? (stickers?.find((s) => s.id === ids[0])?.name ?? 'this sticker') : '';
+    setConfirming({
+      title: ids.length === 1 ? 'Delete this sticker?' : `Delete ${ids.length} stickers?`,
+      body: ids.length === 1 ? `“${one}” will be deleted from everywhere it is kept. You can undo it for a few seconds afterwards.` : `${ids.length} stickers will be deleted from everywhere they are kept. You can undo it for a few seconds afterwards.`,
+      label: 'Delete',
+      run: () => remove(ids),
+    });
+  };
+
+  const askDeleteCollection = (target: CollectionSummary) =>
+    setConfirming({
+      title: `Delete “${target.name}”?`,
+      body: `The collection and its ${countLabel(target.count, target.kind)} will go. Anything that is only in it moves to “${HOME_NAME[kindOf(target)]}”. You can undo it for a few seconds afterwards.`,
+      label: 'Delete collection',
+      run: () => deleteCollection(target),
+    });
+
   const remove = async (ids: string[]) => {
     const undo = await lib.remove(ids);
     setOpenId(null);
@@ -641,7 +662,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     }
     if (!sticker.text) items.push({ label: 'Export for apps…', icon: 'share', onSelect: () => setExportIds([sticker.id]) });
     items.push({ label: 'Select', icon: 'check', onSelect: () => setSelected(new Set([sticker.id])), divider: true });
-    items.push({ label: 'Delete', icon: 'trash', danger: true, onSelect: () => void remove([sticker.id]) });
+    items.push({ label: 'Delete', icon: 'trash', danger: true, onSelect: () => askRemove([sticker.id]) });
     return items;
   };
 
@@ -653,7 +674,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     ...(packPlatforms.length > 0 ? [{ label: 'Add pack to…', icon: 'folderPlus' as IconName, onSelect: () => openThen(target, () => setDialog('pack-to')) }] : []),
     { label: 'Export for apps…', icon: 'share', onSelect: () => void exportPackOf([target.id]) },
     { label: 'Outline for all stickers', icon: 'outline', onSelect: () => openThen(target, () => setStyling(true)) },
-    { label: 'Delete collection', icon: 'trash', danger: true, divider: true, onSelect: () => void deleteCollection(target) },
+    { label: 'Delete collection', icon: 'trash', danger: true, divider: true, onSelect: () => askDeleteCollection(target) },
   ];
 
   const backUp = async () => {
@@ -913,7 +934,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
               aria-label="Delete"
               title="Delete"
               disabled={!selected.size}
-              onClick={() => void remove(chosen)}
+              onClick={() => askRemove(chosen)}
             >
               <Icon name="trash" />
             </button>
@@ -1022,6 +1043,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </Sheet>
       )}
 
+      {confirming && (
+        <Dialog
+          title={confirming.title}
+          submitLabel={confirming.label}
+          danger
+          onClose={() => setConfirming(null)}
+          onSubmit={confirming.run}
+        >
+          <p>{confirming.body}</p>
+        </Dialog>
+      )}
+
       {quick && (
         <ContextMenu
           title={quick.sticker?.name ?? quick.collection?.name ?? ''}
@@ -1099,7 +1132,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           <hr />
           <button
             type="button"
-            onClick={() => void deleteCollection(collection)}
+            onClick={() => askDeleteCollection(collection)}
           >
             <Icon name="trash" />
             Delete collection
@@ -1423,7 +1456,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             const found = stickers?.find((x) => x.id === openId);
             if (found?.text) void makeSticker(found);
           }}
-          onDelete={() => void remove([openId])}
+          onDelete={() => askRemove([openId])}
           onEdit={() => setEditId(openId)}
           onEditSound={(newId) => {
             setOpenId(newId);

@@ -65,11 +65,16 @@ with sync_playwright() as p:
     # Android sends its own context-menu event (and selects text) while the finger is still down.
     page.evaluate("""([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }))""", [x, y])
     page.wait_for_timeout(400)
+    assert page.evaluate("document.documentElement.classList.contains('holding')"), "selection is switched off while holding"
     touch("touchEnd", x, y)
+    # ...and the browser then clicks wherever the finger lifted: that must reach neither the menu's items nor what is underneath.
+    page.evaluate("""([x, y]) => { const e = document.elementFromPoint(x, y); for (const t of ['mousedown', 'mouseup', 'click']) e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, clientX: x, clientY: y })); }""", [x, y])
     menu = page.locator(".context-menu")
     expect(menu).to_be_visible()
     page.wait_for_timeout(600)
     expect(menu).to_be_visible()
+    expect(page.locator(".grid")).to_have_count(0)
+    expect(page.locator("dialog[open]")).to_have_count(0)
     for sel in [".context-title", ".folder-name"]:
         us = page.evaluate("s => getComputedStyle(document.querySelector(s)).userSelect", sel)
         assert us == "none", (sel, us)
@@ -109,6 +114,7 @@ with sync_playwright() as p:
     assert focused == "menuitem", (focused, page.evaluate("document.activeElement.outerHTML.slice(0,200)"), page.evaluate("document.querySelector(\".context-menu\").getAttribute(\"style\")"))
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowUp")
+    page.wait_for_timeout(700)
     menu.get_by_role("menuitem", name="Favourite").click()
     expect(page.locator(".toast")).to_contain_text("favourites")
     ok("hold a sticker: menu, focus on first item, Favourite works")
@@ -124,8 +130,16 @@ with sync_playwright() as p:
     expect(d.locator(".context-menu")).to_be_visible()
     d.wait_for_timeout(500)
     d.get_by_role("menuitem", name="Delete").click()
+    confirm = d.get_by_role("dialog", name="Delete this sticker?")
+    expect(confirm).to_be_visible()
+    expect(d.locator(".toast")).to_have_count(0)  # nothing is deleted before the answer
+    confirm.get_by_role("button", name="Cancel").click()
+    d.locator(".grid .tile").first.click(button="right")
+    d.wait_for_timeout(500)
+    d.get_by_role("menuitem", name="Delete").click()
+    d.get_by_role("dialog", name="Delete this sticker?").get_by_role("button", name="Delete").click()
     expect(d.locator(".toast")).to_contain_text("Deleted")
-    ok("right click opens the menu and Delete works (with undo toast)")
+    ok("Delete asks first: Cancel keeps it, Delete removes it (with undo toast)")
     browser.close()
 
 assert not errors, errors

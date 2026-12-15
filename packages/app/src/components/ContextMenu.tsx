@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './Icon';
-import type { Point } from './useHold';
+import { holdOffSelection, pressing, type Point } from './useHold';
 
 export interface MenuItem {
   label: string;
@@ -28,6 +28,22 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ left: at.x, top: at.y, visibility: 'hidden' });
   const openedAt = useRef(Date.now());
+  // Opened by a finger that is still down: nothing under it may be chosen until it has lifted and the touch's own click has passed.
+  const heldOpen = useRef(pressing());
+  /** When that finger lifted (0 until it does). */
+  const lifted = useRef(0);
+  useEffect(() => {
+    if (!heldOpen.current) return;
+    const lift = () => {
+      lifted.current ||= Date.now();
+    };
+    addEventListener('pointerup', lift, true);
+    addEventListener('pointercancel', lift, true);
+    return () => {
+      removeEventListener('pointerup', lift, true);
+      removeEventListener('pointercancel', lift, true);
+    };
+  }, []);
   const returnTo = useRef<Element | null>(document.activeElement);
 
   // Keeps the whole menu on screen: it opens below and to the right of the press, or flips to the other side.
@@ -38,7 +54,7 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
     const w = node.offsetWidth;
     const h = node.offsetHeight;
     const left = Math.max(gap, Math.min(at.x, innerWidth - w - gap));
-    const top = at.y + h + gap > innerHeight ? Math.max(gap, at.y - h - gap) : at.y + gap;
+    const top = at.y + h + 32 > innerHeight ? Math.max(gap, at.y - h - 32) : at.y + 32;
     setPlace({ left, top, visibility: 'visible' });
   }, [at.x, at.y]);
 
@@ -66,10 +82,11 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
     addEventListener('resize', away);
     // Text under the finger must not get selected by the hold that opened the menu.
     const noSelect = (event: Event) => event.preventDefault();
-    getSelection()?.removeAllRanges();
+    holdOffSelection(true);
     addEventListener('scroll', away, true);
     document.addEventListener('selectstart', noSelect);
     return () => {
+      holdOffSelection(false);
       document.removeEventListener('selectstart', noSelect);
       removeEventListener('resize', away);
       removeEventListener('scroll', away, true);
@@ -118,8 +135,9 @@ export function ContextMenu({ title, at, items, onClose: close }: Props) {
               role="menuitem"
               className={item.danger ? 'danger' : undefined}
               onClick={() => {
-                // The finger that held down to open the menu may lift over an item: that is not a choice.
-                if (Date.now() - openedAt.current < 400) return;
+                // The finger that held down to open the menu lifts over an item, and the browser then clicks there: not a choice.
+                if (pressing() || Date.now() - openedAt.current < 400) return;
+                if (heldOpen.current && (!lifted.current || Date.now() - lifted.current < 350)) return;
                 onClose();
                 item.onSelect();
               }}

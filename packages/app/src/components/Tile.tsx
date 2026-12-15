@@ -94,7 +94,7 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
   const originalUrl = useObjectUrl(original, sticker.mime);
   const picture = originalUrl && (playing || !sticker.animated) ? originalUrl : restUrl;
 
-  const { props: hold, cancel: cancelHold } = useHold((at) => onLongPress?.(at), !!onLongPress && !selecting && !sortable);
+  const { props: hold, cancel: cancelHold, kind: pointerKind } = useHold((at) => onLongPress?.(at), !!onLongPress && !selecting && !sortable);
 
   const content = (
     <>
@@ -176,6 +176,11 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
       onBlur={() => setActive(false)}
       draggable={!selecting && !sortable}
       onDragStart={(event) => {
+        // A finger held down must open the menu, not start dragging the picture.
+        if (pointerKind.current === 'touch' || pointerKind.current === 'pen') {
+          event.preventDefault();
+          return;
+        }
         cancelHold();
         if (onNativeDrag) {
           event.preventDefault();
