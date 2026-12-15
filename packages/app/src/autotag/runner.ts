@@ -13,6 +13,8 @@ export interface Progress {
   done: number;
   total: number;
   failed: number;
+  /** True while the models are being made ready, which takes a while the very first time. */
+  preparing?: boolean;
   /** Set when the emoji model could not be used and the built-in emoji were used instead. */
   emojiNote?: string;
 }
@@ -48,6 +50,7 @@ export async function tagSticker(lib: Library, sticker: Sticker, force = false):
 /** Runs through `stickers` in order. Resolves when finished or cancelled; `signal` stops it between stickers. */
 export async function tagAll(lib: Library, stickers: Sticker[], onProgress: (p: Progress) => void, signal: AbortSignal): Promise<Progress> {
   const progress: Progress = { done: 0, total: stickers.length, failed: 0 };
+  onProgress({ ...progress, preparing: true });
   const status = await start();
   if (!status.emoji && status.emojiError) progress.emojiNote = 'The emoji model could not be used, so the built-in emoji were used.';
   onProgress({ ...progress });

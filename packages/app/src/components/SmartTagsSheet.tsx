@@ -90,7 +90,7 @@ export function SmartTagsSheet({ lib, onClose }: { lib: Library; onClose(): void
             <>
               <Bar share={jobs.tagging.done / Math.max(1, jobs.tagging.total)} label="Tagging" />
               <p className="hint">
-                {jobs.tagging.done} of {jobs.tagging.total}. You can close this and keep using the app.
+                {jobs.tagging.preparing ? 'Getting ready. The first time this takes a minute.' : `${jobs.tagging.done} of ${jobs.tagging.total}. You can close this and keep using the app.`}
               </p>
               <button type="button" className="button" onClick={cancelTagging}>
                 Stop
