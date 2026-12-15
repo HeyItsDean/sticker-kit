@@ -25,6 +25,8 @@ interface Props {
   onMakeSticker?(): void;
   onDelete(): void;
   onEdit(): void;
+  /** After a copy of an animation was made as a video, to open it in the video editor. */
+  onEditSound?(id: string): void;
   onExport(): void;
   /** Called after a sticker went out through a platform button. */
   onSent(): void;
@@ -37,7 +39,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onExport, onSent, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onEditSound, onExport, onSent, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -108,6 +110,27 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
     } finally {
       encoder.cancel();
       setConverting(false);
+    }
+  };
+
+  const [addingSound, setAddingSound] = useState(false);
+  /** Makes a silent video copy of this animation, then opens it in the video editor to add a sound. */
+  const addSound = async () => {
+    if (!data || !record || addingSound) return;
+    setAddingSound(true);
+    try {
+      const { animationToVideo } = await import('../video/fromAnimation');
+      const made = await animationToVideo(data);
+      const report = await lib.add([{ name: `${record.name} with sound.${made.ext}`, bytes: made.bytes }], { tags: record.tags, skipHome: true });
+      const newId = report.added[0] ?? report.existing[0];
+      if (!newId) throw new Error(report.skipped[0]?.reason ?? 'Couldn’t save it');
+      for (const collection of memberOf) await lib.addToCollection(collection, [newId]);
+      await lib.ensureHomes([newId]);
+      onEditSound?.(newId);
+    } catch (error) {
+      notify(`Couldn’t make a video from it: ${(error as Error).message}`);
+    } finally {
+      setAddingSound(false);
     }
   };
 
@@ -232,6 +255,12 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           {record.hasAudio ? 'This video has sound. ' : 'This video has no sound. '}
           Tap WhatsApp above to send it, then make the sound sticker from it in WhatsApp. Keep it short.
         </p>
+      )}
+      {moving && onEditSound && (
+        <button type="button" className="button convert-button" disabled={addingSound || !data} onClick={() => void addSound()}>
+          <Icon name="sound" />
+          <span>{addingSound ? 'Making a video…' : 'Add sound'}</span>
+        </button>
       )}
       {moving && convertTo && (
         <button type="button" className="button convert-button" disabled={converting} onClick={() => void convert()}>

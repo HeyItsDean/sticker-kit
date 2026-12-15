@@ -19,6 +19,9 @@ describe('video edits', () => {
   test('a sound that was added is not remembered, since it is not stored', () => {
     expect(normaliseVideoEdit({ sound: { mode: 'replace' } }).sound.mode).toBe('keep');
     expect(normaliseVideoEdit({ sound: { mode: 'mix' } }).sound.mode).toBe('keep');
+    const hash = 'a'.repeat(64);
+    expect(normaliseVideoEdit({ sound: { mode: 'replace', addedHash: hash, addedName: 'x.mp3' } }).sound).toMatchObject({ mode: 'replace', addedHash: hash, addedName: 'x.mp3' });
+    expect(normaliseVideoEdit({ sound: { mode: 'replace', addedHash: 'nope' } }).sound.mode).toBe('keep');
   });
 
   test('the end is the video end unless set, and never past it', () => {

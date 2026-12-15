@@ -27,6 +27,8 @@ export interface VideoEdit {
     addedVolume: number;
     /** Name of the added file, kept to show what was used. The audio itself is not stored. */
     addedName?: string;
+    /** Hash of the added sound file, kept in the library so the edit can be opened again with it. */
+    addedHash?: string;
   };
 }
 
@@ -71,6 +73,7 @@ export function normaliseVideoEdit(raw: unknown): VideoEdit {
   const crop = (saved.crop && typeof saved.crop === 'object' ? saved.crop : {}) as Record<string, unknown>;
   const cx = finite(crop.x, 0, 0, 1);
   const cy = finite(crop.y, 0, 0, 1);
+  const addedHash = typeof sound.addedHash === 'string' && /^[0-9a-f]{64}$/.test(sound.addedHash) ? sound.addedHash : undefined;
   const mode = (['keep', 'mute', 'replace', 'mix'] as const).find((m) => m === sound.mode) ?? 'keep';
   return {
     from,
@@ -79,11 +82,13 @@ export function normaliseVideoEdit(raw: unknown): VideoEdit {
     maxSide: typeof saved.maxSide === 'number' && saved.maxSide >= 16 ? Math.min(4096, Math.round(saved.maxSide)) : null,
     quality: (['keep', 'high', 'balanced', 'small'] as const).find((q) => q === saved.quality) ?? 'keep',
     format: saved.format === 'webm' ? 'webm' : 'mp4',
-    // A sound that was added is not stored with the sticker, so opening the edit again starts without it.
+    // A replace or mix only stands if the sound it used is still kept; older edits did not keep it.
     sound: {
-      mode: mode === 'replace' || mode === 'mix' ? 'keep' : mode,
+      mode: (mode === 'replace' || mode === 'mix') && !addedHash ? 'keep' : mode,
       volume: finite(sound.volume, 1, 0, 2),
       addedVolume: finite(sound.addedVolume, 1, 0, 2),
+      ...(addedHash && { addedHash }),
+      ...(typeof sound.addedName === 'string' && { addedName: sound.addedName.slice(0, 200) }),
     },
   };
 }
