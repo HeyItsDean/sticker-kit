@@ -47,8 +47,8 @@ def skip_welcome(page):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path="/opt/pw-browsers/chromium", args=["--autoplay-policy=no-user-gesture-required"])
-    context = browser.new_context(viewport={"width": 390, "height": 780}, has_touch=True, is_mobile=True, device_scale_factor=2)
+    browser = p.chromium.launch(executable_path="/opt/pw-browsers/chromium", args=["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+    context = browser.new_context(viewport={"width": 390, "height": 780}, has_touch=True, is_mobile=True, device_scale_factor=2, permissions=["microphone"])
     context.add_init_script("localStorage.setItem('sticker-kit.autotag-offer', 'seen')")
     page = context.new_page()
     errors = []
@@ -177,6 +177,20 @@ with sync_playwright() as p:
     seconds = float([l for l in probe.splitlines() if l.startswith("duration=")][0].split("=")[1])
     assert 0.3 < seconds < 3.0, seconds
     ok(f"the saved file is {data['ext']} sound, {seconds:.2f} s, with its original kept")
+
+    # Record from the (fake) microphone: opens in the editor.
+    page.get_by_role("button", name="Add", exact=True).click()
+    add = page.get_by_role("dialog", name="Add a soundbite")
+    add.get_by_role("button", name="Record").click()
+    page.wait_for_timeout(2200)
+    expect(add.get_by_role("timer")).not_to_have_text("0:00")
+    page.screenshot(path=str(shots / "sound-10-recording.png"))
+    add.get_by_role("button", name="Stop recording").click()
+    recorded = page.get_by_role("dialog", name="Edit soundbite Recording")
+    expect(recorded).to_be_visible(timeout=20000)
+    ok("a recording opens in the editor")
+    recorded.get_by_role("button", name="Close editor").click()
+    page.wait_for_timeout(500)
 
     # Tapping a pad plays it; tapping again stops it.
     pad = page.get_by_role("button", name="Play Beep")

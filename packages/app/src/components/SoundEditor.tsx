@@ -95,11 +95,13 @@ export function SoundEditor({ lib, id, onSaved, onClose, backRef }: Props) {
         const [pcm, can] = await Promise.all([decodeSound(file.bytes, file.sticker.mime), soundSupport()]);
         if (!live) return;
         const opened = normaliseSoundEdit(file.sticker.recipe?.kind === 'sound' ? file.sticker.recipe.edit : undefined);
-        started.current = opened;
+        // A format this device can't write is swapped for one it can; that alone is not a change the person made.
+        const usable = { ...opened, format: formatFor(opened.format, can) };
+        started.current = usable;
         setOriginal(file.bytes);
         setSource(pcm);
         setSupport(can);
-        setEdit({ ...opened, format: formatFor(opened.format, can) });
+        setEdit(usable);
         setDraft([opened.from, opened.to ?? durationOf(pcm)]);
       } catch (error) {
         if (live) setProblem((error as Error).message || 'This sound can’t be opened for editing here.');
@@ -516,7 +518,7 @@ export function SoundEditor({ lib, id, onSaved, onClose, backRef }: Props) {
                 after: resultFresh ? resultFresh.bytes.length : null,
                 busy: working && !resultFresh,
                 estimate: guess,
-                detail: resultFresh ? `${SOUND_FORMATS.find((f) => f.ext === resultFresh.ext)?.label ?? resultFresh.ext.toUpperCase()}, ${seconds(length)}, ${channels > 1 && !edit.mono ? 'stereo' : 'mono'}` : `${seconds(length)}. Making the real result…`,
+                detail: resultFresh ? `${SOUND_FORMATS.find((f) => f.id === resultFresh.ext)?.label ?? resultFresh.ext.toUpperCase()}, ${seconds(length)}, ${channels > 1 && !edit.mono ? 'stereo' : 'mono'}` : `${seconds(length)}. Making the real result…`,
               }}
             >
               <div className="chips compress-compare" role="group" aria-label="Listen to">
