@@ -12,6 +12,7 @@ const KIND_INFO: Record<Category, { noun: string; hint: string; icon: IconName }
   soundbites: { noun: 'Soundbite', hint: 'A short sound to play', icon: 'soundbite' },
 };
 
+
 interface Props {
   lib: Library;
   collections: CollectionSummary[];
@@ -38,13 +39,18 @@ export function AddTargetSheet({ lib, collections, covers, preview, shuffle, kin
             <div className="add-step" key="kind">
               <h2 className="sheet-title">What do you want to add?</h2>
               <div className="add-kinds">
-                {CATEGORIES.map((k) => (
-                  <button key={k} type="button" className="add-kind" onClick={() => setKind(k)}>
-                    <Icon name={KIND_INFO[k].icon} />
-                    <span className="add-kind-name">{KIND_INFO[k].noun}</span>
-                    <small className="muted">{KIND_INFO[k].hint}</small>
-                  </button>
-                ))}
+                {CATEGORIES.map((k) => {
+                  const info = KIND_INFO[k];
+                  return (
+                    <button key={k} type="button" className="add-kind" onClick={() => setKind(k)}>
+                      <span className="add-kind-badge">
+                        <Icon name={info.icon} />
+                      </span>
+                      <span className="add-kind-name">{info.noun}</span>
+                      <small className="muted">{info.hint}</small>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );
