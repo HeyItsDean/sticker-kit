@@ -108,7 +108,7 @@ export function safeFileName(name: string, ext: string): string {
 export function webActions(meta: FileMeta, device: { canShare: boolean; touch: boolean }): SendAction[] {
   const actions: SendAction[] = [];
   // Browsers can only put a still PNG on the clipboard.
-  if (!meta.animated) actions.push('copy');
+  if (!meta.animated && !meta.mime.startsWith('audio/')) actions.push('copy');
   if (device.canShare) {
     if (device.touch) actions.unshift('share');
     else actions.push('share');

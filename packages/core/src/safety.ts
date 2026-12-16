@@ -11,6 +11,8 @@ export const MAX_PIXELS = 64_000_000;
 export const MAX_FRAMES = 1500;
 /** Longest video sticker, in milliseconds. Stickers are a few seconds; this only stops a whole film. */
 export const MAX_VIDEO_MS = 60_000;
+/** Longest soundbite, in milliseconds. They are snippets; this only stops a whole album. */
+export const MAX_SOUND_MS = 300_000;
 /** What every frame takes once decoded (width × height × 4 × frames). Stops a tiny file that unpacks into gigabytes. */
 export const MAX_DECODED_BYTES = 1024 * 1024 * 1024;
 
@@ -71,6 +73,7 @@ export function countFrames(bytes: Uint8Array, info: Pick<MediaInfo, 'mime' | 'a
 export function whyUnsafe(bytes: Uint8Array, info: MediaInfo): string | null {
   if (info.width > MAX_EDGE || info.height > MAX_EDGE) return `Wider or taller than ${MAX_EDGE.toLocaleString('en-US')} pixels`;
   if (info.width * info.height > MAX_PIXELS) return `More than ${MAX_PIXELS / 1_000_000} million pixels`;
+  if (info.mime.startsWith('audio/')) return info.durationMs !== undefined && info.durationMs > MAX_SOUND_MS ? 'Longer than 5 minutes' : null;
   if (info.mime.startsWith('video/')) return info.durationMs !== undefined && info.durationMs > MAX_VIDEO_MS ? 'Longer than 60 seconds' : null;
   const frames = countFrames(bytes, info);
   if (frames > MAX_FRAMES) return `More than ${MAX_FRAMES.toLocaleString('en-US')} frames`;

@@ -47,6 +47,11 @@ const PATHS = {
   mute: 'M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5',
   still: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01',
   emoticon: 'M6 9h.01M6 15h.01M10.5 12h3M17 7c2 2.8 2 7.2 0 10',
+  soundbite: 'M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4',
+  mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6',
+  stop: 'M7 7h10v10H7z',
+  speed: 'M12 20a8 8 0 1 1 8-8M12 12l4-4M12 6v.01M6 12h.01M18 12h.01',
+  video: 'M3 7h12v10H3zM15 11l6-3v8l-6-3',
   collections: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3zM3 11h18l-1.6 7a2 2 0 0 1-2 1.6H6.6a2 2 0 0 1-2-1.6z',
 };
 

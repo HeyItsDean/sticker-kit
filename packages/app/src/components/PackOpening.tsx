@@ -23,7 +23,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** What a pack's contents are called: stickers, emoticons and animations are all "things" in a mixed pack. */
 const thing = (n: number, stickers: Sticker[], fresh = false) => {
   const kinds = new Set(stickers.map(categoryOf));
-  const noun = kinds.size === 1 ? { stickers: 'sticker', gifs: 'animation', emoticons: 'emoticon' }[[...kinds][0]!] : 'item';
+  const noun = kinds.size === 1 ? { stickers: 'sticker', gifs: 'animation', emoticons: 'emoticon', soundbites: 'soundbite' }[[...kinds][0]!] : 'item';
   return plural(n, (fresh ? 'new ' : '') + noun);
 };
 

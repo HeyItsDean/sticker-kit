@@ -15,6 +15,10 @@ import { WhatsAppNotice, WhatsAppSheet, WhatsAppWebSheet, describeHere, whatsApp
 import { Editor } from './components/Editor';
 import { GifEditor } from './components/GifEditor';
 import { VideoEditor } from './components/VideoEditor';
+import { SoundEditor } from './components/SoundEditor';
+import { SoundAddSheet } from './components/SoundAddSheet';
+import { importSound, isSoundFile, type SoundSource } from './sound/add';
+import { playSound } from './sound/player';
 import { Icon, StickerMark, type IconName } from './components/Icon';
 import { Inspector } from './components/Inspector';
 import { ExportSheet } from './components/ExportSheet';
@@ -72,7 +76,7 @@ interface Toast {
 // Loaded only the first time a pack is opened, so the animation costs nothing until then.
 const PackOpening = lazy(() => import('./components/PackOpening'));
 
-type OpenDialog = 'whatsapp' | 'whatsapp-web' | 'pack-to' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | 'smart-tags' | 'smart-tags-offer' | null;
+type OpenDialog = 'whatsapp' | 'whatsapp-web' | 'pack-to' | 'new-collection' | 'rename-collection' | 'merge' | 'add-to' | 'about' | 'sync' | 'share' | 'send' | 'receive' | 'appearance' | 'shrink' | 'convert' | 'describe' | 'emoticon' | 'install' | 'smart-tags' | 'smart-tags-offer' | 'sound-add' | null;
 
 /** Everything the app can show: a list of stickers, or the folders that hold them. */
 type Screen = View | { type: 'collections'; kind: Category } | { type: 'journey' };
@@ -82,6 +86,7 @@ const CATEGORY_INFO: Record<Category, { icon: IconName; hint: string; add: strin
   stickers: { icon: 'stickers', hint: 'Pictures and cut-outs', add: 'Add stickers' },
   gifs: { icon: 'gif', hint: 'GIFs and moving pictures', add: 'Add animations' },
   emoticons: { icon: 'emoticon', hint: 'Text faces like :-)', add: 'New emoticon' },
+  soundbites: { icon: 'soundbite', hint: 'Short sounds to play and share', add: 'Add soundbites' },
 };
 
 /** The kind a collection is; ones from before kinds existed count as stickers until the library sorts them. */
@@ -94,10 +99,10 @@ function categoryOfScreen(screen: Screen, collections: { id: string; kind?: Cate
     const found = collections.find((c) => c.id === screen.id);
     return found ? kindOf(found) : null;
   }
-  return screen.type === 'stickers' || screen.type === 'gifs' || screen.type === 'emoticons' ? screen.type : null;
+  return screen.type === 'stickers' || screen.type === 'gifs' || screen.type === 'emoticons' || screen.type === 'soundbites' ? screen.type : null;
 }
 
-const ACCEPT = 'image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip,video/webm,.webm,video/mp4,.mp4,.m4v,image/svg+xml,.svg,.tgs,.lottie,.json,application/json';
+const ACCEPT = 'audio/*,.mp3,.m4a,.wav,.ogg,.oga,.opus,.aac,.flac,.weba,image/png,image/apng,image/jpeg,image/gif,image/webp,.zip,application/zip,video/webm,.webm,video/mp4,.mp4,.m4v,image/svg+xml,.svg,.tgs,.lottie,.json,application/json';
 /** The places that are not a category: what was used lately, what is loved, and the globe. */
 const NAV: { screen: Screen; label: string; icon: IconName }[] = [
   { screen: { type: 'recent' }, label: 'Recent', icon: 'clock' },
@@ -105,13 +110,14 @@ const NAV: { screen: Screen; label: string; icon: IconName }[] = [
   { screen: { type: 'journey' }, label: 'Globe', icon: 'globe' },
 ];
 
-const SCREEN_TITLES: Record<string, string> = { recent: 'Recent', favorites: 'Favourites', journey: 'Globe', all: 'Everything', stickers: 'Stickers', gifs: 'Animations', emoticons: 'Emoticons' };
+const SCREEN_TITLES: Record<string, string> = { recent: 'Recent', favorites: 'Favourites', journey: 'Globe', all: 'Everything', stickers: 'Stickers', gifs: 'Animations', emoticons: 'Emoticons', soundbites: 'Soundbites' };
 
 const EMPTY_HINTS: Record<Screen['type'], string> = {
   all: 'Add files, folders or a ZIP. You can also paste, or drop them anywhere here.',
   stickers: 'Add pictures, files, folders or a ZIP. You can also paste, or drop them anywhere here.',
   gifs: 'Add GIFs, videos or other moving pictures. You can also share one to Sticker Kit from another app.',
   emoticons: 'Add text faces like :-) and keep them here, ready to paste.',
+  soundbites: 'Record a sound, add a sound file, or take the sound from a video. Tap a pad to play it.',
   recent: 'What you send, copy or drag out shows up here, newest first.',
   favorites: 'Open a sticker or animation and press the heart to keep it here.',
   collection: 'Add files while this collection is open, or pick stickers with Select and add them here.',
@@ -120,7 +126,7 @@ const EMPTY_HINTS: Record<Screen['type'], string> = {
 };
 
 /** The tab a screen belongs to. A collection is inside the Collections tab. */
-const tabOf = (screen: Screen): Screen['type'] => (screen.type === 'collection' || screen.type === 'stickers' || screen.type === 'gifs' || screen.type === 'emoticons' ? 'collections' : screen.type);
+const tabOf = (screen: Screen): Screen['type'] => (screen.type === 'collection' || screen.type === 'stickers' || screen.type === 'gifs' || screen.type === 'emoticons' || screen.type === 'soundbites' ? 'collections' : screen.type);
 
 export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const [view, setView] = useState<Screen>({ type: 'collections', kind: 'stickers' });
@@ -193,6 +199,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   // Set when the Add sheet made a choice, so closing it afterwards does not read as backing out.
   const choiceMade = useRef(false);
   const emoticonTarget = useRef<string | null>(null);
+  const soundTarget = useRef<string | null>(null);
   const [viewing, setViewing] = useState(false);
   // On a phone or tablet, Add asks where the picture comes from (camera, photos or files). With a mouse it opens the file picker.
   const openPicker = () => {
@@ -221,17 +228,18 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const collections = useLiveQuery(() => lib.collections(), [lib]) ?? [];
   // A moving picture opens in the GIF editor; stills (and GIFs already made still) open in the sticker editor.
   // Decided once, when the editor opens, so saving a GIF as a still does not swap the screen under the person.
-  const [editorKind, setEditorKind] = useState<{ id: string; gif: boolean; video: boolean }>();
+  const [editorKind, setEditorKind] = useState<{ id: string; gif: boolean; video: boolean; sound: boolean }>();
   useEffect(() => {
     if (!editId) return;
     let live = true;
-    void lib.db.stickers.get(editId).then((record) => live && setEditorKind({ id: editId, gif: !!record?.animated, video: !!record?.mime.startsWith('video/') }));
+    void lib.db.stickers.get(editId).then((record) => live && setEditorKind({ id: editId, gif: !!record?.animated, video: !!record?.mime.startsWith('video/'), sound: !!record?.mime.startsWith('audio/') }));
     return () => {
       live = false;
     };
   }, [lib, editId]);
-  const editingGif = editId && editorKind?.id === editId ? editorKind.gif && !editorKind.video : undefined;
+  const editingGif = editId && editorKind?.id === editId ? editorKind.gif && !editorKind.video && !editorKind.sound : undefined;
   const editingVideo = !!editId && editorKind?.id === editId && editorKind.video;
+  const editingSound = !!editId && editorKind?.id === editId && editorKind.sound;
   const stickers = useLiveQuery(
     () =>
       view.type === 'journey' || (view.type === 'collections' && !query.trim())
@@ -367,12 +375,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       // A new still picture can be cut out straight away. It is an offer on the message, never a question in the way.
       const records = (await Promise.all(report.added.map((id) => lib.db.stickers.get(id)))).filter((s): s is Sticker => !!s);
       const moving = records.filter((s) => s.animated).length;
+      const sounds = records.filter((s) => s.mime.startsWith('audio/')).length;
       const first = records[0];
       notify(
-        summarize(report, moving),
+        summarize(report, moving, sounds),
         undefined,
-        first && !first.animated
-          ? {
+        first && first.mime.startsWith('audio/')
+          ? { label: 'Edit', run: () => setEditId(first.id) }
+          : first && !first.animated
+            ? {
               label: 'Cut out',
               run: () => {
                 setFromAdd(true);
@@ -405,8 +416,9 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       const onlyZips = picked.length > 0 && picked.every(({ file }) => /\.zip$/i.test(file.name) || file.type === 'application/zip');
       if (!target && onlyZips) return addPicked(picked, undefined, unreadable);
       if (!target) {
-        const moving = picked.some(({ file }) => /\.(gif|webm|mp4|m4v|apng)$/i.test(file.name) || /gif|video/.test(file.type));
-        const chosen = await askCollection(categoryOfScreen(view, collections) ?? (moving ? 'gifs' : 'stickers'));
+        const moving = picked.some(({ file }) => !isSoundFile(file) && (/\.(gif|webm|mp4|m4v|apng)$/i.test(file.name) || /gif|video/.test(file.type)));
+        const sounds = picked.length > 0 && picked.every(({ file }) => isSoundFile(file));
+        const chosen = await askCollection(categoryOfScreen(view, collections) ?? (sounds ? 'soundbites' : moving ? 'gifs' : 'stickers'));
         if (!chosen) return;
         target = chosen.id;
       }
@@ -431,6 +443,11 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     if (kindOfTarget === 'emoticons') {
       emoticonTarget.current = target;
       setDialog('emoticon');
+      return;
+    }
+    if (kindOfTarget === 'soundbites') {
+      soundTarget.current = target;
+      setDialog('sound-add');
       return;
     }
     addTarget.current = target;
@@ -660,7 +677,10 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
   const stickerMenu = (sticker: Sticker): MenuItem[] => {
     const items: MenuItem[] = [
       { label: 'Open', icon: 'eye', onSelect: () => setOpenId(sticker.id) },
-      { label: sticker.text ? 'Copy text' : 'Copy', icon: 'copy', onSelect: () => void quickCopy(sticker) },
+      ...(sticker.mime.startsWith('audio/') ? [{ label: 'Play', icon: 'play' as IconName, onSelect: () => void playPad(sticker) }] : []),
+      sticker.mime.startsWith('audio/')
+        ? { label: 'Share', icon: 'share' as IconName, onSelect: () => void quickSend(sticker) }
+        : { label: sticker.text ? 'Copy text' : 'Copy', icon: 'copy' as IconName, onSelect: () => void quickCopy(sticker) },
       { label: sticker.favorite ? 'Remove from favourites' : 'Favourite', icon: 'heart', onSelect: () => void lib.setFavorite([sticker.id], !sticker.favorite).then(() => notify(sticker.favorite ? 'Removed from favourites.' : 'Added to favourites.')) },
     ];
     if (sticker.text) items.push({ label: 'Make a sticker', icon: 'stickers', onSelect: () => void makeSticker(sticker) });
@@ -673,7 +693,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         onSelect: () => void lib.removeFromCollection(collection.id, [sticker.id]).then((undo) => notify(`Removed from “${collection.name}”.`, undo)),
       });
     }
-    if (!sticker.text) items.push({ label: 'Export for apps…', icon: 'share', onSelect: () => setExportIds([sticker.id]) });
+    if (!sticker.text && !sticker.mime.startsWith('audio/')) items.push({ label: 'Export for apps…', icon: 'share', onSelect: () => setExportIds([sticker.id]) });
     items.push({ label: 'Select', icon: 'check', onSelect: () => setSelected(new Set([sticker.id])), divider: true });
     items.push({ label: 'Delete', icon: 'trash', danger: true, onSelect: () => askRemove([sticker.id]) });
     return items;
@@ -692,11 +712,15 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     { label: 'Open', icon: 'folder', onSelect: () => show({ type: 'collection', id: target.id }) },
     { label: 'Rename', icon: 'edit', onSelect: () => openThen(target, () => setDialog('rename-collection')) },
     { label: 'Share as a ZIP', icon: 'download', onSelect: () => void shareCollections([target.id]) },
-    { label: whatsAppLabel(target.id), icon: 'share' as IconName, onSelect: () => openThen(target, () => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')) },
-    ...(packPlatforms.length > 0 ? [{ label: 'Add pack to…', icon: 'folderPlus' as IconName, onSelect: () => openThen(target, () => setDialog('pack-to')) }] : []),
-    { label: 'Export for apps…', icon: 'share', onSelect: () => void exportPackOf([target.id]) },
-    { label: 'Smart tags for this collection', icon: 'tag', onSelect: () => void tagCollection(target.id) },
-    { label: 'Outline for all stickers', icon: 'outline', onSelect: () => openThen(target, () => setStyling(true)) },
+    ...(kindOf(target) === 'soundbites'
+      ? []
+      : [
+          { label: whatsAppLabel(target.id), icon: 'share' as IconName, onSelect: () => openThen(target, () => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')) },
+          ...(packPlatforms.length > 0 ? [{ label: 'Add pack to…', icon: 'folderPlus' as IconName, onSelect: () => openThen(target, () => setDialog('pack-to')) }] : []),
+          { label: 'Export for apps…', icon: 'share' as IconName, onSelect: () => void exportPackOf([target.id]) },
+          { label: 'Smart tags for this collection', icon: 'tag' as IconName, onSelect: () => void tagCollection(target.id) },
+          { label: 'Outline for all stickers', icon: 'outline' as IconName, onSelect: () => openThen(target, () => setStyling(true)) },
+        ]),
     { label: 'Delete collection', icon: 'trash', danger: true, divider: true, onSelect: () => askDeleteCollection(target) },
   ];
 
@@ -747,9 +771,39 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
     setExportIds([...members]);
   };
 
+  /** Plays a soundbite, or stops it if it is the one playing. */
+  const playPad = async (sticker: Sticker) => {
+    try {
+      const stored = await lib.file(sticker.id);
+      if (!stored) return notify('That soundbite is not in your library any more.');
+      await playSound(sticker.id, stored.bytes, sticker.mime);
+      void lib.markUsed(sticker.id);
+    } catch (error) {
+      notify((error as Error).message);
+    }
+  };
+
+  /** Brings a sound (or a video's sound, or a recording) in as a soundbite. Opens it in the editor when asked. */
+  const takeSound = async (source: SoundSource, collectionId: string | undefined, edit: boolean) => {
+    setProgress('Reading the sound');
+    try {
+      const report = await importSound(lib, source, collectionId ? { collectionId } : {});
+      const id = report.added[0] ?? report.existing[0];
+      if (!id) return notify(`Couldn’t add that sound: ${report.skipped[0]?.reason ?? 'it could not be read'}.`);
+      emitJourney({ type: 'added', count: report.added.length });
+      void requestPersistence();
+      setProgress('');
+      if (edit) setEditId(id);
+      else notify('Added 1 soundbite.', undefined, { label: 'Edit', run: () => setEditId(id) });
+    } finally {
+      setProgress('');
+    }
+  };
+
   const press = (sticker: Sticker) => {
     if (!selected) {
-      setOpenId(sticker.id);
+      if (sticker.mime.startsWith('audio/')) void playPad(sticker);
+      else setOpenId(sticker.id);
       return;
     }
     const next = new Set(selected);
@@ -1118,18 +1172,22 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
 
       {options && collection && (
         <Sheet label="Collection options" kind="menu" closeOnPress onClose={() => setOptions(false)}>
-          <button type="button" onClick={() => setStyling(true)}>
-            <Icon name="edit" />
-            Outline for all stickers
-          </button>
+          {kindOf(collection) !== 'soundbites' && (
+            <button type="button" onClick={() => setStyling(true)}>
+              <Icon name="edit" />
+              Outline for all stickers
+            </button>
+          )}
           <button type="button" onClick={() => setDialog('rename-collection')}>
             <Icon name="edit" />
             Rename
           </button>
-          <button type="button" onClick={() => void tagCollection(collection.id)}>
-            <Icon name="tag" />
-            Smart tags for this collection
-          </button>
+          {kindOf(collection) !== 'soundbites' && (
+            <button type="button" onClick={() => void tagCollection(collection.id)}>
+              <Icon name="tag" />
+              Smart tags for this collection
+            </button>
+          )}
           {movingInCollection.length > 0 && (
             <button type="button" onClick={() => void stillify(movingInCollection)}>
               <Icon name="still" />
@@ -1140,20 +1198,24 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
             <Icon name="download" />
             Share as a ZIP
           </button>
-          <button type="button" onClick={() => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')}>
-            <Icon name="share" />
-            {whatsAppLabel(collection.id)}
-          </button>
-          {packPlatforms.length > 0 && (
-            <button type="button" onClick={() => setDialog('pack-to')}>
-              <Icon name="folderPlus" />
-              Add pack to…
-            </button>
+          {kindOf(collection) !== 'soundbites' && (
+            <>
+              <button type="button" onClick={() => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')}>
+                <Icon name="share" />
+                {whatsAppLabel(collection.id)}
+              </button>
+              {packPlatforms.length > 0 && (
+                <button type="button" onClick={() => setDialog('pack-to')}>
+                  <Icon name="folderPlus" />
+                  Add pack to…
+                </button>
+              )}
+              <button type="button" onClick={() => void exportPackOf([collection.id])}>
+                <Icon name="share" />
+                Export for apps…
+              </button>
+            </>
           )}
-          <button type="button" onClick={() => void exportPackOf([collection.id])}>
-            <Icon name="share" />
-            Export for apps…
-          </button>
           {collections.filter((c) => kindOf(c) === kindOf(collection)).length > 1 && (
             <button type="button" onClick={() => setDialog('merge')}>
               <Icon name="folderPlus" />
@@ -1281,7 +1343,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           </section>
         )}
 
-        {collection && platform.whatsapp && <WhatsAppNotice lib={lib} wa={platform.whatsapp} collection={collection} notify={notify} />}
+        {collection && kindOf(collection) !== 'soundbites' && platform.whatsapp && <WhatsAppNotice lib={lib} wa={platform.whatsapp} collection={collection} notify={notify} />}
 
         <div className="view-header">
           <h2>{title}</h2>
@@ -1334,7 +1396,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                 <Icon name={VIEW_MODE_INFO[layout].icon} />
               </button>
             )}
-            {collection && (
+            {collection && kindOf(collection) !== 'soundbites' && (
               <button type="button" className="button" title="Send this collection to WhatsApp as a sticker pack" onClick={() => setDialog(platform.whatsapp ? 'whatsapp' : 'whatsapp-web')}>
                 <Icon name="share" />
                 <span>{whatsAppLabel(collection.id).replace(' WhatsApp pack', ' WhatsApp').replace('Add to WhatsApp', 'WhatsApp')}</span>
@@ -1444,6 +1506,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
                   tabbable={(rover && shown.some((x) => x.id === rover) ? rover : shown[0]?.id) === sticker.id}
                   onFocused={() => setRover(sticker.id)}
                   onPress={() => press(sticker)}
+                  onInfo={() => setOpenId(sticker.id)}
                   onSend={() => void quickSend(sticker)}
                   onLongPress={(at) => setQuick({ at, sticker })}
                   onNativeDrag={platform.startDrag ? () => void dragOut(sticker) : undefined}
@@ -1489,6 +1552,12 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           }}
           onDelete={() => askRemove([openId])}
           onEdit={() => setEditId(openId)}
+          onSoundFromVideo={async () => {
+            const found = await lib.file(openId);
+            if (!found) return;
+            setOpenId(null);
+            await takeSound({ name: `${found.sticker.name} (sound).m4a`, bytes: found.bytes, mime: found.sticker.mime, video: true }, undefined, true);
+          }}
           onEditSound={(newId) => {
             setOpenId(newId);
             setEditId(newId);
@@ -1781,6 +1850,27 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
       {dialog === 'smart-tags' && <SmartTagsSheet lib={lib} onClose={() => setDialog(null)} />}
       {dialog === 'smart-tags-offer' && <SmartTagsOffer onOpen={() => setDialog('smart-tags')} onClose={() => setDialog((d) => (d === 'smart-tags-offer' ? null : d))} />}
       {dialog === 'appearance' && <AppearanceSheet choice={themeChoice} onChange={changeTheme} onClose={() => setDialog(null)} />}
+      {dialog === 'sound-add' && (
+        <SoundAddSheet
+          onClose={() => setDialog(null)}
+          onFiles={(files) => {
+            const target = soundTarget.current ?? undefined;
+            soundTarget.current = null;
+            void addPicked(fromFiles(files), target);
+          }}
+          onVideo={(file) => {
+            const target = soundTarget.current ?? undefined;
+            soundTarget.current = null;
+            void file.arrayBuffer().then((buffer) => takeSound({ name: `${file.name.replace(/\.[^.]*$/, '')}.m4a`, bytes: new Uint8Array(buffer), mime: file.type || 'video/mp4', video: true }, target, true));
+          }}
+          onRecorded={(recording) => {
+            const target = soundTarget.current ?? undefined;
+            soundTarget.current = null;
+            const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            void takeSound({ name: `Recording ${stamp}.m4a`, bytes: recording.bytes, mime: recording.mime }, target, true);
+          }}
+        />
+      )}
       {dialog === 'about' && <AboutDialog updates={updates} onClose={() => setDialog(null)} />}
 
       {switching && (
@@ -1819,7 +1909,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </button>
         <button
           type="button"
-          aria-label="Stickers, animations and emoticons"
+          aria-label="Stickers, animations, emoticons and soundbites"
           aria-haspopup="true"
           aria-expanded={switching && !leaving}
           aria-current={(!switching && activeTab === 'collections') || undefined}
@@ -1843,6 +1933,19 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
         </button>
       </nav>
 
+      {editId && editingSound && (
+        <SoundEditor
+          lib={lib}
+          id={editId}
+          backRef={editorBack}
+          onSaved={(message, undo) => {
+            setOpenId(null);
+            notify(message, undo);
+            emitJourney({ type: 'made', count: 1 });
+          }}
+          onClose={() => setEditId(null)}
+        />
+      )}
       {editId && editingVideo && (
         <VideoEditor
           lib={lib}
@@ -1856,7 +1959,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onClose={() => setEditId(null)}
         />
       )}
-      {editId && !editingVideo && editingGif === true && (
+      {editId && !editingVideo && !editingSound && editingGif === true && (
         <GifEditor
           lib={lib}
           id={editId}
@@ -1869,7 +1972,7 @@ export function App({ lib, platform }: { lib: Library; platform: Platform }) {
           onClose={() => setEditId(null)}
         />
       )}
-      {editId && !editingVideo && editingGif === false && (
+      {editId && !editingVideo && !editingSound && editingGif === false && (
         <Editor
           lib={lib}
           id={editId}

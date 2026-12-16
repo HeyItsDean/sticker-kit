@@ -8,6 +8,10 @@ const EDGE = 256;
  * stickers, which only move on hover or focus. Works in a service worker.
  */
 export const makeThumbnail: Thumbnailer = async (bytes, info) => {
+  if (info.mime.startsWith('audio/')) {
+    const { soundThumbnail } = await import('./sound/wave');
+    return soundThumbnail(bytes, info);
+  }
   if (isVideoMime(info.mime)) {
     // A video's picture for the grid is one frame near the start; a device that can't decode it gets a plain card.
     const { videoFrame, videoCard } = await import('./video/frames');

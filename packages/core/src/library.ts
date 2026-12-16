@@ -192,7 +192,7 @@ export class Library {
     const wanted = only && new Set(only);
     const orphans = stickers.filter((s) => !homed.has(s.id) && (!wanted || wanted.has(s.id)));
     const placed: { collectionId: string; ids: string[] }[] = [];
-    for (const kind of ['stickers', 'gifs', 'emoticons'] as const) {
+    for (const kind of ['stickers', 'gifs', 'emoticons', 'soundbites'] as const) {
       const ids = orphans.filter((s) => categoryOf(s) === kind).map((s) => s.id);
       if (!ids.length) continue;
       const home = await this.homeFor(kind);
@@ -287,7 +287,7 @@ export class Library {
     } else {
       result = live
         .filter((s) => {
-          if (view.type === 'stickers' || view.type === 'gifs' || view.type === 'emoticons') return categoryOf(s) === view.type;
+          if (view.type === 'stickers' || view.type === 'gifs' || view.type === 'emoticons' || view.type === 'soundbites') return categoryOf(s) === view.type;
           if (view.type === 'recent') return s.usedAt > 0;
           return view.type === 'all' || s.favorite;
         })
@@ -303,7 +303,7 @@ export class Library {
       collectionNames.set(m.stickerId, [...(collectionNames.get(m.stickerId) ?? []), name]);
     }
     // A moving sticker can be found by searching for "moving".
-    return result.filter((s) => matches(text, [s.name, s.text ?? '', ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(s.hasAudio ? ['sound', 'audio', 'noise'] : []), ...(collectionNames.get(s.id) ?? [])]));
+    return result.filter((s) => matches(text, [s.name, s.text ?? '', ...s.tags, ...metaSearchText(s), ...(s.animated ? ['moving', 'animated', 'gif'] : []), ...(s.hasAudio ? ['sound', 'audio', 'noise'] : []), ...(s.mime.startsWith('audio/') ? ['soundbite', 'clip', 'snippet'] : []), ...(collectionNames.get(s.id) ?? [])]));
   }
 
   async file(id: string): Promise<{ sticker: Sticker; bytes: Uint8Array } | null> {

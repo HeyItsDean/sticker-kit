@@ -20,13 +20,15 @@ export interface Progress {
 }
 
 /** Stickers the pipeline has not looked at, not deleted. Edited ones are included; their picture is what it is now. */
-export const untagged = (stickers: Sticker[], again = false) => stickers.filter((s) => s.deletedAt === null && (again || !s.autoBy));
+export const untagged = (stickers: Sticker[], again = false) => stickers.filter((s) => s.deletedAt === null && (again || !s.autoBy) && !s.mime.startsWith('audio/'));
 
 /**
  * Tags one sticker. Words go to `autoTags`; emoji to `autoEmoji` and, when the person has chosen none, to `emoji`
  * (the field sticker packs read). Words and emoji the person already wrote are never replaced.
  */
 export async function tagSticker(lib: Library, sticker: Sticker, force = false): Promise<boolean> {
+  // A sound has no picture to read.
+  if (sticker.mime.startsWith('audio/')) return false;
   const thumb = await lib.thumb(sticker.hash);
   const file = thumb ? null : await lib.file(sticker.id);
   const bytes = thumb ?? file?.bytes;
