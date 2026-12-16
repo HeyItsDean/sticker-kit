@@ -34,6 +34,7 @@ def ok(message):
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path="/opt/pw-browsers/chromium")
     page = browser.new_context(viewport={"width": 390, "height": 780}, has_touch=True, is_mobile=True, device_scale_factor=2).new_page()
+    page.add_init_script("localStorage.setItem('sticker-kit.autotag-offer','seen')")
     page.goto(url)
     page.wait_for_timeout(4000)
     # The welcome pack opens on a first launch; skip it.
@@ -62,7 +63,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Add", exact=True).last.click()
     kinds = page.get_by_role("dialog", name="What do you want to add")
     expect(kinds).to_be_visible()
-    for noun in ["Sticker", "Animation", "Emoticon"]:
+    for noun in ["Sticker", "Animation", "Emoticon", "Soundbite"]:
         expect(kinds.get_by_role("button", name=noun)).to_be_visible()
     page.wait_for_timeout(700)
     page.screenshot(path=str(shots / "add-kind.png"))

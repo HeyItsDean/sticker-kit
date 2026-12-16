@@ -11,6 +11,11 @@ const KIND_INFO: Record<Category, { noun: string; hint: string; icon: IconName }
   emoticons: { noun: 'Emoticon', hint: 'A text face like :-)', icon: 'emoticon' },
 };
 
+/** Soundbites arrive as a fourth category; until it exists in core the card is shown but not yet tappable. */
+const SOUNDBITE = { noun: 'Soundbite', hint: 'A sound clip', icon: 'sound' as IconName };
+const HAS_SOUNDBITES = (CATEGORIES as readonly string[]).includes('soundbites');
+const INFO = KIND_INFO as Record<string, { noun: string; hint: string; icon: IconName }>;
+
 interface Props {
   lib: Library;
   collections: CollectionSummary[];
@@ -37,13 +42,27 @@ export function AddTargetSheet({ lib, collections, covers, preview, shuffle, kin
             <div className="add-step" key="kind">
               <h2 className="sheet-title">What do you want to add?</h2>
               <div className="add-kinds">
-                {CATEGORIES.map((k) => (
-                  <button key={k} type="button" className="add-kind" onClick={() => setKind(k)}>
-                    <Icon name={KIND_INFO[k].icon} />
-                    <span className="add-kind-name">{KIND_INFO[k].noun}</span>
-                    <small className="muted">{KIND_INFO[k].hint}</small>
+                {CATEGORIES.map((k) => {
+                  const info = INFO[k] ?? SOUNDBITE;
+                  return (
+                    <button key={k} type="button" className="add-kind" onClick={() => setKind(k)}>
+                      <span className="add-kind-badge">
+                        <Icon name={info.icon} />
+                      </span>
+                      <span className="add-kind-name">{info.noun}</span>
+                      <small className="muted">{info.hint}</small>
+                    </button>
+                  );
+                })}
+                {!HAS_SOUNDBITES && (
+                  <button type="button" className="add-kind" disabled aria-label="Soundbite, coming soon">
+                    <span className="add-kind-badge">
+                      <Icon name={SOUNDBITE.icon} />
+                    </span>
+                    <span className="add-kind-name">{SOUNDBITE.noun}</span>
+                    <small className="muted">Coming soon</small>
                   </button>
-                ))}
+                )}
               </div>
             </div>
           );
@@ -56,7 +75,7 @@ export function AddTargetSheet({ lib, collections, covers, preview, shuffle, kin
         return (
           <div className="add-step add-sheet" key={`folders-${kind}`}>
             <h2 className="sheet-title">Add to which collection?</h2>
-            <p className="muted add-sub">Tap a collection to put your {KIND_INFO[kind].noun.toLowerCase()} in.</p>
+            <p className="muted add-sub">Tap a collection to put your {(INFO[kind] ?? SOUNDBITE).noun.toLowerCase()} in.</p>
             {mine.length > 0 && (
               <CollectionsOverview lib={lib} collections={mine} covers={covers} layout="compact" preview={preview} shuffle={shuffle} onOpen={pick} />
             )}
