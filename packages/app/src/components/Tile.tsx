@@ -4,6 +4,7 @@ import { useNear, useObjectUrl, usePageVisible, usePlaySlot } from '../hooks';
 import { useReducedMotion } from '../settings';
 import { ownPicture, restingPicture, type Resting } from '../thumbCache';
 import { safeFileName } from '../platform';
+import { useIsPlaying } from '../sound/player';
 import { Icon } from './Icon';
 import { useHold, type Point } from './useHold';
 
@@ -33,6 +34,8 @@ interface Props {
   tabbable?: boolean;
   onFocused?(): void;
   onPress(): void;
+  /** Soundbite pads play when pressed, so details are opened by their own small button. */
+  onInfo?(): void;
   onSend(): void;
   /** Held down or right-clicked: opens the quick action menu. Not offered while selecting or reordering. */
   onLongPress?(at: Point): void;
@@ -45,7 +48,7 @@ interface Props {
 
 const kilobytes = (size: number) => (size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`);
 
-export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, selected, current, tabbable = true, onFocused, onPress, onSend, onLongPress, onNativeDrag, onDragged, sortable, index = 0 }: Props) {
+export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, selected, current, tabbable = true, onFocused, onPress, onInfo, onSend, onLongPress, onNativeDrag, onDragged, sortable, index = 0 }: Props) {
   const [element, setElement] = useState<HTMLButtonElement | null>(null);
   // Pictures are only held while the tile is near the screen, so scrolling a big library doesn't pile them up.
   const near = useNear(element, 700);
@@ -58,6 +61,8 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
   const [active, setActive] = useState(false);
 
   const isVideo = sticker.mime.startsWith('video/');
+  const isSound = sticker.mime.startsWith('audio/');
+  const soundPlaying = useIsPlaying(sticker.id);
   // Videos only play when pointed at: decoding many at once would slow the grid.
   // Moving pictures play on their own only while on screen, a few at a time, and never for someone who asked for calm.
   const wantsLive = live && sticker.animated && !isVideo && onScreen && awake && !calm;
@@ -106,7 +111,18 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
         ) : (
           picture && <img src={isVideo ? restUrl : picture} alt="" decoding="async" draggable={false} />
         )}
-        {sticker.hasAudio && (
+        {isSound && layout === 'grid' && (
+          <span className="pad-label">
+            <span className="pad-name">{sticker.name}</span>
+            {sticker.durationMs !== undefined && <span className="pad-time">{(sticker.durationMs / 1000).toFixed(1)} s</span>}
+          </span>
+        )}
+        {isSound && (
+          <span className="pad-icon" aria-hidden="true">
+            <Icon name={soundPlaying ? 'stop' : 'play'} />
+          </span>
+        )}
+        {sticker.hasAudio && !isSound && (
           <span className="tile-sound" aria-hidden="true">
             <Icon name="sound" />
           </span>
@@ -125,6 +141,21 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
           <Icon name="heart" filled />
         </span>
       )}
+      {isSound && onInfo && !selecting && !sortable && (
+        <span
+          className="pad-info"
+          role="button"
+          tabIndex={-1}
+          aria-label={`Details for ${sticker.name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onInfo();
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <Icon name="more" />
+        </span>
+      )}
       {selecting && <span className="tick">{selected && <Icon name="check" />}</span>}
       {sortable && (
         <span className="grip" aria-hidden="true">
@@ -141,10 +172,10 @@ export function Tile({ lib, sticker, layout = 'grid', live = false, selecting, s
         sortable?.register(node);
       }}
       type="button"
-      className={['tile', layout === 'list' && 'row-tile', sortable && 'sortable', sticker.text && 'tile-emoticon', sortable?.dragging && 'dragging'].filter(Boolean).join(' ')}
-      style={{ '--i': Math.min(index, 14) } as CSSProperties}
-      aria-label={sticker.alt ? `${sticker.name}. ${sticker.alt}` : sticker.name}
-      aria-pressed={selecting ? selected : undefined}
+      className={['tile', layout === 'list' && 'row-tile', sortable && 'sortable', sticker.text && 'tile-emoticon', isSound && 'tile-pad', soundPlaying && 'playing', sortable?.dragging && 'dragging'].filter(Boolean).join(' ')}
+      style={{ '--i': Math.min(index, 14), ...(isSound && sticker.durationMs !== undefined && { '--sound-ms': `${sticker.durationMs}ms` }) } as CSSProperties}
+      aria-label={sticker.alt ? `${sticker.name}. ${sticker.alt}` : isSound ? `Play ${sticker.name}` : sticker.name}
+      aria-pressed={selecting ? selected : isSound ? soundPlaying : undefined}
       aria-current={current || undefined}
       aria-roledescription={sortable ? 'sortable' : undefined}
       aria-description={sortable ? 'Drag to move it, or use the arrow keys' : undefined}

@@ -35,7 +35,7 @@ async function saveAs(fileName: string, bytes: Uint8Array): Promise<string | nul
 export const desktopPlatform: Platform = {
   id: 'desktop',
   // An image copy freezes an animation, so animations are copied as files.
-  actions: (meta) => (meta.animated ? ['copyFile', 'save'] : ['copy', 'copyFile', 'save']),
+  actions: (meta) => (meta.animated || meta.mime.startsWith('audio/') ? ['copyFile', 'save'] : ['copy', 'copyFile', 'save']),
   async run(action, file) {
     if (action === 'copy') {
       // Native, because the window's own clipboard API refuses images on some systems.

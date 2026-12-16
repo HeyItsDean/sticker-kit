@@ -9,6 +9,7 @@ const KIND_INFO: Record<Category, { noun: string; hint: string; icon: IconName }
   stickers: { noun: 'Sticker', hint: 'A picture or photo', icon: 'still' },
   gifs: { noun: 'Animation', hint: 'A GIF or short clip', icon: 'gif' },
   emoticons: { noun: 'Emoticon', hint: 'A text face like :-)', icon: 'emoticon' },
+  soundbites: { noun: 'Soundbite', hint: 'A short sound to play', icon: 'soundbite' },
 };
 
 interface Props {

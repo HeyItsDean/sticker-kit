@@ -1,5 +1,6 @@
 import {
   importArchive,
+  inspectSound,
   MAX_FILE_BYTES,
   type ImportOptions,
   type ImportReport,
@@ -7,6 +8,7 @@ import {
 } from '@stickerkit/core';
 
 import { importSpecial, specialKind } from './importSpecial';
+import { importSound, isSoundFile } from './sound/add';
 
 export interface Picked {
   file: File;
@@ -45,6 +47,15 @@ async function readEntries(entries: FileSystemEntry[], folder?: string): Promise
   return picked;
 }
 
+/** A WebM or MP4 that carries sound and no picture. Only its table of contents is looked at. */
+async function onlySound(file: File): Promise<boolean> {
+  try {
+    return !!inspectSound(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    return false;
+  }
+}
+
 async function isZip(file: File): Promise<boolean> {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   return head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
@@ -62,8 +73,15 @@ export async function importPicked(
     onProgress?.(done++, picked.length);
     try {
       let report: ImportReport;
-      const special = specialKind(file.name, new Uint8Array(await file.slice(0, 8).arrayBuffer()));
-      if (special) {
+      const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+      const special = specialKind(file.name, head);
+      // A WebM or MP4 may be only sound; that is a soundbite, not a video sticker.
+      const sound = isSoundFile(file) || (/\.(webm|mp4|m4a)$/i.test(file.name) && file.size <= MAX_FILE_BYTES && (await onlySound(file)));
+      if (sound) {
+        report = file.size > MAX_FILE_BYTES
+          ? { added: [], existing: [], skipped: [{ name: file.name, reason: 'Larger than 25 MB' }] }
+          : await importSound(lib, { name: file.name, folder, bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type || 'audio/mpeg' }, options);
+      } else if (special) {
         report = file.size > MAX_FILE_BYTES
           ? { added: [], existing: [], skipped: [{ name: file.name, reason: 'Larger than 25 MB' }] }
           : await importSpecial(lib, { name: file.name, folder, bytes: new Uint8Array(await file.arrayBuffer()) }, special, options);
@@ -88,10 +106,11 @@ export async function importPicked(
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function summarize({ added, existing, skipped }: ImportReport, moving = 0): string {
+export function summarize({ added, existing, skipped }: ImportReport, moving = 0, sounds = 0): string {
   const parts: string[] = [];
   if (added.length) {
-    const kinds = [added.length - moving > 0 && plural(added.length - moving, 'sticker'), moving > 0 && plural(moving, 'GIF')].filter(Boolean);
+    const stills = added.length - moving - sounds;
+    const kinds = [stills > 0 && plural(stills, 'sticker'), moving > 0 && plural(moving, 'GIF'), sounds > 0 && plural(sounds, 'soundbite')].filter(Boolean);
     parts.push(`Added ${kinds.join(' and ')}.`);
   }
   if (existing.length) parts.push(`${plural(existing.length, 'sticker')} already in your library.`);

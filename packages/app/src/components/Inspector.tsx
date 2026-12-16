@@ -28,6 +28,8 @@ interface Props {
   onEdit(): void;
   /** After a copy of an animation was made as a video, to open it in the video editor. */
   onEditSound?(id: string): void;
+  /** For a video with sound: makes a soundbite from its sound and opens it in the soundbite editor. */
+  onSoundFromVideo?(): void;
   onExport(): void;
   /** Opens the Smart tags screen, for a sticker read before the helpers are downloaded. */
   onSmartTags?(): void;
@@ -42,7 +44,7 @@ interface Props {
 const kilobytes = (size: number) =>
   size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`;
 
-export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onEditSound, onExport, onSmartTags, onSent, onDragged, onClose, notify }: Props) {
+export function Inspector({ lib, platform, id, collections, onSend, onCopyText, onMakeSticker, onDelete, onEdit, onEditSound, onSoundFromVideo, onExport, onSmartTags, onSent, onDragged, onClose, notify }: Props) {
   const [leaving, leave] = useLeave(onClose);
   const record = useLiveQuery(() => lib.db.stickers.get(id), [lib, id]);
   const memberOf = useLiveQuery(() => lib.collectionsOf(id), [lib, id]) ?? [];
@@ -70,6 +72,16 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
   }, [holdStill, data, record?.mime, id]);
   const posterUrl = useObjectUrl(poster?.id === id ? poster.bytes : undefined, 'image/png');
   const url = holdStill ? posterUrl : full;
+  const [pad, setPad] = useState<{ hash: string; bytes: Uint8Array }>();
+  useEffect(() => {
+    if (!record?.mime.startsWith('audio/')) return;
+    let live = true;
+    void lib.thumb(record.hash).then((bytes) => live && bytes && setPad({ hash: record.hash, bytes }));
+    return () => {
+      live = false;
+    };
+  }, [lib, record?.hash, record?.mime]);
+  const padUrl = useObjectUrl(pad && pad.hash === record?.hash ? pad.bytes : undefined, 'image/webp');
   const [tag, setTag] = useState('');
   const [converting, setConverting] = useState(false);
   const [addingSound, setAddingSound] = useState(false);
@@ -92,6 +104,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
 
   // GIF and animated WebP convert to each other in one tap. The result is a copy, so the original stays.
   const isVideo = record.mime.startsWith('video/');
+  const isSound = record.mime.startsWith('audio/');
   const moving = record.animated && data && !isVideo ? inspectAnimation(data) : null;
   const convertTo = moving ? (moving.kind === 'gif' ? 'webp' : 'gif') : null;
   const convert = async () => {
@@ -167,7 +180,13 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           />
         )}
         {record.text && <span className="emoticon-chip big">{record.text}</span>}
-        {url && !record.text && (!isVideo || holdStill) && (
+        {isSound && (
+          <div className="sound-preview">
+            {padUrl && <img src={padUrl} alt="" draggable={false} />}
+            {url && <audio src={url} controls preload="metadata" aria-label={`Play ${record.name}`} />}
+          </div>
+        )}
+        {url && !record.text && !isSound && (!isVideo || holdStill) && (
           <img
             src={url}
             alt={record.alt || record.name}
@@ -238,8 +257,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           <button
             type="button"
             className="icon-button edit-button"
-            aria-label={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
-            title={isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+            aria-label={isSound ? 'Edit soundbite' : isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
+            title={isSound ? 'Edit soundbite' : isVideo ? 'Edit video' : record.animated ? (record.mime === 'image/gif' ? 'Edit GIF' : 'Edit animation') : 'Edit sticker'}
             disabled={!file}
             onClick={onEdit}
           >
@@ -248,7 +267,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
         )}
       </div>
       {record && <ShareRow lib={lib} device={platform} sticker={record} notify={notify} onSent={onSent} />}
-      {!isVideo && (
+      {!isVideo && !isSound && (
         <button type="button" className="button convert-button" disabled={!file} onClick={onExport}>
           <Icon name="share" />
           <span>Export for…</span>
@@ -259,6 +278,12 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           {record.hasAudio ? 'This video has sound. ' : 'This video has no sound. '}
           Tap WhatsApp above to send it, then make the sound sticker from it in WhatsApp. Keep it short.
         </p>
+      )}
+      {isVideo && record.hasAudio && onSoundFromVideo && (
+        <button type="button" className="button convert-button" disabled={!data} onClick={onSoundFromVideo}>
+          <Icon name="soundbite" />
+          <span>Make a soundbite from its sound</span>
+        </button>
       )}
       {moving && onEditSound && (
         <button type="button" className="button convert-button" disabled={addingSound || !data} onClick={() => void addSound()}>
@@ -280,7 +305,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
         <summary>
           <span>Details</span>
           <span className="meta">
-            {record.width} × {record.height} {record.ext.toUpperCase()}, {kilobytes(record.size)}
+            {isSound ? `${record.durationMs !== undefined ? `${(record.durationMs / 1000).toFixed(1)} s ` : ''}${record.ext.toUpperCase()}` : `${record.width} × ${record.height} ${record.ext.toUpperCase()}`}, {kilobytes(record.size)}
           </span>
         </summary>
         <div className="more-body">
@@ -312,8 +337,8 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
             />
           </section>
           <section>
-            <h3>Smart tags</h3>
-            {record.autoTags?.length ? (
+            <h3>{isSound ? 'Keywords' : 'Smart tags'}</h3>
+            {isSound ? null : record.autoTags?.length ? (
               <ul className="tags" aria-label="Words found in the picture">
                 {record.autoTags.map((name) => (
                   <li key={name}>
@@ -332,7 +357,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
             ) : (
               <p className="hint">{record.autoBy ? 'Nothing found, or the words were removed.' : 'Not read yet.'}</p>
             )}
-            {!!record.autoEmoji?.length && (
+            {!isSound && !!record.autoEmoji?.length && (
               <div className="chips" role="group" aria-label="Suggested emoji. Press to use up to three.">
                 {record.autoEmoji.map((e) => {
                   const on = !!record.emoji?.includes(e);
@@ -376,6 +401,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
               onBlur={(e) => void lib.setMeta(id, { emoji: parseEmoji(e.target.value) })}
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
+            {!isSound && (
             <button
               type="button"
               className="button"
@@ -398,11 +424,12 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
             >
               {reading ? 'Reading…' : record.autoBy && record.autoBy !== 'unreadable' ? 'Read again' : 'Read this sticker'}
             </button>
-            <p className="hint">Found on this device. Searching finds these words and emoji; pack exports use the emoji.</p>
+            )}
+            <p className="hint">{isSound ? 'Words that describe the sound. Searching finds them.' : 'Found on this device. Searching finds these words and emoji; pack exports use the emoji.'}</p>
           </section>
           <section className="meta-fields">
             <h3>Pack info</h3>
-            <p className="hint">Used when you export a pack. Emoji are needed by Signal, Telegram and WhatsApp.</p>
+            <p className="hint">{isSound ? 'Shown with the soundbite when it is shared in a pack.' : 'Used when you export a pack. Emoji are needed by Signal, Telegram and WhatsApp.'}</p>
             <input
               key={`alt-${record.id}-${record.alt}`}
               className="field"
@@ -481,7 +508,7 @@ export function Inspector({ lib, platform, id, collections, onSend, onCopyText, 
           )}
           <button type="button" className="button quiet danger" onClick={onDelete}>
             <Icon name="trash" />
-            <span>Delete sticker</span>
+            <span>{isSound ? 'Delete soundbite' : 'Delete sticker'}</span>
           </button>
         </div>
       </details>

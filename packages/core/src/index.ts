@@ -13,5 +13,6 @@ export * from './safety';
 export { stripMetadata, stripLottie, jpegOrientation } from './strip';
 export { embedMeta, hasDescription, xmp, type Described } from './embed';
 export { inspectVideo, type VideoInfo } from './video';
+export { inspectSound, isSoundMime, stripWav, type SoundInfo } from './audio';
 export * from './journey';
 export * from './category';

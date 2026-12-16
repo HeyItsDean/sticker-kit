@@ -11,9 +11,10 @@ export interface VideoInfo {
   hasAudio: boolean;
 }
 
-export function inspectVideo(bytes: Uint8Array): VideoInfo | null {
+/** `audioOnly` asks for files that carry sound and no picture (an .m4a, an audio WebM) instead of video; they come back with width and height 0. */
+export function inspectVideo(bytes: Uint8Array, audioOnly = false): VideoInfo | null {
   try {
-    return mp4(bytes) ?? webm(bytes);
+    return mp4(bytes, audioOnly) ?? webm(bytes, audioOnly);
   } catch {
     return null;
   }
@@ -55,7 +56,7 @@ export function boxes(b: Uint8Array, from: number, to: number): Box[] {
   return found;
 }
 
-function mp4(b: Uint8Array): VideoInfo | null {
+function mp4(b: Uint8Array, audioOnly: boolean): VideoInfo | null {
   if (b.length < 32 || ascii(b, 4, 4) !== 'ftyp') return null;
   const top = boxes(b, 0, b.length);
   const moov = top.find((box) => box.type === 'moov');
@@ -95,6 +96,7 @@ function mp4(b: Uint8Array): VideoInfo | null {
       height = Math.round(h);
     }
   }
+  if (audioOnly) return !hasVideo && hasAudio ? { mime: 'video/mp4', ext: 'mp4', width: 0, height: 0, durationMs, hasAudio } : null;
   if (!hasVideo) return null;
   return { mime: 'video/mp4', ext: 'mp4', width, height, durationMs, hasAudio };
 }
@@ -147,7 +149,7 @@ function float(b: Uint8Array, from: number, to: number): number {
   return to - from === 8 ? view.getFloat64(0) : to - from === 4 ? view.getFloat32(0) : 0;
 }
 
-function webm(b: Uint8Array): VideoInfo | null {
+function webm(b: Uint8Array, audioOnly: boolean): VideoInfo | null {
   if (b.length < 32 || u32(b, 0) !== ID.ebml) return null;
   const first = head(b, 0, b.length);
   if (!first || first.size < 0) return null;
@@ -234,7 +236,8 @@ function webm(b: Uint8Array): VideoInfo | null {
     at = end;
   }
 
-  if (!hasVideo) return null;
   const durationMs = duration > 0 ? Math.round((duration * scale) / 1_000_000) : null;
+  if (audioOnly) return !hasVideo && hasAudio ? { mime: 'video/webm', ext: 'webm', width: 0, height: 0, durationMs, hasAudio } : null;
+  if (!hasVideo) return null;
   return { mime: 'video/webm', ext: 'webm', width, height, durationMs, hasAudio };
 }

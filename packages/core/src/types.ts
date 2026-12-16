@@ -18,7 +18,7 @@ export interface StoredMask {
  * the app decides what `edit` and `refine` hold, and tells pictures from GIFs by `kind`.
  */
 export interface Recipe {
-  kind: 'picture' | 'gif' | 'still' | 'lottie' | 'video';
+  kind: 'picture' | 'gif' | 'still' | 'lottie' | 'video' | 'sound';
   edit: unknown;
   mask?: StoredMask;
   refine?: unknown;
@@ -85,6 +85,8 @@ export type View =
   | { type: 'stickers' }
   /** Emoticons (text such as :-) ). */
   | { type: 'emoticons' }
+  /** Soundbites: short sounds. */
+  | { type: 'soundbites' }
   /** What was used most recently, newest first. */
   | { type: 'recent' }
   /** Moving pictures only. */

@@ -1,7 +1,8 @@
+import { inspectSound, isSoundMime } from './audio';
 import { inspectVideo } from './video';
 
-export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'video/mp4' | 'video/webm';
-export type Ext = 'png' | 'jpg' | 'gif' | 'webp' | 'mp4' | 'webm';
+export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'video/mp4' | 'video/webm' | 'audio/mp4' | 'audio/webm' | 'audio/wav';
+export type Ext = 'png' | 'jpg' | 'gif' | 'webp' | 'mp4' | 'webm' | 'm4a' | 'weba' | 'wav';
 
 export interface MediaInfo {
   mime: Mime;
@@ -9,9 +10,9 @@ export interface MediaInfo {
   width: number;
   height: number;
   animated: boolean;
-  /** Video stickers only: whether the file carries a soundtrack. */
+  /** Video stickers: whether the file carries a soundtrack. Always true for a soundbite. */
   hasAudio?: boolean;
-  /** Video stickers only, when the file says how long it runs. */
+  /** Videos and soundbites, when the file says how long it runs. */
   durationMs?: number;
 }
 
@@ -20,8 +21,9 @@ export interface MediaInfo {
  * not a complete PNG, JPEG, GIF, WebP, MP4 or WebM, whatever its file name claims.
  */
 export function inspectMedia(bytes: Uint8Array): MediaInfo | null {
-  const info = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes) ?? video(bytes);
-  return info && info.width > 0 && info.height > 0 ? info : null;
+  const info = png(bytes) ?? gif(bytes) ?? webp(bytes) ?? jpeg(bytes) ?? video(bytes) ?? sound(bytes);
+  // A soundbite has no picture, so its size is 0 × 0.
+  return info && ((info.width > 0 && info.height > 0) || isSoundMime(info.mime)) ? info : null;
 }
 
 const ascii = (b: Uint8Array, at: number, length: number): string =>
@@ -46,6 +48,13 @@ function video(b: Uint8Array): MediaInfo | null {
     hasAudio: v.hasAudio,
     ...(v.durationMs !== null && { durationMs: v.durationMs }),
   };
+}
+
+/** A soundbite: sound only, kept as WAV, M4A or an audio WebM. No picture, so width and height are 0. */
+function sound(b: Uint8Array): MediaInfo | null {
+  const s = inspectSound(b);
+  if (!s) return null;
+  return { mime: s.mime, ext: s.ext, width: 0, height: 0, animated: false, hasAudio: true, ...(s.durationMs !== null && { durationMs: s.durationMs }) };
 }
 
 export const isVideoMime = (mime: string): boolean => mime === 'video/mp4' || mime === 'video/webm';

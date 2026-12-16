@@ -15,6 +15,7 @@ export type Converted =
   | { ok: false; message: string };
 
 export const isVideoSticker = (sticker: Pick<Sticker, 'mime'>): boolean => sticker.mime.startsWith('video/');
+export const isSoundbite = (sticker: Pick<Sticker, 'mime'>): boolean => sticker.mime.startsWith('audio/');
 
 /** How a video sticker is finished on each platform. Null means the normal hint for how it was handed over. */
 export function videoNextStep(platformId: string): string | null {
@@ -23,7 +24,24 @@ export function videoNextStep(platformId: string): string | null {
   return null;
 }
 
+/** What is left to do after a soundbite is handed over, where it is not the usual "pick the app". */
+export function soundNextStep(platformId: string): string | null {
+  if (platformId === 'telegram') return 'Sent as an audio file. Telegram stickers can’t be sound, so send it in a chat.';
+  if (platformId === 'signal') return 'Sent as an audio file. Attach it in a Signal chat.';
+  return null;
+}
+
 export async function convertFor(lib: Library, sticker: Sticker, platform: Platform, run: Run): Promise<Converted> {
+  // A soundbite goes out as the audio file it is. No platform has a sound "sticker", so it is sent like any attachment.
+  if (isSoundbite(sticker)) {
+    const file = await lib.file(sticker.id);
+    if (!file) return { ok: false, message: 'Not in your library any more' };
+    return {
+      ok: true,
+      file: { name: sticker.name, mime: sticker.mime, animated: false, fileName: safeFileName(sticker.name, sticker.ext), bytes: file.bytes },
+      nextStep: soundNextStep(platform.id) ?? undefined,
+    };
+  }
   if (isVideoSticker(sticker)) {
     const file = await lib.file(sticker.id);
     if (!file) return { ok: false, message: 'Not in your library any more' };

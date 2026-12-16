@@ -5,6 +5,7 @@
 
 import type { MediaInfo } from './media';
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate';
+import { stripWav } from './audio';
 import { stripVideo } from './strip-video';
 
 const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
@@ -253,6 +254,12 @@ export function stripMetadata(bytes: Uint8Array, info: Pick<MediaInfo, 'mime'>):
       case 'video/mp4':
       case 'video/webm':
         return stripVideo(bytes, info.mime);
+      case 'audio/mp4':
+        return stripVideo(bytes, 'video/mp4');
+      case 'audio/webm':
+        return stripVideo(bytes, 'video/webm');
+      case 'audio/wav':
+        return stripWav(bytes);
       default:
         return bytes;
     }

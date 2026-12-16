@@ -23,6 +23,7 @@ export const STARTER_COLLECTION: Record<Category, string> = {
   stickers: 'Starter stickers',
   gifs: 'Starter animations',
   emoticons: 'Starter emoticons',
+  soundbites: 'Starter soundbites',
 };
 
 const s = (id: string, name: string, emoji: string, unlock = 'base'): StarterItem => ({ id, kind: 'stickers', name, emoji, unlock });
